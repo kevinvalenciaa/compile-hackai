@@ -26,6 +26,7 @@ interface InsertPosition {
 interface InlineBrollGalleryProps {
   initialQuery: string
   insertPosition: InsertPosition
+  currentBrollPexelsId?: number | null
   onComplete: (success: boolean, message: string) => void
   onCancel: () => void
 }
@@ -33,6 +34,7 @@ interface InlineBrollGalleryProps {
 export function InlineBrollGallery({
   initialQuery,
   insertPosition,
+  currentBrollPexelsId,
   onComplete,
   onCancel,
 }: InlineBrollGalleryProps) {
@@ -188,7 +190,9 @@ export function InlineBrollGallery({
       <div className="flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Film className="h-3.5 w-3.5 text-primary" />
-          <span className="font-medium text-foreground">Select B-Roll</span>
+          <span className="font-medium text-foreground">
+            {currentBrollPexelsId ? "Change B-Roll" : "Select B-Roll"}
+          </span>
           <span className="text-primary">
             • {(insertPosition.startMs / 1000).toFixed(1)}s
           </span>
@@ -250,33 +254,35 @@ export function InlineBrollGallery({
 
       {/* Video Grid */}
       {videos.length > 0 && (
-        <div className="grid grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto pr-1 pb-1">
+        <div className="grid grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto overflow-x-hidden pr-1 pb-1" style={{ gridAutoRows: 'min-content' }}>
           {videos.map((video, index) => {
             const isSelected = selectedVideoId === video.id
             const isHovered = hoveredVideoId === video.id
+            const isCurrent = currentBrollPexelsId === video.id
 
             return (
               <button
                 key={video.id}
                 type="button"
                 className={cn(
-                  "relative aspect-[9/16] rounded-lg overflow-hidden bg-muted transition-all duration-200",
-                  "hover:ring-2 hover:ring-primary hover:scale-[1.02] hover:shadow-lg",
-                  isSelected && "ring-2 ring-primary scale-[1.02]",
+                  "relative isolate aspect-[9/16] rounded-lg overflow-hidden bg-muted transition-all duration-200",
+                  "hover:ring-2 hover:ring-primary hover:shadow-lg hover:z-10",
+                  isSelected && "ring-2 ring-primary z-10",
+                  isCurrent && !isSelected && "ring-2 ring-blue-500 z-10",
                   isInserting && isSelected && "opacity-50"
                 )}
-                style={{ animationDelay: `${index * 30}ms` }}
+                style={{ animationDelay: `${index * 30}ms`, contain: 'layout paint' }}
                 onClick={() => handleSelectAndInsert(video.id)}
                 onMouseEnter={() => handleMouseEnter(video.id)}
                 onMouseLeave={() => handleMouseLeave(video.id)}
                 disabled={isInserting}
               >
-                {/* Thumbnail */}
+                {/* Thumbnail - absolutely positioned to not affect layout */}
                 <img
                   src={video.thumbnailUrl}
                   alt={`By ${video.photographer}`}
                   className={cn(
-                    "w-full h-full object-cover transition-opacity duration-200",
+                    "absolute inset-0 w-full h-full object-cover transition-opacity duration-200",
                     isHovered && "opacity-0"
                   )}
                   loading="lazy"
@@ -291,8 +297,8 @@ export function InlineBrollGallery({
                     }}
                     src={video.previewUrl}
                     className={cn(
-                      "absolute inset-0 w-full h-full object-cover transition-opacity duration-200",
-                      isHovered ? "opacity-100" : "opacity-0"
+                      "absolute inset-0 w-full h-full object-cover transition-opacity duration-200 pointer-events-none",
+                      isHovered ? "opacity-100 visible" : "opacity-0 invisible"
                     )}
                     muted
                     loop
@@ -311,6 +317,13 @@ export function InlineBrollGallery({
                 <div className="absolute top-1 left-1 px-1.5 py-0.5 bg-black/60 backdrop-blur-sm rounded text-[9px] text-white/90 truncate max-w-[80%]">
                   {video.photographer}
                 </div>
+
+                {/* Current Badge */}
+                {isCurrent && (
+                  <div className="absolute top-1 right-1 px-1.5 py-0.5 bg-blue-500 rounded text-[9px] text-white font-medium">
+                    Current
+                  </div>
+                )}
 
                 {/* Duration Badge */}
                 <div className="absolute bottom-1 right-1 px-1.5 py-0.5 bg-black/60 backdrop-blur-sm rounded text-[10px] text-white font-medium">
@@ -358,21 +371,6 @@ export function InlineBrollGallery({
         </Button>
       )}
 
-      {/* Footer */}
-      <div className="flex items-center justify-between pt-3 border-t border-border/30 shrink-0">
-        <p className="text-xs text-muted-foreground">
-          Hover to preview • Click to insert
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onCancel}
-          className="h-8 px-4 text-xs hover:bg-muted"
-          disabled={isInserting}
-        >
-          Cancel
-        </Button>
-      </div>
     </div>
   )
 }

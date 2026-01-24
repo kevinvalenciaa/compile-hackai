@@ -48,7 +48,8 @@ export async function POST(request: NextRequest) {
     const supabase = await createClient()
 
     // Get the clip from database
-    const { data: clip, error: clipError } = await supabase
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: clip, error: clipError } = await (supabase as any)
       .from('clips')
       .select('*')
       .eq('id', clipId)
@@ -178,9 +179,10 @@ export async function POST(request: NextRequest) {
       })
 
     // Update the clip record with new file path
-    const { data: updatedClip, error: updateError } = await supabase
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: updatedClip, error: updateError } = await (supabase as any)
       .from('clips')
-      .update({ 
+      .update({
         file_path: newFilePath,
         // Keep original file_name for display
       })

@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useCallback } from "react";
+import { memo, useCallback, useState } from "react";
 import { cn } from "@/shared/lib/utils";
+import { Film } from "lucide-react";
 import type { EditorElement } from "@/shared/types";
 
 export type WordState = "normal" | "selected" | "deleted" | "playing";
@@ -10,6 +11,10 @@ interface TranscriptWordProps {
   element: EditorElement;
   state: WordState;
   isInSelection: boolean;
+  isCursor?: boolean;
+  hasBroll?: boolean;
+  isFirstInBroll?: boolean;
+  isLastInBroll?: boolean;
   onClick: (elementId: string, event: React.MouseEvent) => void;
   onMouseDown: (elementId: string, event: React.MouseEvent) => void;
   onMouseEnter: (elementId: string, event: React.MouseEvent) => void;
@@ -19,6 +24,10 @@ export const TranscriptWord = memo(function TranscriptWord({
   element,
   state,
   isInSelection,
+  isCursor = false,
+  hasBroll = false,
+  isFirstInBroll = false,
+  isLastInBroll = false,
   onClick,
   onMouseDown,
   onMouseEnter,
@@ -48,12 +57,14 @@ export const TranscriptWord = memo(function TranscriptWord({
   const isPlaying = state === "playing";
   const isSelected = isInSelection || state === "selected";
   const isSilence = element.type === "silence";
+  const [showBrollTooltip, setShowBrollTooltip] = useState(false);
 
-  return (
+  const wordElement = (
     <span
       data-element-id={element.id}
       data-element-type={element.type}
       data-deleted={isDeleted}
+      data-has-broll={hasBroll}
       className={cn(
         // Base styles
         "inline cursor-text select-none transition-all duration-100",
@@ -72,22 +83,50 @@ export const TranscriptWord = memo(function TranscriptWord({
           "hover:opacity-60",
         ],
 
+        // B-roll state - blue highlight (seamless across words)
+        hasBroll && !isDeleted && !isSelected && [
+          "bg-blue-500/20",
+          "rounded-none", // Remove rounded corners for seamless highlight
+          "border-y border-blue-500/50", // Top and bottom border
+          "mx-0 px-0", // Prevent overlap causing vertical lines
+        ],
+        // First word in B-roll - add left border and rounded left corners
+        hasBroll && !isDeleted && !isSelected && isFirstInBroll && [
+          "border-l border-blue-500/50 rounded-l",
+        ],
+        // Last word in B-roll - add right border and rounded right corners
+        hasBroll && !isDeleted && !isSelected && isLastInBroll && [
+          "border-r border-blue-500/50 rounded-r",
+        ],
+
         // Selected state
-        isSelected && !isDeleted && ["bg-primary/20 text-primary-foreground"],
+        isSelected && !isDeleted && [
+          "bg-primary/40 text-white",
+        ],
 
         // Playing/current word state
-        isPlaying &&
-          !isDeleted && [
-            "bg-primary/30 font-semibold",
-            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
-          ],
+        isPlaying && !isDeleted && [
+          "bg-primary/30 font-semibold",
+          "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+        ],
+
+        // Cursor state - subtle underline for clicked word (not B-roll)
+        isCursor && !isDeleted && !isPlaying && !isSelected && !hasBroll && [
+          "border-b-2 border-primary/60",
+        ],
 
         // Normal hover state (when not deleted or playing)
-        !isDeleted && !isPlaying && !isSelected && ["hover:bg-muted/50"],
+        !isDeleted && !isPlaying && !isSelected && !hasBroll && [
+          "hover:bg-muted/50",
+        ]
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
-      onMouseEnter={handleMouseEnter}
+      onMouseEnter={(e) => {
+        handleMouseEnter(e);
+        if (hasBroll && !isDeleted) setShowBrollTooltip(true);
+      }}
+      onMouseLeave={() => setShowBrollTooltip(false)}
       title={
         isSilence
           ? `Silence: ${element.text} - Click to select, Delete to trim`
@@ -99,16 +138,43 @@ export const TranscriptWord = memo(function TranscriptWord({
       {element.text}
     </span>
   );
+
+  // Wrap B-roll words with a tooltip container
+  if (hasBroll && !isDeleted) {
+    return (
+      <span className="relative inline">
+        {wordElement}
+        {showBrollTooltip && (
+          <span className="absolute -top-7 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
+            <span className="flex items-center gap-1 px-2 py-1 bg-blue-500 text-white text-xs font-medium rounded shadow-lg whitespace-nowrap">
+              <Film className="h-3 w-3" />
+              B-roll
+            </span>
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  return wordElement;
 });
 
 // Separator between words (space)
 export const WordSeparator = memo(function WordSeparator({
   isInSelection,
+  hasBroll = false,
 }: {
   isInSelection: boolean;
+  hasBroll?: boolean;
 }) {
   return (
-    <span className={cn("select-none", isInSelection && "bg-primary/20")}>
+    <span
+      className={cn(
+        "select-none",
+        isInSelection && "bg-primary/20",
+        hasBroll && !isInSelection && "bg-blue-500/20 border-y border-blue-500/50"
+      )}
+    >
       {" "}
     </span>
   );

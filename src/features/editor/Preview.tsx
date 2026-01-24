@@ -156,6 +156,7 @@ export function Preview() {
 
   const {
     clips,
+    segments,
     playheadPosition,
     setPlayheadPosition,
     isPlaying,
@@ -175,6 +176,11 @@ export function Preview() {
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
   const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
+
+  // B-roll overlay state
+  const brollVideoRef = useRef<HTMLVideoElement>(null)
+  const [brollOpacity, setBrollOpacity] = useState(0)
+  const [isBrollLoading, setIsBrollLoading] = useState(false)
 
   const totalDuration = getTotalDuration()
   const currentElement = getElementAtTime(playheadPosition)
@@ -273,6 +279,13 @@ export function Preview() {
     
     return segments
   }, [elements])
+
+  // Get current B-roll segment at playhead position
+  const currentBrollSegment = useMemo(() => {
+    return segments
+      .filter(s => s.type === 'broll' && s.properties.brollUrl)
+      .find(s => playheadPosition >= s.start_ms && playheadPosition < s.end_ms) || null
+  }, [segments, playheadPosition])
 
   // Find which active segment contains a given time
   const getActiveSegmentAt = useCallback((ms: number) => {
@@ -424,6 +437,39 @@ export function Preview() {
       videoRef.current.pause()
     }
   }, [isPlaying, currentClipInfo?.url])
+
+  // Sync B-roll video with playhead
+  useEffect(() => {
+    if (!brollVideoRef.current || !currentBrollSegment) return
+
+    const brollTime = (playheadPosition - currentBrollSegment.start_ms) / 1000
+    const brollVideo = brollVideoRef.current
+
+    // Seek if drift exceeds threshold
+    if (Math.abs(brollVideo.currentTime - brollTime) > 0.15) {
+      brollVideo.currentTime = Math.max(0, brollTime)
+    }
+  }, [playheadPosition, currentBrollSegment])
+
+  // Control B-roll playback and visibility
+  useEffect(() => {
+    const brollVideo = brollVideoRef.current
+    if (!brollVideo) return
+
+    if (currentBrollSegment) {
+      // Fade in and play
+      setBrollOpacity(1)
+      if (isPlaying) {
+        brollVideo.play().catch(console.error)
+      } else {
+        brollVideo.pause()
+      }
+    } else {
+      // Fade out
+      setBrollOpacity(0)
+      brollVideo.pause()
+    }
+  }, [isPlaying, currentBrollSegment])
 
   // Track the current active segment we're playing
   const currentActiveSegment = useMemo(() => {
@@ -658,6 +704,31 @@ export function Preview() {
               playsInline
               muted={isMuted}
             />
+
+            {/* B-roll overlay */}
+            {currentBrollSegment?.properties.brollUrl && (
+              <video
+                ref={brollVideoRef}
+                src={currentBrollSegment.properties.brollUrl}
+                className="absolute inset-0 w-full h-full object-contain transition-opacity duration-300 pointer-events-none"
+                style={{ opacity: brollOpacity }}
+                muted
+                playsInline
+                onLoadStart={() => setIsBrollLoading(true)}
+                onCanPlay={() => setIsBrollLoading(false)}
+                onError={(e) => {
+                  setIsBrollLoading(false)
+                  console.error('[Preview] B-roll error:', e)
+                }}
+              />
+            )}
+
+            {/* B-roll loading indicator */}
+            {isBrollLoading && currentBrollSegment && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/30 pointer-events-none">
+                <Loader2 className="h-6 w-6 animate-spin text-white" />
+              </div>
+            )}
 
             {/* Loading indicator */}
             {isVideoLoading && (

@@ -54,7 +54,10 @@ function ResizablePanel({
   const wasCollapsedRef = React.useRef<boolean | null>(null)
   const collapsedSizeNum = typeof collapsedSize === 'number' ? collapsedSize : 0
 
-  const handleResize = React.useCallback((size: number, prevSize: number | undefined) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const handleResize = React.useCallback((panelSize: any, _id: any, prevPanelSize: any) => {
+    const size = typeof panelSize === 'number' ? panelSize : parseFloat(panelSize) || 0
+    const prevSize = prevPanelSize !== undefined ? (typeof prevPanelSize === 'number' ? prevPanelSize : parseFloat(prevPanelSize) || 0) : undefined
     onResize?.(size, prevSize)
 
     const isCollapsed = size <= collapsedSizeNum

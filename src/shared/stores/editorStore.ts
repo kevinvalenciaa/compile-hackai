@@ -255,6 +255,7 @@ interface EditorState {
   getElementsInRange: (startMs: number, endMs: number) => EditorElement[]
   getEffectiveTimeRanges: () => EffectiveTimeRange[]
   getTotalDuration: () => number
+  getBrollSegmentAt: (ms: number) => Segment | null
 }
 
 const defaultCaptionStyle: CaptionStyle = {
@@ -844,5 +845,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   getTotalDuration: () => {
     const { clips } = get()
     return clips.reduce((total, c) => total + (c.clip.duration_ms || 0), 0)
+  },
+
+  getBrollSegmentAt: (ms) => {
+    const { segments } = get()
+    return segments
+      .filter(s => s.type === 'broll')
+      .find(s => ms >= s.start_ms && ms < s.end_ms) || null
   },
 }))
