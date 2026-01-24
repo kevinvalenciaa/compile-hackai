@@ -38,13 +38,39 @@ function ResizablePanel({
   minSize,
   maxSize,
   collapsedSize,
+  onCollapse,
+  onExpand,
+  onResize,
   ...props
-}: Omit<React.ComponentProps<typeof Panel>, 'defaultSize' | 'minSize' | 'maxSize' | 'collapsedSize'> & {
+}: Omit<React.ComponentProps<typeof Panel>, 'defaultSize' | 'minSize' | 'maxSize' | 'collapsedSize' | 'onCollapse' | 'onExpand' | 'onResize'> & {
   defaultSize?: number | string
   minSize?: number | string
   maxSize?: number | string
   collapsedSize?: number | string
+  onCollapse?: () => void
+  onExpand?: () => void
+  onResize?: (size: number, prevSize: number | undefined) => void
 }) {
+  const wasCollapsedRef = React.useRef<boolean | null>(null)
+  const collapsedSizeNum = typeof collapsedSize === 'number' ? collapsedSize : 0
+
+  const handleResize = React.useCallback((size: number, prevSize: number | undefined) => {
+    onResize?.(size, prevSize)
+
+    const isCollapsed = size <= collapsedSizeNum
+    const wasCollapsed = wasCollapsedRef.current
+
+    if (wasCollapsed !== null) {
+      if (!wasCollapsed && isCollapsed) {
+        onCollapse?.()
+      } else if (wasCollapsed && !isCollapsed) {
+        onExpand?.()
+      }
+    }
+
+    wasCollapsedRef.current = isCollapsed
+  }, [onResize, onCollapse, onExpand, collapsedSizeNum])
+
   return (
     <Panel
       data-slot="resizable-panel"
@@ -52,6 +78,7 @@ function ResizablePanel({
       minSize={toSizeString(minSize)}
       maxSize={toSizeString(maxSize)}
       collapsedSize={toSizeString(collapsedSize)}
+      onResize={handleResize}
       {...props}
     />
   )
