@@ -41,7 +41,9 @@ export function EditorLayout({
   const { isPanelOpen: isBrollPanelOpen } = useBrollStore();
   const { isPanelOpen: isStylePanelOpen } = useStyleStore();
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">("preview");
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">(
+    "preview",
+  );
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
 
   const isResizing = useRef(false);
@@ -54,8 +56,8 @@ export function EditorLayout({
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     isResizing.current = true;
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
   }, []);
 
   useEffect(() => {
@@ -64,22 +66,25 @@ export function EditorLayout({
 
       const containerRect = containerRef.current.getBoundingClientRect();
       const newWidth = containerRect.right - e.clientX;
-      const clampedWidth = Math.min(Math.max(newWidth, MIN_PANEL_WIDTH), MAX_PANEL_WIDTH);
+      const clampedWidth = Math.min(
+        Math.max(newWidth, MIN_PANEL_WIDTH),
+        MAX_PANEL_WIDTH,
+      );
       setPanelWidth(clampedWidth);
     };
 
     const handleMouseUp = () => {
       isResizing.current = false;
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
 
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
     };
   }, []);
 
@@ -149,7 +154,7 @@ export function EditorLayout({
         <div
           className={cn(
             "shrink-0 flex transition-all duration-300 ease-in-out",
-            isPreviewCollapsed ? "w-0" : ""
+            isPreviewCollapsed ? "w-0" : "",
           )}
           style={{ width: isPreviewCollapsed ? 0 : panelWidth }}
         >
@@ -158,7 +163,7 @@ export function EditorLayout({
             onMouseDown={handleMouseDown}
             className={cn(
               "w-1 bg-border/40 hover:bg-border cursor-col-resize transition-colors shrink-0",
-              isPreviewCollapsed && "hidden"
+              isPreviewCollapsed && "hidden",
             )}
           />
 
@@ -166,7 +171,7 @@ export function EditorLayout({
           <div
             className={cn(
               "flex-1 h-full flex flex-col bg-background overflow-hidden transition-transform duration-300 ease-in-out",
-              isPreviewCollapsed ? "translate-x-full" : "translate-x-0"
+              isPreviewCollapsed ? "translate-x-full" : "translate-x-0",
             )}
           >
             <div className="flex items-center justify-between border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 shrink-0">
@@ -177,7 +182,7 @@ export function EditorLayout({
                     "px-4 py-2 text-sm font-medium transition-colors",
                     rightPanelTab === "preview"
                       ? "text-foreground border-b-2 border-primary"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   Preview
@@ -188,7 +193,7 @@ export function EditorLayout({
                     "px-4 py-2 text-sm font-medium transition-colors",
                     rightPanelTab === "media"
                       ? "text-foreground border-b-2 border-primary"
-                      : "text-muted-foreground hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   Media
@@ -203,7 +208,7 @@ export function EditorLayout({
                 <PanelRightClose className="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div className="flex-1 overflow-hidden">
+            <div className="flex-1 overflow-hidden flex flex-col">
               {rightPanelTab === "preview" ? (
                 <Preview />
               ) : (
@@ -219,7 +224,7 @@ export function EditorLayout({
             "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
             isBrollPanelOpen
               ? "translate-x-0 opacity-100"
-              : "translate-x-full opacity-0 w-0 border-0"
+              : "translate-x-full opacity-0 w-0 border-0",
           )}
         >
           {isBrollPanelOpen && <BrollGalleryPanel />}
@@ -231,7 +236,7 @@ export function EditorLayout({
             "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
             isStylePanelOpen
               ? "translate-x-0 opacity-100"
-              : "translate-x-full opacity-0 w-0 border-0"
+              : "translate-x-full opacity-0 w-0 border-0",
           )}
         >
           {isStylePanelOpen && <StylePanel />}
