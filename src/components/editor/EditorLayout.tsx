@@ -85,20 +85,31 @@ export function EditorLayout({
             <Tabs
               value={activeTab}
               onValueChange={(v) => setActiveTab(v as 'script' | 'timeline' | 'preview')}
-              className="h-full flex flex-col"
+              className="h-full flex flex-col gap-0"
             >
-              <div className="border-b px-4">
-                <TabsList className="h-12">
-                  <TabsTrigger value="script">Script</TabsTrigger>
-                  <TabsTrigger value="timeline">Timeline</TabsTrigger>
+              <div className="flex items-stretch bg-background border-b">
+                <TabsList variant="line" className="h-auto p-0 bg-transparent gap-0">
+                  <TabsTrigger
+                    value="script"
+                    className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                  >
+                    Script
+                  </TabsTrigger>
+                  <div className="w-px bg-border self-stretch my-1.5" />
+                  <TabsTrigger
+                    value="timeline"
+                    className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                  >
+                    Timeline
+                  </TabsTrigger>
                 </TabsList>
               </div>
 
-              <TabsContent value="script" className="flex-1 m-0 overflow-hidden">
+              <TabsContent value="script" className="flex-1 m-0 overflow-hidden bg-background">
                 <ScriptEditor />
               </TabsContent>
 
-              <TabsContent value="timeline" className="flex-1 m-0 overflow-hidden">
+              <TabsContent value="timeline" className="flex-1 m-0 overflow-hidden bg-background">
                 <Timeline />
               </TabsContent>
             </Tabs>
