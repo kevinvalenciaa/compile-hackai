@@ -40,7 +40,16 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 // File extensions that need server-side conversion for browser playback
-const NEEDS_CONVERSION = ["mov", "mkv", "avi", "wmv", "flv", "m4v", "hevc", "h265"];
+const NEEDS_CONVERSION = [
+  "mov",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "m4v",
+  "hevc",
+  "h265",
+];
 
 /**
  * Check if a file needs conversion for browser playback
@@ -55,10 +64,10 @@ function needsConversion(filename: string): boolean {
  */
 async function convertToMp4(
   file: File,
-  onProgress?: (message: string) => void
+  onProgress?: (message: string) => void,
 ): Promise<Blob> {
   onProgress?.("Uploading to server for conversion...");
-  
+
   // Send raw binary with filename in header (avoids FormData body size limits)
   const response = await fetch("/api/convert", {
     method: "POST",
@@ -70,12 +79,14 @@ async function convertToMp4(
   });
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: "Unknown error" }));
+    const errorData = await response
+      .json()
+      .catch(() => ({ error: "Unknown error" }));
     throw new Error(errorData.error || `Conversion failed: ${response.status}`);
   }
 
   onProgress?.("Conversion complete!");
-  
+
   const blob = await response.blob();
   return blob;
 }
@@ -104,6 +115,55 @@ function sanitizeFilename(filename: string): string {
   const name = filename.split(/[/\\]/).pop() || "video";
   // Remove any characters that could be problematic
   return name.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+/**
+ * Generate a thumbnail from a video file using a hidden video element and canvas
+ */
+async function generateThumbnail(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    // Create hidden video element
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.playsInline = true;
+    video.muted = true;
+
+    // Create object URL
+    const url = URL.createObjectURL(file);
+    video.src = url;
+
+    // Wait for data to load
+    video.onloadeddata = () => {
+      // Seek to 1s or 25% of duration, whichever is smaller, to avoid black frames at start
+      // BUT ensure we don"t seek past duration
+      video.currentTime = Math.min(1, video.duration * 0.25 || 0);
+    };
+
+    video.onseeked = () => {
+      // Create canvas
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const thumbnailUrl = canvas.toDataURL("image/jpeg", 0.7);
+        resolve(thumbnailUrl);
+      } else {
+        resolve(""); // Fallback
+      }
+
+      // Cleanup
+      URL.revokeObjectURL(url);
+      video.remove();
+    };
+
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve("");
+    };
+  });
 }
 
 export function MediaBrowser({ projectId }: MediaBrowserProps) {
@@ -177,13 +237,18 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Check if file needs conversion for browser playback
             let playableFile: File | Blob = file;
-            
+
             if (needsConversion(file.name)) {
               // Update status to converting
               setUploadingFiles((prev) =>
                 prev.map((f) =>
                   f.id === uploadId
-                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    ? {
+                        ...f,
+                        status: "transcoding",
+                        progress: 50,
+                        statusMessage: "Converting video for playback...",
+                      }
                     : f,
                 ),
               );
@@ -192,17 +257,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 playableFile = await convertToMp4(file, (message) => {
                   setUploadingFiles((prev) =>
                     prev.map((f) =>
-                      f.id === uploadId
-                        ? { ...f, statusMessage: message }
-                        : f,
+                      f.id === uploadId ? { ...f, statusMessage: message } : f,
                     ),
                   );
                 });
                 toast.success(`Converted ${file.name} to MP4`);
               } catch (convertError) {
-                console.error("[MediaBrowser] Conversion failed:", convertError);
+                console.error(
+                  "[MediaBrowser] Conversion failed:",
+                  convertError,
+                );
                 toast.error(`Failed to convert ${file.name}`, {
-                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  description:
+                    convertError instanceof Error
+                      ? convertError.message
+                      : "Try using an MP4 file instead",
                   duration: 5000,
                 });
                 // Continue with original file, it might still work on Safari
@@ -213,7 +282,12 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             setUploadingFiles((prev) =>
               prev.map((f) =>
                 f.id === uploadId
-                  ? { ...f, status: "transcribing", progress: 100, statusMessage: undefined }
+                  ? {
+                      ...f,
+                      status: "transcribing",
+                      progress: 100,
+                      statusMessage: undefined,
+                    }
                   : f,
               ),
             );
@@ -233,6 +307,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               video.src = URL.createObjectURL(playableFile);
             });
 
+            // Generate thumbnail
+            // Generate thumbnail
+            const thumbnailUrl = await generateThumbnail(playableFile);
+
             // Create mock clip with playable Object URL
             const clipId = nanoid();
             const mockClip: Clip = {
@@ -244,7 +322,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               duration_ms: videoDuration,
               width: 1080,
               height: 1920,
-              thumbnail_url: null,
+              thumbnail_url: thumbnailUrl || null,
               order_index: clips.length,
               transcript_path: null,
               transcription_status: "completed",
@@ -252,7 +330,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             };
 
             // Generate mock transcript with proper duration
-            const mockTranscript = generateMockTranscript(clipId, videoDuration);
+            const mockTranscript = generateMockTranscript(
+              clipId,
+              videoDuration,
+            );
 
             // Add clip to store
             addClip(mockClip, mockTranscript);
@@ -283,13 +364,18 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Check if file needs conversion for browser playback
             let playableFile: File | Blob = file;
-            
+
             if (needsConversion(file.name)) {
               // Update status to converting
               setUploadingFiles((prev) =>
                 prev.map((f) =>
                   f.id === uploadId
-                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    ? {
+                        ...f,
+                        status: "transcoding",
+                        progress: 50,
+                        statusMessage: "Converting video for playback...",
+                      }
                     : f,
                 ),
               );
@@ -298,17 +384,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 playableFile = await convertToMp4(file, (message) => {
                   setUploadingFiles((prev) =>
                     prev.map((f) =>
-                      f.id === uploadId
-                        ? { ...f, statusMessage: message }
-                        : f,
+                      f.id === uploadId ? { ...f, statusMessage: message } : f,
                     ),
                   );
                 });
                 toast.success(`Converted ${file.name} to MP4`);
               } catch (convertError) {
-                console.error("[MediaBrowser] Conversion failed:", convertError);
+                console.error(
+                  "[MediaBrowser] Conversion failed:",
+                  convertError,
+                );
                 toast.error(`Failed to convert ${file.name}`, {
-                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  description:
+                    convertError instanceof Error
+                      ? convertError.message
+                      : "Try using an MP4 file instead",
                   duration: 5000,
                 });
                 // Continue with original file, it might still work on Safari
@@ -319,7 +409,12 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             setUploadingFiles((prev) =>
               prev.map((f) =>
                 f.id === uploadId
-                  ? { ...f, status: "uploading", progress: 0, statusMessage: undefined }
+                  ? {
+                      ...f,
+                      status: "uploading",
+                      progress: 0,
+                      statusMessage: undefined,
+                    }
                   : f,
               ),
             );
@@ -351,7 +446,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             // Security: Generate safe file path with sanitized extension
             // If file was converted, use .mp4 extension
             const wasConverted = playableFile !== file;
-            const fileExt = wasConverted ? 'mp4' : getFileExtension(file.name);
+            const fileExt = wasConverted ? "mp4" : getFileExtension(file.name);
             const safeFilename = `${nanoid()}.${fileExt}`;
             // RLS requires path to start with user_id
             const filePath = `${project.user_id}/${projectId}/${safeFilename}`;
@@ -360,7 +455,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             const { error: uploadError } = await supabase.storage
               .from("videos")
               .upload(filePath, playableFile, {
-                contentType: wasConverted ? 'video/mp4' : file.type,
+                contentType: wasConverted ? "video/mp4" : file.type,
               });
 
             if (uploadError) throw uploadError;
@@ -371,6 +466,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 f.id === uploadId ? { ...f, progress: 100 } : f,
               ),
             );
+
+            // Generate thumbnail client-side for immediate feedback
+            // Generate thumbnail client-side for immediate feedback
+            const thumbnailUrl = await generateThumbnail(playableFile);
 
             // Create clip record with transcription_status = 'pending'
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -386,6 +485,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 height: videoMetadata.height,
                 order_index: clips.length,
                 transcription_status: "pending",
+                thumbnail_url: thumbnailUrl,
               })
               .select()
               .single();
@@ -405,15 +505,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             addClip(clip, null, localObjectUrl);
 
             // Trigger transcription via API
-            console.log("[MediaBrowser] Calling transcription API for clip:", clip.id);
-            
+            console.log(
+              "[MediaBrowser] Calling transcription API for clip:",
+              clip.id,
+            );
+
             const transcribeRes = await fetch("/api/transcribe", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ clipId: clip.id }),
             });
 
-            console.log("[MediaBrowser] Transcription API response status:", transcribeRes.status);
+            console.log(
+              "[MediaBrowser] Transcription API response status:",
+              transcribeRes.status,
+            );
 
             if (!transcribeRes.ok) {
               let errorData;
@@ -421,20 +527,32 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 errorData = await transcribeRes.json();
               } catch (e) {
                 const textError = await transcribeRes.text();
-                console.error("[MediaBrowser] Failed to parse error JSON. Response text:", textError);
-                errorData = { error: `API returned ${transcribeRes.status}: ${textError || 'Unknown error'}` };
+                console.error(
+                  "[MediaBrowser] Failed to parse error JSON. Response text:",
+                  textError,
+                );
+                errorData = {
+                  error: `API returned ${transcribeRes.status}: ${textError || "Unknown error"}`,
+                };
               }
-              
+
               console.error("[MediaBrowser] Transcription failed:", errorData);
-              toast.error(errorData.error || `Transcription failed with status ${transcribeRes.status}`);
+              toast.error(
+                errorData.error ||
+                  `Transcription failed with status ${transcribeRes.status}`,
+              );
               // Keep the clip even if transcription fails
             } else {
               const transcriptData = await transcribeRes.json();
-              console.log("[MediaBrowser] Transcription successful, word count:", transcriptData.transcript?.content?.words?.length);
+              console.log(
+                "[MediaBrowser] Transcription successful, word count:",
+                transcriptData.transcript?.content?.words?.length,
+              );
 
               // Update clip with transcript
               if (transcriptData?.transcript) {
-                const wordCount = transcriptData.transcript.content?.words?.length || 0;
+                const wordCount =
+                  transcriptData.transcript.content?.words?.length || 0;
 
                 if (wordCount === 0) {
                   toast.warning("No speech detected in video");
@@ -443,7 +561,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 useEditorStore
                   .getState()
                   .updateClipTranscript(clip.id, transcriptData.transcript);
-                  
+
                 toast.success("Transcription complete!");
               }
             }
@@ -513,7 +631,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
   };
 
   return (
-    <div className="h-full flex flex-col bg-muted/5">
+    <div className="h-full flex flex-col bg-muted/5 min-h-0">
       <div className="p-4">
         <label
           className={cn(
@@ -573,7 +691,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               <div className="flex justify-between items-center mt-2">
                 <span className="text-[10px] text-muted-foreground">
                   {file.status === "uploading" && "Uploading media..."}
-                  {file.status === "transcoding" && (file.statusMessage || "Converting for playback...")}
+                  {file.status === "transcoding" &&
+                    (file.statusMessage || "Converting for playback...")}
                   {file.status === "transcribing" && "Generating transcript..."}
                   {file.status === "complete" && "Ready"}
                   {file.status === "error" && "Upload failed"}
@@ -646,11 +765,12 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                         Failed
                       </div>
                     )}
-                    {!clipData.transcript && !clipData.clip.transcription_status && (
-                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
-                        No Transcript
-                      </div>
-                    )}
+                    {!clipData.transcript &&
+                      !clipData.clip.transcription_status && (
+                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                          No Transcript
+                        </div>
+                      )}
                   </div>
 
                   {/* File Info Footer (Optional, keeps it cleaner without, or we can add small text below) */}

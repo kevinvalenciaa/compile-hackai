@@ -153,6 +153,8 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const preloadedClipUrlsRef = useRef<Map<string, string>>(new Map())
+  const createdPreloadUrlsRef = useRef<Set<string>>(new Set())
 
   const {
     clips,
@@ -174,6 +176,7 @@ export function Preview() {
   const [isMuted, setIsMuted] = useState(false)
   const [volume, setVolume] = useState(1)
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
+  const [preloadVersion, setPreloadVersion] = useState(0)
   const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
 
@@ -373,7 +376,8 @@ export function Preview() {
     const clipAtTime = getClipAtTime(playheadPosition)
     if (!clipAtTime) return null
 
-    const url = clipUrls.get(clipAtTime.clip.id)
+    const preloadedUrl = preloadedClipUrlsRef.current.get(clipAtTime.clip.id)
+    const url = preloadedUrl || clipUrls.get(clipAtTime.clip.id)
     if (!url) return null
 
     // Calculate offset within clip
@@ -388,7 +392,46 @@ export function Preview() {
       url,
       offset,
     }
-  }, [playheadPosition, clips, clipUrls, getClipAtTime])
+  }, [playheadPosition, clips, clipUrls, getClipAtTime, preloadVersion])
+
+  const preloadClipUrl = useCallback(async (clipId: string, url: string, fileSize?: number | null) => {
+    if (!url || url.startsWith('blob:') || url.startsWith('data:')) return
+    if (preloadedClipUrlsRef.current.has(clipId)) return
+
+    const MAX_PRELOAD_BYTES = 200 * 1024 * 1024
+    if (fileSize != null && fileSize > MAX_PRELOAD_BYTES) return
+
+    try {
+      const response = await fetch(url)
+      if (!response.ok) return
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+
+      preloadedClipUrlsRef.current.set(clipId, objectUrl)
+      createdPreloadUrlsRef.current.add(objectUrl)
+
+      const MAX_PRELOADED_CLIPS = 6
+      while (preloadedClipUrlsRef.current.size > MAX_PRELOADED_CLIPS) {
+        let removed = false
+        for (const [oldestClipId, oldestUrl] of preloadedClipUrlsRef.current.entries()) {
+          if (oldestClipId === currentClipInfo?.id) {
+            continue
+          }
+          preloadedClipUrlsRef.current.delete(oldestClipId)
+          if (createdPreloadUrlsRef.current.delete(oldestUrl)) {
+            URL.revokeObjectURL(oldestUrl)
+          }
+          removed = true
+          break
+        }
+        if (!removed) break
+      }
+
+      setPreloadVersion((version) => version + 1)
+    } catch (error) {
+      console.warn('[Preview] Failed to preload clip', clipId, error)
+    }
+  }, [currentClipInfo?.id])
 
   // Load clip URLs - prioritize local Object URLs for instant playback
   useEffect(() => {
@@ -442,6 +485,41 @@ export function Preview() {
 
     loadClipUrls()
   }, [clips])
+
+  // Preload the next clip for smoother cuts and scrubbing.
+  useEffect(() => {
+    if (!currentClipInfo) return
+
+    const nextSegment = getNextActiveSegment(Math.min(playheadPosition + 1, totalDuration))
+    if (!nextSegment) return
+
+    const nextClip = getClipAtTime(nextSegment.startMs)
+    if (!nextClip || nextClip.clip.id === currentClipInfo.id) return
+
+    const nextUrl = clipUrls.get(nextClip.clip.id)
+    if (!nextUrl) return
+
+    preloadClipUrl(nextClip.clip.id, nextUrl, nextClip.clip.file_size)
+  }, [
+    playheadPosition,
+    totalDuration,
+    currentClipInfo,
+    clipUrls,
+    getNextActiveSegment,
+    getClipAtTime,
+    preloadClipUrl,
+  ])
+
+  // Preload the current clip to keep within-clip cuts responsive.
+  useEffect(() => {
+    if (!currentClipInfo) return
+
+    const clipData = clips.find((c) => c.clip.id === currentClipInfo.id)
+    const url = clipUrls.get(currentClipInfo.id)
+    if (!clipData || !url) return
+
+    preloadClipUrl(currentClipInfo.id, url, clipData.clip.file_size)
+  }, [clips, clipUrls, currentClipInfo, preloadClipUrl])
 
   // Sync video time with playhead
   useEffect(() => {
@@ -695,6 +773,18 @@ export function Preview() {
 
   const hasClips = clips.length > 0
 
+  useEffect(() => {
+    return () => {
+      for (const url of preloadedClipUrlsRef.current.values()) {
+        if (createdPreloadUrlsRef.current.has(url)) {
+          URL.revokeObjectURL(url)
+        }
+      }
+      preloadedClipUrlsRef.current.clear()
+      createdPreloadUrlsRef.current.clear()
+    }
+  }, [])
+
   return (
     <div className="h-full flex flex-col border-l bg-background" ref={containerRef}>
       {/* Video container */}
@@ -726,6 +816,7 @@ export function Preview() {
               }}
               playsInline
               muted={isMuted}
+              preload="auto"
             />
 
             {/* B-roll overlay */}
@@ -737,6 +828,7 @@ export function Preview() {
                 style={{ opacity: brollOpacity }}
                 muted
                 playsInline
+                preload="auto"
                 onLoadStart={() => setIsBrollLoading(true)}
                 onCanPlay={() => setIsBrollLoading(false)}
                 onError={(e) => {
