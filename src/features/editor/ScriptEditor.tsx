@@ -89,6 +89,8 @@ export function ScriptEditor() {
   const completionProviderRef = useRef<MonacoEditor.IDisposable | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const selectionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const sceneDecorationsCollection =
+    useRef<MonacoEditor.editor.IEditorDecorationsCollection | null>(null);
   const [showAgentMenu, setShowAgentMenu] = useState(false);
   const [cursorPosition, setCursorPosition] = useState<{
     line: number;
@@ -236,6 +238,35 @@ export function ScriptEditor() {
     [originalWords, setPlayheadPosition, setEditedTranscript],
   );
 
+  // Update scene decorations
+  useEffect(() => {
+    if (!editorRef.current || !monacoRef.current) return;
+
+    const editor = editorRef.current;
+    const model = editor.getModel();
+
+    if (model) {
+      const lineCount = model.getLineCount();
+      const decorations: MonacoEditor.editor.IModelDeltaDecoration[] = [];
+
+      for (let i = 1; i <= lineCount; i++) {
+        decorations.push({
+          range: new monacoRef.current!.Range(i, 1, i, 1),
+          options: {
+            linesDecorationsClassName: "scene-gutter-bar",
+          },
+        });
+      }
+
+      if (sceneDecorationsCollection.current) {
+        sceneDecorationsCollection.current.set(decorations);
+      } else {
+        sceneDecorationsCollection.current =
+          editor.createDecorationsCollection(decorations);
+      }
+    }
+  }, [editedTranscript]);
+
   // Sync external playhead changes to editor
   useEffect(() => {
     if (!editorRef.current || !monacoRef.current) return;
@@ -371,11 +402,11 @@ export function ScriptEditor() {
         lineHeight: 28,
         padding: { top: 16, bottom: 16 },
         wordWrap: "on",
-        lineNumbers: (lineNumber) => `Clip ${lineNumber}`,
+        lineNumbers: (lineNumber) => `Scene ${lineNumber}`,
         glyphMargin: false,
         folding: false,
-        lineDecorationsWidth: 10,
-        lineNumbersMinChars: 9,
+        lineDecorationsWidth: 24,
+        lineNumbersMinChars: 12,
         renderLineHighlight: "line",
         scrollBeyondLastLine: false,
         automaticLayout: true,
@@ -499,6 +530,22 @@ export function ScriptEditor() {
         }
         .current-word-inline {
           font-weight: bold;
+        }
+        /* Custom gutter styling */
+        .scene-gutter-bar {
+          margin-left: 12px;
+          border-left: 2px solid rgba(255, 255, 255, 0.1);
+          height: 80% !important;
+          top: 10% !important;
+        }
+        .monaco-editor .margin {
+          background-color: transparent !important;
+        }
+        .monaco-editor .margin-view-overlays .line-numbers {
+          color: #a1a1aa !important; /* zinc-400 */
+          text-align: left !important;
+          padding-left: 16px !important;
+          font-variant-numeric: tabular-nums;
         }
       `}</style>
     </div>

@@ -1,26 +1,43 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { cn } from '@/shared/lib/utils'
-import { Layers, Settings, PanelLeft } from 'lucide-react'
-import { Button } from '@/shared/components/ui/button'
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/shared/lib/utils";
+import Image from "next/image";
+import { Layers, Settings, PanelLeft } from "lucide-react";
+import { Button } from "@/shared/components/ui/button";
 
 export function DashboardSidebar() {
-  const pathname = usePathname()
-  const [isCollapsed, setIsCollapsed] = useState(false)
+  const pathname = usePathname();
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   return (
     <aside
       className={cn(
         "h-screen flex flex-col border-r bg-background transition-all duration-300",
-        isCollapsed ? "w-16" : "w-64"
+        isCollapsed ? "w-16" : "w-64",
       )}
     >
       {/* Logo & Toggle */}
-      <div className={cn("flex items-center p-4", isCollapsed ? "justify-center" : "justify-between")}>
-        {!isCollapsed && <h1 className="text-lg font-semibold">compile.</h1>}
+      <div
+        className={cn(
+          "flex items-center p-4",
+          isCollapsed ? "justify-center" : "justify-between",
+        )}
+      >
+        {!isCollapsed && (
+          <div className="flex items-center gap-2">
+            <Image
+              src="/compile-logo-white.svg"
+              alt="Compile Logo"
+              width={24}
+              height={24}
+              className="shrink-0"
+            />
+            <h1 className="text-lg font-bold tracking-tight">compile.</h1>
+          </div>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -36,11 +53,11 @@ export function DashboardSidebar() {
         <Link
           href="/dashboard"
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-            pathname === '/dashboard'
-              ? 'bg-muted text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            isCollapsed && 'justify-center px-2'
+            "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+            pathname === "/dashboard"
+              ? "bg-muted text-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            isCollapsed && "justify-center px-2",
           )}
           title={isCollapsed ? "Projects" : undefined}
         >
@@ -54,11 +71,11 @@ export function DashboardSidebar() {
         <Link
           href="/dashboard/settings"
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors',
-            pathname === '/dashboard/settings'
-              ? 'bg-muted text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            isCollapsed && 'justify-center px-2'
+            "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+            pathname === "/dashboard/settings"
+              ? "bg-muted text-foreground"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            isCollapsed && "justify-center px-2",
           )}
           title={isCollapsed ? "Settings" : undefined}
         >
@@ -67,5 +84,5 @@ export function DashboardSidebar() {
         </Link>
       </div>
     </aside>
-  )
+  );
 }

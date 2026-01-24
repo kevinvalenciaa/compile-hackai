@@ -1,22 +1,26 @@
-import Link from 'next/link'
-import { redirect } from 'next/navigation'
-import { IS_MOCK_MODE } from '@/config/data'
-import { Button } from '@/shared/components/ui/button'
-import { ArrowRight, Film, Sparkles, Zap } from 'lucide-react'
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { IS_MOCK_MODE } from "@/config/data";
+import { Button } from "@/shared/components/ui/button";
+import { ArrowRight, Film, Sparkles, Zap } from "lucide-react";
+
+import Image from "next/image";
 
 export default async function HomePage() {
   // In mock mode, redirect directly to dashboard
   if (IS_MOCK_MODE) {
-    redirect('/dashboard')
+    redirect("/dashboard");
   }
 
   // Real mode - check auth status
-  const { createClient } = await import('@/database/server')
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { createClient } = await import("@/database/server");
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (user) {
-    redirect('/dashboard')
+    redirect("/dashboard");
   }
 
   return (
@@ -24,7 +28,16 @@ export default async function HomePage() {
       {/* Header */}
       <header className="border-b">
         <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <h1 className="text-xl font-bold tracking-tight">compile.</h1>
+          <div className="flex items-center gap-2">
+            <Image
+              src="/compile-logo-white.svg"
+              alt="Compile Logo"
+              width={26}
+              height={26}
+              className="shrink-0"
+            />
+            <h1 className="text-xl font-bold tracking-tight">compile.</h1>
+          </div>
           <div className="flex items-center gap-4">
             <Link href="/login">
               <Button variant="ghost">Log in</Button>
@@ -64,7 +77,9 @@ export default async function HomePage() {
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 text-primary mb-4">
               <Film className="h-6 w-6" />
             </div>
-            <h3 className="text-lg font-semibold mb-2">Script-Driven Editing</h3>
+            <h3 className="text-lg font-semibold mb-2">
+              Script-Driven Editing
+            </h3>
             <p className="text-muted-foreground">
               Edit your video by editing the transcript. Delete text to remove
               footage, rearrange to reorder clips.
@@ -84,7 +99,9 @@ export default async function HomePage() {
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 text-primary mb-4">
               <Zap className="h-6 w-6" />
             </div>
-            <h3 className="text-lg font-semibold mb-2">4+ Hours to 30 Minutes</h3>
+            <h3 className="text-lg font-semibold mb-2">
+              4+ Hours to 30 Minutes
+            </h3>
             <p className="text-muted-foreground">
               Reduce the editing bottleneck that prevents creators from posting
               consistently.
@@ -100,5 +117,5 @@ export default async function HomePage() {
         </div>
       </footer>
     </div>
-  )
+  );
 }
