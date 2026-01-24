@@ -8,7 +8,7 @@ import { Button } from '@/shared/components/ui/button'
 import { Slider } from '@/shared/components/ui/slider'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
 import type { ExtendedCaptionStyle, CaptionAnimationType } from '@/shared/types/style'
-import type { CaptionStyleAnnotationData, CaptionStyle } from '@/shared/types'
+import type { CaptionStyle } from '@/shared/types'
 
 // Caption Overlay Component with extended styling support
 interface CaptionOverlayProps {
@@ -20,19 +20,197 @@ interface CaptionOverlayProps {
   defaultStyle: CaptionStyle
   globalStyle: ExtendedCaptionStyle
   getAnimationStyle: (animation: CaptionAnimationType, isCurrent: boolean) => React.CSSProperties
+  containerRef: React.RefObject<HTMLDivElement | null>
+  onPositionChange?: (offsetX: number, offsetY: number) => void
+  onSizeChange?: (fontSize: number, paddingX?: number, paddingY?: number) => void
 }
 
-function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimationStyle }: CaptionOverlayProps) {
+function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimationStyle, containerRef, onPositionChange, onSizeChange }: CaptionOverlayProps) {
   // Use phrase style if available, otherwise fall back to global extended style
   const activeStyle = captionPhrase.phraseStyle || globalStyle
 
-  // Compute position
-  const position = activeStyle.position || defaultStyle.position || 'bottom'
-  const positionStyle: React.CSSProperties = {
-    bottom: position === 'bottom' ? '12%' : undefined,
-    top: position === 'top' ? '10%' : position === 'center' ? '50%' : undefined,
-    transform: position === 'center' ? 'translateY(-50%)' : undefined,
+  // Default padding values
+  const defaultPaddingX = 20
+  const defaultPaddingY = 12
+
+  // Interaction state
+  const [isHovered, setIsHovered] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isResizing, setIsResizing] = useState(false)
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
+  const [currentFontSize, setCurrentFontSize] = useState(activeStyle.fontSize)
+  const [currentPaddingX, setCurrentPaddingX] = useState(activeStyle.paddingX ?? defaultPaddingX)
+  const [currentPaddingY, setCurrentPaddingY] = useState(activeStyle.paddingY ?? defaultPaddingY)
+  const captionRef = useRef<HTMLDivElement>(null)
+  const dragStartPos = useRef({ x: 0, y: 0 })
+  const initialOffset = useRef({ x: 0, y: 0 })
+  const initialFontSize = useRef(activeStyle.fontSize)
+  const initialPadding = useRef({ x: defaultPaddingX, y: defaultPaddingY })
+  const resizeHandle = useRef<string | null>(null)
+
+  // Sync values with style changes
+  useEffect(() => {
+    setCurrentFontSize(activeStyle.fontSize)
+    setCurrentPaddingX(activeStyle.paddingX ?? defaultPaddingX)
+    setCurrentPaddingY(activeStyle.paddingY ?? defaultPaddingY)
+  }, [activeStyle.fontSize, activeStyle.paddingX, activeStyle.paddingY])
+
+  // Get custom offset from style or use defaults based on position
+  const getDefaultOffset = () => {
+    const position = activeStyle.position || 'bottom'
+    let y = 0.88 // bottom default
+    if (position === 'top') y = 0.1
+    else if (position === 'center') y = 0.5
+    return { x: 0.5, y }
   }
+
+  const customOffset = {
+    x: activeStyle.customOffsetX ?? getDefaultOffset().x,
+    y: activeStyle.customOffsetY ?? getDefaultOffset().y,
+  }
+
+  // Compute position based on custom offset or fall back to position preset
+  const hasCustomPosition = activeStyle.customOffsetX !== undefined || activeStyle.customOffsetY !== undefined
+  const positionStyle: React.CSSProperties = hasCustomPosition || isDragging
+    ? {
+        left: `${((isDragging ? dragOffset.x : customOffset.x)) * 100}%`,
+        top: `${((isDragging ? dragOffset.y : customOffset.y)) * 100}%`,
+        transform: 'translate(-50%, -50%)',
+      }
+    : (() => {
+        const position = activeStyle.position || defaultStyle.position || 'bottom'
+        return {
+          bottom: position === 'bottom' ? '12%' : undefined,
+          top: position === 'top' ? '10%' : position === 'center' ? '50%' : undefined,
+          transform: position === 'center' ? 'translateY(-50%)' : undefined,
+          left: '50%',
+          ...(position !== 'center' && { transform: 'translateX(-50%)' }),
+        }
+      })()
+
+  // Handle drag start
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    if (!containerRef.current || !captionRef.current) return
+    // Don't start drag if clicking on resize handle
+    if ((e.target as HTMLElement).dataset.resize) return
+    e.preventDefault()
+    e.stopPropagation()
+
+    const containerRect = containerRef.current.getBoundingClientRect()
+    const captionRect = captionRef.current.getBoundingClientRect()
+
+    // Calculate current center position as percentage
+    const centerX = (captionRect.left + captionRect.width / 2 - containerRect.left) / containerRect.width
+    const centerY = (captionRect.top + captionRect.height / 2 - containerRect.top) / containerRect.height
+
+    dragStartPos.current = { x: e.clientX, y: e.clientY }
+    initialOffset.current = { x: centerX, y: centerY }
+    setDragOffset({ x: centerX, y: centerY })
+    setIsDragging(true)
+  }, [containerRef])
+
+  // Handle resize start
+  const handleResizeStart = useCallback((e: React.MouseEvent, handle: string) => {
+    e.preventDefault()
+    e.stopPropagation()
+    dragStartPos.current = { x: e.clientX, y: e.clientY }
+    initialFontSize.current = currentFontSize
+    initialPadding.current = { x: currentPaddingX, y: currentPaddingY }
+    resizeHandle.current = handle
+    setIsResizing(true)
+  }, [currentFontSize, currentPaddingX, currentPaddingY])
+
+  // Get cursor for resize handle
+  const getResizeCursor = (handle: string): string => {
+    if (handle === 'n' || handle === 's') return 'ns-resize'
+    if (handle === 'e' || handle === 'w') return 'ew-resize'
+    if (handle === 'nw' || handle === 'se') return 'nwse-resize'
+    return 'nesw-resize'
+  }
+
+  // Handle drag/resize move
+  useEffect(() => {
+    if (!isDragging && !isResizing) return
+    if (!containerRef.current) return
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (isDragging) {
+        const containerRect = containerRef.current!.getBoundingClientRect()
+        const deltaX = (e.clientX - dragStartPos.current.x) / containerRect.width
+        const deltaY = (e.clientY - dragStartPos.current.y) / containerRect.height
+
+        // Clamp to container bounds (with some padding)
+        const newX = Math.max(0.1, Math.min(0.9, initialOffset.current.x + deltaX))
+        const newY = Math.max(0.05, Math.min(0.95, initialOffset.current.y + deltaY))
+
+        setDragOffset({ x: newX, y: newY })
+      } else if (isResizing) {
+        const deltaX = e.clientX - dragStartPos.current.x
+        const deltaY = e.clientY - dragStartPos.current.y
+        const handle = resizeHandle.current
+
+        // Corner handles: scale font size
+        if (handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se') {
+          let delta = 0
+          if (handle === 'se' || handle === 'ne') {
+            delta = (deltaX - deltaY) / 2
+          } else {
+            delta = (-deltaX + deltaY) / 2
+          }
+          const newSize = Math.max(12, Math.min(72, initialFontSize.current + delta * 0.3))
+          setCurrentFontSize(Math.round(newSize))
+        }
+        // Edge handles: adjust padding
+        else if (handle === 'e' || handle === 'w') {
+          // Horizontal edges adjust horizontal padding
+          const delta = handle === 'e' ? deltaX : -deltaX
+          const newPaddingX = Math.max(8, Math.min(80, initialPadding.current.x + delta * 0.5))
+          setCurrentPaddingX(Math.round(newPaddingX))
+        }
+        else if (handle === 'n' || handle === 's') {
+          // Vertical edges adjust vertical padding
+          const delta = handle === 's' ? deltaY : -deltaY
+          const newPaddingY = Math.max(4, Math.min(40, initialPadding.current.y + delta * 0.5))
+          setCurrentPaddingY(Math.round(newPaddingY))
+        }
+      }
+    }
+
+    const handleMouseUp = () => {
+      if (isDragging) {
+        setIsDragging(false)
+        if (onPositionChange) {
+          onPositionChange(dragOffset.x, dragOffset.y)
+        }
+      }
+      if (isResizing) {
+        setIsResizing(false)
+        const handle = resizeHandle.current
+        const isCorner = handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se'
+        const fontSizeChanged = currentFontSize !== activeStyle.fontSize
+        const paddingChanged = currentPaddingX !== (activeStyle.paddingX ?? defaultPaddingX) ||
+                               currentPaddingY !== (activeStyle.paddingY ?? defaultPaddingY)
+
+        if (onSizeChange && (fontSizeChanged || paddingChanged)) {
+          onSizeChange(
+            isCorner ? currentFontSize : activeStyle.fontSize,
+            currentPaddingX,
+            currentPaddingY
+          )
+        }
+      }
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove)
+      window.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [isDragging, isResizing, containerRef, onPositionChange, onSizeChange, dragOffset, currentFontSize, currentPaddingX, currentPaddingY, activeStyle.fontSize, activeStyle.paddingX, activeStyle.paddingY])
+
+  const isInteracting = isDragging || isResizing
+  const showControls = isHovered || isInteracting
 
   // Compute text shadow from extended style
   const getTextShadow = (style: ExtendedCaptionStyle): string => {
@@ -71,18 +249,131 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
 
   return (
     <div
-      className="absolute left-0 right-0 flex justify-center pointer-events-none px-4"
-      style={positionStyle}
+      ref={captionRef}
+      className="absolute flex justify-center"
+      style={{
+        ...positionStyle,
+        cursor: isDragging ? 'grabbing' : isResizing ? getResizeCursor(resizeHandle.current || '') : 'move',
+        userSelect: 'none',
+        zIndex: isInteracting ? 100 : 50,
+      }}
+      onMouseDown={handleMouseDown}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => !isInteracting && setIsHovered(false)}
     >
+      {/* Selection border */}
       <div
-        className="px-5 py-3 rounded-xl transition-all max-w-[90%]"
+        className="absolute -inset-2 rounded-lg pointer-events-none transition-opacity duration-150"
+        style={{
+          opacity: showControls ? 1 : 0,
+          border: '2px dashed rgba(59, 130, 246, 0.8)',
+          backgroundColor: isInteracting ? 'rgba(59, 130, 246, 0.05)' : 'transparent',
+        }}
+      />
+
+      {/* Resize handles */}
+      {showControls && (
+        <>
+          {/* Corner handles - for font size */}
+          {['nw', 'ne', 'sw', 'se'].map((corner) => (
+            <div
+              key={corner}
+              data-resize={corner}
+              className="absolute w-3 h-3 bg-white border-2 border-blue-500 rounded-sm pointer-events-auto z-10"
+              style={{
+                cursor: getResizeCursor(corner),
+                top: corner.includes('n') ? -8 : undefined,
+                bottom: corner.includes('s') ? -8 : undefined,
+                left: corner.includes('w') ? -8 : undefined,
+                right: corner.includes('e') ? -8 : undefined,
+              }}
+              onMouseDown={(e) => handleResizeStart(e, corner)}
+            />
+          ))}
+          {/* Edge handles - for width/height (padding) */}
+          {/* Top edge */}
+          <div
+            data-resize="n"
+            className="absolute h-2 bg-white border-2 border-blue-500 rounded-sm pointer-events-auto z-10"
+            style={{
+              cursor: 'ns-resize',
+              top: -8,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 24,
+            }}
+            onMouseDown={(e) => handleResizeStart(e, 'n')}
+          />
+          {/* Bottom edge */}
+          <div
+            data-resize="s"
+            className="absolute h-2 bg-white border-2 border-blue-500 rounded-sm pointer-events-auto z-10"
+            style={{
+              cursor: 'ns-resize',
+              bottom: -8,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 24,
+            }}
+            onMouseDown={(e) => handleResizeStart(e, 's')}
+          />
+          {/* Left edge */}
+          <div
+            data-resize="w"
+            className="absolute w-2 bg-white border-2 border-blue-500 rounded-sm pointer-events-auto z-10"
+            style={{
+              cursor: 'ew-resize',
+              left: -8,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              height: 24,
+            }}
+            onMouseDown={(e) => handleResizeStart(e, 'w')}
+          />
+          {/* Right edge */}
+          <div
+            data-resize="e"
+            className="absolute w-2 bg-white border-2 border-blue-500 rounded-sm pointer-events-auto z-10"
+            style={{
+              cursor: 'ew-resize',
+              right: -8,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              height: 24,
+            }}
+            onMouseDown={(e) => handleResizeStart(e, 'e')}
+          />
+        </>
+      )}
+
+      {/* Size indicator while resizing */}
+      {isResizing && (
+        <div
+          className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-blue-500 text-white text-xs rounded whitespace-nowrap"
+        >
+          {resizeHandle.current === 'n' || resizeHandle.current === 's'
+            ? `H: ${currentPaddingY}px`
+            : resizeHandle.current === 'e' || resizeHandle.current === 'w'
+            ? `W: ${currentPaddingX}px`
+            : `${currentFontSize}px`}
+        </div>
+      )}
+
+      <div
+        className="rounded-xl"
         style={{
           fontFamily: activeStyle.fontFamily,
-          fontSize: activeStyle.fontSize,
+          fontSize: isResizing ? currentFontSize : activeStyle.fontSize,
           fontWeight: activeStyle.fontWeight as number,
           backgroundColor,
           letterSpacing: activeStyle.letterSpacing || 0,
           textTransform: activeStyle.textTransform || 'none',
+          paddingLeft: currentPaddingX,
+          paddingRight: currentPaddingX,
+          paddingTop: currentPaddingY,
+          paddingBottom: currentPaddingY,
+          transition: isInteracting ? 'none' : 'all 0.15s ease-out',
+          boxShadow: isInteracting ? '0 4px 20px rgba(0,0,0,0.3)' : undefined,
         }}
       >
         {captionPhrase.words.map((word, idx) => {
@@ -109,11 +400,11 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
                 textTransform: wordStyle.textTransform,
                 transition: 'color 0.1s, font-weight 0.1s, transform 0.2s',
                 display: 'inline-block',
+                marginRight: idx < captionPhrase.words.length - 1 ? '0.3em' : 0,
                 ...animationStyles,
               }}
             >
               {word.text}
-              {idx < captionPhrase.words.length - 1 ? ' ' : ''}
             </span>
           )
         })}
@@ -153,6 +444,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const videoContainerRef = useRef<HTMLDivElement>(null)
 
   const {
     clips,
@@ -164,11 +456,10 @@ export function Preview() {
     getClipAtTime,
     getElementAtTime,
     getTotalDuration,
-    captionsEnabled,
     captionStyle,
     elements,
-    annotations,
     globalCaptionStyle,
+    updateSegment,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -190,25 +481,62 @@ export function Preview() {
     return elements.filter(el => el.type === 'word' && !el.isDeleted)
   }, [elements])
 
-  // Get caption style annotation for a given element ID
+  // Get caption style from segments for a given element (like B-roll)
   const getStyleForElement = useCallback((elementId: string): ExtendedCaptionStyle | null => {
-    // Find caption style annotations that cover this element
-    for (const annotation of annotations) {
-      if (annotation.type === 'caption_style' && annotation.data.type === 'caption_style') {
-        const data = annotation.data as CaptionStyleAnnotationData
-        const startIndex = elements.findIndex(e => e.id === data.startElementId)
-        const endIndex = elements.findIndex(e => e.id === data.endElementId)
-        const currentIndex = elements.findIndex(e => e.id === elementId)
-        
-        if (startIndex !== -1 && endIndex !== -1 && currentIndex !== -1) {
-          if (currentIndex >= startIndex && currentIndex <= endIndex) {
-            return data.style as ExtendedCaptionStyle
-          }
-        }
+    const element = elements.find(e => e.id === elementId)
+    if (!element) return null
+
+    // Find caption segments that cover this element's time range
+    const captionSegments = segments.filter(s => s.type === 'caption' && s.properties.captionStyle)
+    for (const caption of captionSegments) {
+      if (element.start_ms < caption.end_ms && element.end_ms > caption.start_ms) {
+        return caption.properties.captionStyle as ExtendedCaptionStyle
       }
     }
     return null
-  }, [annotations, elements])
+  }, [segments, elements])
+
+  // Check if current playhead position is within a caption segment
+  const currentCaptionSegment = useMemo(() => {
+    return segments
+      .filter(s => s.type === 'caption' && s.properties.captionStyle)
+      .find(s => playheadPosition >= s.start_ms && playheadPosition < s.end_ms) || null
+  }, [segments, playheadPosition])
+
+  // Handle caption position change (drag)
+  const handleCaptionPositionChange = useCallback((offsetX: number, offsetY: number) => {
+    if (!currentCaptionSegment) return
+
+    const currentStyle = currentCaptionSegment.properties.captionStyle as ExtendedCaptionStyle
+    updateSegment(currentCaptionSegment.id, {
+      properties: {
+        ...currentCaptionSegment.properties,
+        captionStyle: {
+          ...currentStyle,
+          customOffsetX: offsetX,
+          customOffsetY: offsetY,
+        },
+      },
+    })
+  }, [currentCaptionSegment, updateSegment])
+
+  // Handle caption size change (resize)
+  const handleCaptionSizeChange = useCallback((fontSize: number, paddingX?: number, paddingY?: number) => {
+    if (!currentCaptionSegment) return
+
+    const currentStyle = currentCaptionSegment.properties.captionStyle as ExtendedCaptionStyle
+    updateSegment(currentCaptionSegment.id, {
+      properties: {
+        ...currentCaptionSegment.properties,
+        captionStyle: {
+          ...currentStyle,
+          fontSize,
+          ...(paddingX !== undefined && { paddingX }),
+          ...(paddingY !== undefined && { paddingY }),
+        },
+      },
+    })
+  }, [currentCaptionSegment, updateSegment])
 
   // Get animation class for caption
   const getAnimationStyle = useCallback((animation: CaptionAnimationType, isCurrent: boolean): React.CSSProperties => {
@@ -698,7 +1026,7 @@ export function Preview() {
   return (
     <div className="h-full flex flex-col border-l bg-background" ref={containerRef}>
       {/* Video container */}
-      <div className="flex-1 relative flex items-center justify-center bg-sidebar overflow-hidden">
+      <div ref={videoContainerRef} className="flex-1 relative flex items-center justify-center bg-sidebar overflow-hidden">
         {hasClips && currentClipInfo?.url ? (
           <>
             <video
@@ -774,13 +1102,16 @@ export function Preview() {
               </div>
             )}
 
-            {/* Caption overlay with phrase context and extended styling */}
-            {captionsEnabled && captionPhrase && (
+            {/* Caption overlay - only shows for segments with explicit caption styles */}
+            {currentCaptionSegment && captionPhrase && (
               <CaptionOverlay
                 captionPhrase={captionPhrase}
                 defaultStyle={captionStyle}
-                globalStyle={globalCaptionStyle}
+                globalStyle={currentCaptionSegment.properties.captionStyle as ExtendedCaptionStyle}
                 getAnimationStyle={getAnimationStyle}
+                containerRef={videoContainerRef}
+                onPositionChange={handleCaptionPositionChange}
+                onSizeChange={handleCaptionSizeChange}
               />
             )}
           </>

@@ -37,6 +37,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     isSaving,
     setIsSaving,
     segments,
+    annotations,
     elements,
     markElementsDeleted,
     pushEditAction,
@@ -44,12 +45,14 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     setGlobalCaptionStyle,
     customCaptionPresets,
     saveCustomPreset,
+    showCaptionSettings,
+    openCaptionSettings,
+    closeCaptionSettings,
   } = useEditorStore()
   const [name, setName] = useState(project.name)
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
-  const [showCaptionSettings, setShowCaptionSettings] = useState(false)
 
   const hasSilentGaps = elements.some(
     (element) => element.type === 'silence' && !element.isDeleted
@@ -117,13 +120,25 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     const supabase = createClient()
 
     try {
-      // Save project metadata
+      // Filter out caption_style annotations (now saved as segments, like B-roll)
+      const nonCaptionAnnotations = annotations.filter(
+        a => a.type !== 'caption_style'
+      )
+
+      // Save project metadata along with editor settings (non-caption annotations, caption styles)
+      const editorSettings = {
+        annotations: nonCaptionAnnotations,
+        globalCaptionStyle,
+        customCaptionPresets,
+      }
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error: projectError } = await (supabase as any)
         .from('projects')
         .update({
           name,
           updated_at: new Date().toISOString(),
+          settings: editorSettings,
         })
         .eq('id', project.id)
 
@@ -209,7 +224,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
           <Tooltip>
             <CaptionStylePopover
               open={showCaptionSettings}
-              onOpenChange={setShowCaptionSettings}
+              onOpenChange={(open) => open ? openCaptionSettings() : closeCaptionSettings()}
               initialStyle={globalCaptionStyle}
               onApply={handleApplyGlobalStyle}
               onSavePreset={handleSavePreset}
@@ -228,7 +243,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
               }
             />
             <TooltipContent side="bottom">
-              <p>Default caption style settings</p>
+              <p>Default caption style (applies to all captions)</p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
@@ -269,7 +284,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setShowCaptionSettings(true)}>
+            <DropdownMenuItem onClick={openCaptionSettings}>
               <Type className="h-4 w-4 mr-2" />
               Caption Settings
             </DropdownMenuItem>

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState, useRef, useCallback } from "react";
+import { memo, useLayoutEffect, useState, useRef } from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -17,12 +17,9 @@ import {
   Type,
   RotateCcw,
 } from "lucide-react";
-import { CaptionStylePopover } from "./CaptionStylePopover";
-import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
   selectedElementIds: string[];
-  selectedText: string;
   hasDeletedInSelection: boolean;
   containerRef: React.RefObject<HTMLElement>;
   onDelete: () => void;
@@ -30,14 +27,11 @@ interface SelectionToolbarProps {
   onAddBroll: () => void;
   onAddTransition: () => void;
   onRequestAI: () => void;
-  onApplyCaptionStyle: (style: ExtendedCaptionStyle, presetName?: string) => void;
-  onSavePreset?: (name: string, style: ExtendedCaptionStyle) => void;
-  customPresets?: { id: string; name: string; style: ExtendedCaptionStyle; isSystem: boolean }[];
+  onAddCaption: () => void;
 }
 
 export const SelectionToolbar = memo(function SelectionToolbar({
   selectedElementIds,
-  selectedText,
   hasDeletedInSelection,
   containerRef,
   onDelete,
@@ -45,73 +39,66 @@ export const SelectionToolbar = memo(function SelectionToolbar({
   onAddBroll,
   onAddTransition,
   onRequestAI,
-  onApplyCaptionStyle,
-  onSavePreset,
-  customPresets = [],
+  onAddCaption,
 }: SelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [captionPopoverOpen, setCaptionPopoverOpen] = useState(false);
 
-  // Handle caption style application
-  const handleApplyCaptionStyle = useCallback(
-    (style: ExtendedCaptionStyle, presetName?: string) => {
-      onApplyCaptionStyle(style, presetName);
-      setCaptionPopoverOpen(false);
-    },
-    [onApplyCaptionStyle]
-  );
+  // Calculate position based on selection using useLayoutEffect for DOM measurements
+  useLayoutEffect(() => {
+    const updatePosition = () => {
+      if (selectedElementIds.length === 0) {
+        setPosition(null);
+        return;
+      }
 
-  // Calculate position based on selection
-  useEffect(() => {
-    if (selectedElementIds.length === 0) {
-      setIsVisible(false);
-      return;
-    }
+      // Find the DOM elements for the selection
+      const container = containerRef.current;
+      if (!container) {
+        setPosition(null);
+        return;
+      }
 
-    // Find the DOM elements for the selection
-    const container = containerRef.current;
-    if (!container) return;
+      const selectedElements = selectedElementIds
+        .map((id) => container.querySelector(`[data-element-id="${id}"]`))
+        .filter(Boolean) as HTMLElement[];
 
-    const selectedElements = selectedElementIds
-      .map((id) => container.querySelector(`[data-element-id="${id}"]`))
-      .filter(Boolean) as HTMLElement[];
+      if (selectedElements.length === 0) {
+        setPosition(null);
+        return;
+      }
 
-    if (selectedElements.length === 0) {
-      setIsVisible(false);
-      return;
-    }
+      // Get bounding rect of the selection
+      const rects = selectedElements.map((el) => el.getBoundingClientRect());
+      const containerRect = container.getBoundingClientRect();
 
-    // Get bounding rect of the selection
-    const rects = selectedElements.map((el) => el.getBoundingClientRect());
-    const containerRect = container.getBoundingClientRect();
+      // Find the topmost and leftmost/rightmost points
+      const minTop = Math.min(...rects.map((r) => r.top));
+      const minLeft = Math.min(...rects.map((r) => r.left));
+      const maxRight = Math.max(...rects.map((r) => r.right));
 
-    // Find the topmost and leftmost/rightmost points
-    const minTop = Math.min(...rects.map((r) => r.top));
-    const minLeft = Math.min(...rects.map((r) => r.left));
-    const maxRight = Math.max(...rects.map((r) => r.right));
+      // Position toolbar above the selection, centered
+      const centerX = (minLeft + maxRight) / 2;
+      const toolbarWidth = toolbarRef.current?.offsetWidth || 200;
 
-    // Position toolbar above the selection, centered
-    const centerX = (minLeft + maxRight) / 2;
-    const toolbarWidth = toolbarRef.current?.offsetWidth || 200;
+      // Adjust for container scroll
+      const scrollTop = container.scrollTop;
+      const scrollLeft = container.scrollLeft;
 
-    // Adjust for container scroll
-    const scrollTop = container.scrollTop;
-    const scrollLeft = container.scrollLeft;
+      let left = centerX - containerRect.left + scrollLeft - toolbarWidth / 2;
+      let top = minTop - containerRect.top + scrollTop - 48; // 48px above selection
 
-    let left = centerX - containerRect.left + scrollLeft - toolbarWidth / 2;
-    let top = minTop - containerRect.top + scrollTop - 48; // 48px above selection
+      // Clamp to container bounds
+      left = Math.max(8, Math.min(left, container.clientWidth - toolbarWidth - 8));
+      top = Math.max(8, top);
 
-    // Clamp to container bounds
-    left = Math.max(8, Math.min(left, container.clientWidth - toolbarWidth - 8));
-    top = Math.max(8, top);
+      setPosition({ top, left });
+    };
 
-    setPosition({ top, left });
-    setIsVisible(true);
+    updatePosition();
   }, [selectedElementIds, containerRef]);
 
-  if (!isVisible || !position) {
+  if (!position) {
     return null;
   }
 
@@ -207,32 +194,23 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           </TooltipContent>
         </Tooltip>
 
-        {/* Caption style button with popover */}
-        <CaptionStylePopover
-          open={captionPopoverOpen}
-          onOpenChange={setCaptionPopoverOpen}
-          onApply={handleApplyCaptionStyle}
-          onSavePreset={onSavePreset}
-          customPresets={customPresets}
-          selectedText={selectedText}
-          trigger={
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
-                >
-                  <Type className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="text-xs">
-                Caption style
-                <span className="ml-2 text-muted-foreground">⌘⇧C</span>
-              </TooltipContent>
-            </Tooltip>
-          }
-        />
+        {/* Caption style button */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
+              onClick={onAddCaption}
+            >
+              <Type className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" className="text-xs">
+            Caption style
+            <span className="ml-2 text-muted-foreground">⌘⇧C</span>
+          </TooltipContent>
+        </Tooltip>
 
         <div className="w-px h-5 bg-border mx-0.5" />
 

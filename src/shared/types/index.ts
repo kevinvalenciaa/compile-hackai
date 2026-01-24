@@ -93,6 +93,8 @@ export interface SegmentProperties {
   // For caption segments
   text?: string
   style?: CaptionStyle
+  captionStyle?: ExtendedCaptionStyle  // Extended caption style (saved like B-roll)
+  presetName?: string                   // Optional preset name for reference
 
   // For broll segments
   brollUrl?: string

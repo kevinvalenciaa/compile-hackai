@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Segment } from '@/shared/types'
+import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
 export interface BrollVideo {
   id: number
@@ -204,6 +205,32 @@ export function createBrollSegment(
       thumbnailUrl: video.thumbnailUrl,
       pexelsId: video.id,
       photographer: video.photographer,
+    },
+    created_at: new Date().toISOString(),
+  }
+}
+
+// Helper to create a caption segment from a style selection
+export function createCaptionSegment(
+  projectId: string,
+  startMs: number,
+  endMs: number,
+  style: ExtendedCaptionStyle,
+  presetName?: string,
+  text?: string
+): Segment {
+  return {
+    id: crypto.randomUUID(),
+    project_id: projectId,
+    clip_id: null,
+    type: 'caption',
+    start_ms: startMs,
+    end_ms: endMs,
+    order_index: 0, // Will be recalculated when added
+    properties: {
+      captionStyle: style,
+      presetName,
+      text,
     },
     created_at: new Date().toISOString(),
   }
