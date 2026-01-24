@@ -73,7 +73,7 @@ export const TranscriptWord = memo(function TranscriptWord({
       data-has-broll={hasBroll}
       className={cn(
         // Base styles
-        "inline cursor-text select-none transition-all duration-100",
+        "relative inline cursor-text select-none transition-all duration-100",
         "rounded-sm px-px -mx-px",
 
         // Word type styles
@@ -90,40 +90,35 @@ export const TranscriptWord = memo(function TranscriptWord({
         ],
 
         // B-roll state - blue highlight (seamless across words)
+        // Wins background priority
         hasBroll &&
-          !isDeleted &&
-          !isSelected && [
-            "bg-blue-500/20",
-            "rounded-none", // Remove rounded corners for seamless highlight
-            "border-y border-blue-500/50", // Top and bottom border
-            "mx-0 px-0", // Prevent overlap causing vertical lines
+          !isDeleted && [
+            "rounded-none",
+            "border-t border-blue-500/50", // Always blue top
+            // If caption exists, use Green bottom border (solid bar), no underline
+            hasCaptionStyle
+              ? "border-b-2 border-b-green-500"
+              : "border-b border-blue-500/50",
+            "mx-0 px-0",
           ],
-        // First word in B-roll - add left border and rounded left corners
+        // First word in B-roll
         hasBroll &&
           !isDeleted &&
-          !isSelected &&
           isFirstInBroll && ["border-l border-blue-500/50 rounded-l"],
-        // Last word in B-roll - add right border and rounded right corners
+        // Last word in B-roll
         hasBroll &&
           !isDeleted &&
-          !isSelected &&
           isLastInBroll && ["border-r border-blue-500/50 rounded-r"],
 
-        // Caption style state - green highlight (seamless across words)
-        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && [
-          "bg-green-500/20",
-          "rounded-none", // Remove rounded corners for seamless highlight
-          "border-y border-green-500/50", // Top and bottom border
-          "mx-0 px-0", // Prevent overlap causing vertical lines
-        ],
-        // First word in caption - add left border and rounded left corners
-        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isFirstInCaption && [
-          "border-l border-green-500/50 rounded-l",
-        ],
-        // Last word in caption - add right border and rounded right corners
-        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isLastInCaption && [
-          "border-r border-green-500/50 rounded-r",
-        ],
+        // Caption style (only if NO B-roll) - Green highlight (Reverting to highlight for consistency or just Text Change? User liked 'elegant'. Let's do Green Text + Border Bottom for consistency with Overlap)
+        // Actually, user said 'underlines look a little off'. Let's use Border Bottom for standalone captions too, to match overlap.
+        hasCaptionStyle &&
+          !hasBroll &&
+          !isDeleted && [
+            "text-green-500",
+            "border-b-2 border-green-500/50", // Use border instead of underline for smoothness
+            "mx-0 px-0",
+          ],
 
         // Selected state
         isSelected && ["bg-primary/40 text-white"],
@@ -133,19 +128,6 @@ export const TranscriptWord = memo(function TranscriptWord({
           !isDeleted && [
             "bg-primary/30 font-semibold",
             "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
-          ],
-
-        // Cursor state - Vertical blinking cursor
-        isCursor &&
-          !isDeleted &&
-          !isPlaying &&
-          !isSelected &&
-          !hasBroll &&
-          !hasCaptionStyle && [
-            "border-l-2 border-primary",
-            "pl-[1px]",
-            "animate-pulse",
-            "rounded-none",
           ],
 
         // Normal hover state (when not deleted or playing)
@@ -170,6 +152,9 @@ export const TranscriptWord = memo(function TranscriptWord({
             : undefined
       }
     >
+      {isCursor && !isDeleted && !isPlaying && !isSelected && (
+        <span className="absolute -left-[1px] top-[15%] h-[70%] w-[2px] bg-primary animate-pulse rounded-full pointer-events-none" />
+      )}
       {element.text}
     </span>
   );
@@ -209,10 +194,13 @@ export const WordSeparator = memo(function WordSeparator({
       className={cn(
         "select-none",
         isInSelection && "bg-primary/20",
-        hasBroll &&
-          !isInSelection &&
-          "bg-blue-500/20 border-y border-blue-500/50",
-        hasCaptionStyle && !isInSelection && !hasBroll && "bg-green-500/20 border-y border-green-500/50"
+        hasBroll && [
+          "shadow-none border-t border-blue-500/50",
+          hasCaptionStyle
+            ? "border-b-2 border-b-green-500"
+            : "border-b border-blue-500/50",
+        ],
+        hasCaptionStyle && !hasBroll && "border-b-2 border-green-500/50", // Match standalone caption style
       )}
     >
       {" "}

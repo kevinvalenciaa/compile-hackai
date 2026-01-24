@@ -22,6 +22,10 @@ import {
   StopCircle,
   Palette,
   Sparkles,
+  Trash2,
+  ArrowRightLeft,
+  Type,
+  RotateCcw,
 } from "lucide-react";
 import Image from "next/image";
 import { cn } from "@/shared/lib/utils";
@@ -141,7 +145,8 @@ export function ScriptEditor() {
     startMs: number;
     endMs: number;
   } | null>(null);
-  const [editingCaptionSegment, setEditingCaptionSegment] = useState<Segment | null>(null);
+  const [editingCaptionSegment, setEditingCaptionSegment] =
+    useState<Segment | null>(null);
 
   // Handle selection changes from TranscriptEditor
   const handleSelectionChange = useCallback(
@@ -204,6 +209,12 @@ export function ScriptEditor() {
       setBrollResultMessage(null);
       setBrollSearchQuery(query.trim());
       setBrollInsertPosition(position);
+
+      // Mutual Exclusivity: Close other panels
+      setShowCaptionEditor(false);
+      setShowAISuggestions(false);
+      setShowCaptionPopover(false);
+
       setShowBrollGallery(true);
     },
     [selectionRange, playheadPosition, resetStream],
@@ -249,8 +260,14 @@ export function ScriptEditor() {
       const position = { startMs: segment.start_ms, endMs: segment.end_ms };
 
       // Clear any existing AI response and show inline B-roll gallery
+      // Clear any existing AI response and show inline B-roll gallery
       resetStream();
       setBrollResultMessage(null);
+      // Mutual Exclusivity: Close other panels
+      setShowCaptionEditor(false);
+      setShowAISuggestions(false);
+      setShowCaptionPopover(false);
+
       // Use the highlighted text as the search query
       setBrollSearchQuery(text || "video");
       setBrollInsertPosition(position);
@@ -261,22 +278,25 @@ export function ScriptEditor() {
   );
 
   // Handle click on existing caption style in transcript - opens caption editor
-  const handleCaptionClick = useCallback((segment: Segment, text: string) => {
-    // Get position from the segment's time range (like B-roll)
-    const position = { startMs: segment.start_ms, endMs: segment.end_ms };
+  const handleCaptionClick = useCallback(
+    (segment: Segment, text: string) => {
+      // Get position from the segment's time range (like B-roll)
+      const position = { startMs: segment.start_ms, endMs: segment.end_ms };
 
-    // Close other panels and open caption editor
-    resetStream();
-    setShowBrollGallery(false);
-    setBrollResultMessage(null);
-    setShowAISuggestions(false);
-    setShowCaptionPopover(false);
+      // Close other panels and open caption editor
+      resetStream();
+      setShowBrollGallery(false);
+      setBrollResultMessage(null);
+      setShowAISuggestions(false);
+      setShowCaptionPopover(false);
 
-    // Store the segment being edited so we can update it
-    setEditingCaptionSegment(segment);
-    setCaptionEditPosition(position);
-    setShowCaptionEditor(true);
-  }, [resetStream]);
+      // Store the segment being edited so we can update it
+      setEditingCaptionSegment(segment);
+      setCaptionEditPosition(position);
+      setShowCaptionEditor(true);
+    },
+    [resetStream],
+  );
 
   // Handle caption trigger - opens inline caption editor for selected segment
   const handleCaptionTrigger = useCallback(() => {
@@ -293,7 +313,8 @@ export function ScriptEditor() {
     setEditingCaptionSegment(null);
 
     // Get time range for selected elements
-    const position = selectionRange || editorRef.current?.getSelectedTimeRange();
+    const position =
+      selectionRange || editorRef.current?.getSelectedTimeRange();
     if (position) {
       setCaptionEditPosition(position);
       setShowCaptionEditor(true);
@@ -302,7 +323,12 @@ export function ScriptEditor() {
 
   // Handle caption editor completion
   const handleCaptionComplete = useCallback(
-    (success: boolean, message: string, style: ExtendedCaptionStyle, presetName?: string) => {
+    (
+      success: boolean,
+      message: string,
+      style: ExtendedCaptionStyle,
+      presetName?: string,
+    ) => {
       setShowCaptionEditor(false);
       setCaptionEditPosition(null);
       const editingSegment = editingCaptionSegment;
@@ -310,7 +336,9 @@ export function ScriptEditor() {
 
       if (success && project?.id) {
         // Look up preset name for toast messages (presetName is actually the preset ID)
-        const preset = presetName ? getPresetById(presetName, customCaptionPresets) : undefined;
+        const preset = presetName
+          ? getPresetById(presetName, customCaptionPresets)
+          : undefined;
         const displayName = preset?.name;
 
         // If editing an existing segment, update it
@@ -325,21 +353,25 @@ export function ScriptEditor() {
           toast.success(
             displayName
               ? `Caption style updated to "${displayName}"`
-              : "Caption style updated"
+              : "Caption style updated",
           );
         } else if (selectedElementIds.length > 0) {
           // Creating a new caption segment
           // Get time range from selected elements
-          const selectedElements = elements.filter(e => selectedElementIds.includes(e.id));
+          const selectedElements = elements.filter((e) =>
+            selectedElementIds.includes(e.id),
+          );
           if (selectedElements.length > 0) {
-            const startMs = Math.min(...selectedElements.map(e => e.start_ms));
-            const endMs = Math.max(...selectedElements.map(e => e.end_ms));
+            const startMs = Math.min(
+              ...selectedElements.map((e) => e.start_ms),
+            );
+            const endMs = Math.max(...selectedElements.map((e) => e.end_ms));
 
             // Get selected text for reference
             const text = selectedElements
-              .filter(e => e.type === 'word')
-              .map(e => e.text)
-              .join(' ');
+              .filter((e) => e.type === "word")
+              .map((e) => e.text)
+              .join(" ");
 
             // Create caption segment (saved like B-roll)
             const segment = createCaptionSegment(
@@ -348,19 +380,26 @@ export function ScriptEditor() {
               endMs,
               style,
               presetName,
-              text
+              text,
             );
             addSegment(segment);
             toast.success(
               displayName
                 ? `Caption style "${displayName}" applied`
-                : "Caption style applied"
+                : "Caption style applied",
             );
           }
         }
       }
     },
-    [selectedElementIds, elements, project, addSegment, updateSegment, editingCaptionSegment]
+    [
+      selectedElementIds,
+      elements,
+      project,
+      addSegment,
+      updateSegment,
+      editingCaptionSegment,
+    ],
   );
 
   // Handle caption editor cancel
@@ -404,16 +443,18 @@ export function ScriptEditor() {
       if (selectedElementIds.length === 0 || !project?.id) return;
 
       // Get time range from selected elements
-      const selectedElements = elements.filter(e => selectedElementIds.includes(e.id));
+      const selectedElements = elements.filter((e) =>
+        selectedElementIds.includes(e.id),
+      );
       if (selectedElements.length > 0) {
-        const startMs = Math.min(...selectedElements.map(e => e.start_ms));
-        const endMs = Math.max(...selectedElements.map(e => e.end_ms));
+        const startMs = Math.min(...selectedElements.map((e) => e.start_ms));
+        const endMs = Math.max(...selectedElements.map((e) => e.end_ms));
 
         // Get selected text for reference
         const text = selectedElements
-          .filter(e => e.type === 'word')
-          .map(e => e.text)
-          .join(' ');
+          .filter((e) => e.type === "word")
+          .map((e) => e.text)
+          .join(" ");
 
         // Create caption segment (saved like B-roll)
         const segment = createCaptionSegment(
@@ -422,7 +463,7 @@ export function ScriptEditor() {
           endMs,
           style,
           presetName,
-          text
+          text,
         );
         addSegment(segment);
         toast.success(
@@ -432,7 +473,7 @@ export function ScriptEditor() {
         );
       }
     },
-    [selectedElementIds, elements, project, addSegment]
+    [selectedElementIds, elements, project, addSegment],
   );
 
   // Handle saving custom preset
@@ -447,6 +488,12 @@ export function ScriptEditor() {
   // Handle AI suggestions from toolbar
   const handleRequestAI = useCallback(() => {
     if (selectedElementIds.length > 0) {
+      // Mutual Exclusivity: Close other panels
+      setShowBrollGallery(false);
+      setShowCaptionEditor(false);
+      setShowCaptionPopover(false);
+      setBrollResultMessage(null);
+
       setShowAISuggestions(true);
     }
   }, [selectedElementIds]);
@@ -489,7 +536,12 @@ export function ScriptEditor() {
       }
 
       // Cmd+Shift+C: Open inline caption editor for selection
-      if (isMod && isShift && e.key.toLowerCase() === "c" && selectedElementIds.length > 0) {
+      if (
+        isMod &&
+        isShift &&
+        e.key.toLowerCase() === "c" &&
+        selectedElementIds.length > 0
+      ) {
         e.preventDefault();
         handleCaptionTrigger();
       }
@@ -522,7 +574,19 @@ export function ScriptEditor() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedText, selectedElementIds, isStreaming, promptValue, showCaptionPopover, showCaptionEditor, abortStream, handleBrollTrigger, handleApplyCaptionStyle, handleCaptionTrigger, handleCaptionCancel]);
+  }, [
+    selectedText,
+    selectedElementIds,
+    isStreaming,
+    promptValue,
+    showCaptionPopover,
+    showCaptionEditor,
+    abortStream,
+    handleBrollTrigger,
+    handleApplyCaptionStyle,
+    handleCaptionTrigger,
+    handleCaptionCancel,
+  ]);
 
   // Handle style trigger - opens the style panel
   const handleStyleTrigger = useCallback(
@@ -894,6 +958,112 @@ export function ScriptEditor() {
 
   return (
     <div className="h-full flex flex-col relative" ref={containerRef}>
+      {/* Static Editor Toolbar */}
+      <div className="flex items-center gap-1 p-2 border-b bg-background/95 backdrop-blur z-10 sticky top-0">
+        <div className="flex items-center gap-1 mr-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "h-8 gap-2 px-2",
+              selectedElementIds.length === 0 &&
+                "opacity-50 pointer-events-none",
+            )}
+            onClick={handleAddBroll}
+            disabled={selectedElementIds.length === 0}
+            title="Add B-roll (Cmd+B)"
+          >
+            <Film className="h-4 w-4 text-blue-500" />
+            <span className="text-xs font-medium">B-roll</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "h-8 gap-2 px-2",
+              selectedElementIds.length === 0 &&
+                "opacity-50 pointer-events-none",
+            )}
+            onClick={handleCaptionTrigger}
+            disabled={selectedElementIds.length === 0}
+            title="Add Caption Style (Cmd+Shift+C)"
+          >
+            <Type className="h-4 w-4 text-green-500" />
+            <span className="text-xs font-medium">Caption</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "h-8 gap-2 px-2",
+              selectedElementIds.length === 0 &&
+                "opacity-50 pointer-events-none",
+            )}
+            onClick={handleAddTransition}
+            disabled={selectedElementIds.length === 0}
+            title="Add Transition"
+          >
+            <ArrowRightLeft className="h-4 w-4 text-purple-500" />
+            <span className="text-xs font-medium">Transition</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "h-8 gap-2 px-2",
+              selectedElementIds.length === 0 &&
+                "opacity-50 pointer-events-none",
+            )}
+            onClick={handleRequestAI}
+            disabled={selectedElementIds.length === 0}
+            title="AI Suggestions"
+          >
+            <Sparkles className="h-4 w-4 text-amber-500" />
+            <span className="text-xs font-medium">AI</span>
+          </Button>
+        </div>
+
+        <div className="h-4 w-px bg-border mx-1" />
+
+        <div className="flex items-center gap-1 ml-auto">
+          {/* Restore button (for deleted content) */}
+          {hasDeletedInSelection && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-2 px-2 text-green-500 hover:text-green-600 hover:bg-green-500/10"
+              onClick={handleRestore}
+              title="Restore deleted content"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span className="text-xs">Restore</span>
+            </Button>
+          )}
+
+          {/* Delete button */}
+          {!hasDeletedInSelection && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-8 gap-2 px-2 text-destructive hover:text-destructive hover:bg-destructive/10",
+                selectedElementIds.length === 0 &&
+                  "opacity-50 pointer-events-none",
+              )}
+              onClick={handleDelete}
+              disabled={selectedElementIds.length === 0}
+              title="Delete selection"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span className="text-xs">Delete</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
       {/* Word-based Transcript Editor */}
       <div
         className="flex-1 relative min-h-0 pb-20"
@@ -911,23 +1081,6 @@ export function ScriptEditor() {
         />
 
         {/* Selection Toolbar - floating above selection (on right-click or multi-word selection) */}
-        {showToolbar && selectedElementIds.length > 0 && containerRef.current && (
-          <SelectionToolbar
-            selectedElementIds={selectedElementIds}
-            selectedText={selectedText}
-            hasDeletedInSelection={hasDeletedInSelection}
-            containerRef={containerRef as React.RefObject<HTMLElement>}
-            onDelete={handleDelete}
-            onRestore={handleRestore}
-            onAddBroll={handleAddBroll}
-            onAddTransition={handleAddTransition}
-            onRequestAI={handleRequestAI}
-            onAddCaption={handleCaptionTrigger}
-            onApplyCaptionStyle={handleApplyCaptionStyle}
-            onSavePreset={handleSavePreset}
-            customPresets={customCaptionPresets}
-          />
-        )}
 
         {/* Agent executing overlay */}
         {isAgentExecuting && (
@@ -976,17 +1129,20 @@ export function ScriptEditor() {
         )}
 
         {/* Inline B-Roll Gallery - positioned above the input */}
-        {showBrollGallery && brollInsertPosition && !showAISuggestions && !showCaptionEditor && (
-          <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-md shadow-xl p-4 animate-[slideUp_0.2s_ease-out] max-h-[60vh] overflow-hidden">
-            <InlineBrollGallery
-              initialQuery={brollSearchQuery}
-              insertPosition={brollInsertPosition}
-              currentBrollPexelsId={currentBrollPexelsId}
-              onComplete={handleBrollComplete}
-              onCancel={handleBrollCancel}
-            />
-          </div>
-        )}
+        {showBrollGallery &&
+          brollInsertPosition &&
+          !showAISuggestions &&
+          !showCaptionEditor && (
+            <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-md shadow-xl p-4 animate-[slideUp_0.2s_ease-out] max-h-[60vh] overflow-hidden">
+              <InlineBrollGallery
+                initialQuery={brollSearchQuery}
+                insertPosition={brollInsertPosition}
+                currentBrollPexelsId={currentBrollPexelsId}
+                onComplete={handleBrollComplete}
+                onCancel={handleBrollCancel}
+              />
+            </div>
+          )}
 
         {/* B-Roll Result Message */}
         {brollResultMessage && !showBrollGallery && (
@@ -1030,18 +1186,20 @@ export function ScriptEditor() {
         )}
 
         {/* Streaming Response */}
-        {!showBrollGallery && !showCaptionEditor && (isStreaming || streamContent || aiError) && (
-          <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-sm shadow-lg p-3 animate-[slideUp_0.2s_ease-out]">
-            <StreamingResponse
-              content={streamContent}
-              isStreaming={isStreaming}
-              error={aiError}
-              onRetry={() => handlePromptSubmit()}
-              onAccept={handleAcceptResponse}
-              onReject={resetStream}
-            />
-          </div>
-        )}
+        {!showBrollGallery &&
+          !showCaptionEditor &&
+          (isStreaming || streamContent || aiError) && (
+            <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-sm shadow-lg p-3 animate-[slideUp_0.2s_ease-out]">
+              <StreamingResponse
+                content={streamContent}
+                isStreaming={isStreaming}
+                error={aiError}
+                onRetry={() => handlePromptSubmit()}
+                onAccept={handleAcceptResponse}
+                onReject={resetStream}
+              />
+            </div>
+          )}
 
         {/* Input Bubble */}
         <div className="flex items-center gap-2">
