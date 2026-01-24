@@ -26,6 +26,20 @@ import { nanoid } from "nanoid";
 import { cn } from "@/shared/lib/utils";
 import type { Clip } from "@/shared/types";
 
+// Security: File upload constraints
+const MAX_FILE_SIZE_MB = 500 // Maximum file size in MB
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+const MAX_FILES_PER_UPLOAD = 10
+const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v']
+const ALLOWED_MIME_TYPES = [
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/x-msvideo',
+  'video/x-matroska',
+  'video/x-m4v',
+]
+
 interface MediaBrowserProps {
   projectId: string;
 }
@@ -37,6 +51,20 @@ interface UploadingFile {
   status: "uploading" | "transcribing" | "complete" | "error";
 }
 
+// Validate file extension
+function getFileExtension(filename: string): string {
+  const parts = filename.toLowerCase().split('.')
+  return parts.length > 1 ? parts[parts.length - 1] : ''
+}
+
+// Sanitize filename to prevent path traversal
+function sanitizeFilename(filename: string): string {
+  // Remove any path components and keep only the filename
+  const name = filename.split(/[/\\]/).pop() || 'video'
+  // Remove any characters that could be problematic
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_')
+}
+
 export function MediaBrowser({ projectId }: MediaBrowserProps) {
   const { clips, addClip, removeClip } = useEditorStore();
   const [isDragOver, setIsDragOver] = useState(false);
@@ -46,13 +74,44 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
     async (files: FileList | null) => {
       if (!files || files.length === 0) return;
 
-      const validFiles = Array.from(files).filter((file) => {
-        const isValid = file.type.startsWith("video/");
-        if (!isValid) {
-          toast.error(`${file.name} is not a valid video file`);
+      // Security: Limit number of files per upload
+      if (files.length > MAX_FILES_PER_UPLOAD) {
+        toast.error(`Maximum ${MAX_FILES_PER_UPLOAD} files per upload`)
+        return
+      }
+
+      const validFiles = Array.from(files).filter(file => {
+        // Check MIME type
+        const isValidMime = ALLOWED_MIME_TYPES.some(
+          mime => file.type === mime || file.type.startsWith('video/')
+        )
+        if (!isValidMime) {
+          toast.error(`${file.name} is not a valid video file`)
+          return false
         }
-        return isValid;
-      });
+
+        // Check file extension
+        const extension = getFileExtension(file.name)
+        const isValidExtension = ALLOWED_VIDEO_EXTENSIONS.includes(extension)
+        if (!isValidExtension) {
+          toast.error(`${file.name} has an unsupported file extension`)
+          return false
+        }
+
+        // Check file size
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+          toast.error(`${file.name} exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`)
+          return false
+        }
+
+        // Check for empty files
+        if (file.size === 0) {
+          toast.error(`${file.name} is empty`)
+          return false
+        }
+
+        return true
+      })
 
       for (const file of validFiles) {
         const uploadId = nanoid();
@@ -126,9 +185,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             // Real mode - use Supabase
             const supabase = createClient();
 
-            // Generate unique file path
-            const fileExt = file.name.split(".").pop();
-            const filePath = `${projectId}/${nanoid()}.${fileExt}`;
+            // Security: Generate safe file path with sanitized extension
+            const fileExt = getFileExtension(file.name);
+            const safeFilename = `${nanoid()}.${fileExt}`;
+            const filePath = `${projectId}/${safeFilename}`;
 
             // Upload to Supabase Storage
             const { error: uploadError } = await supabase.storage
