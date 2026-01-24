@@ -73,10 +73,18 @@ export default async function EditorPage({ params }: EditorPageProps) {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const clips = ((project as any).clips || []).map((clip: Clip & { transcripts?: Transcript[] }) => ({
-    ...clip,
-    transcript: clip.transcripts?.[0] || null,
-  })).sort((a: Clip, b: Clip) => a.order_index - b.order_index)
+  const clips = ((project as any).clips || []).map((clip: Clip & { transcripts?: Transcript | Transcript[] }) => {
+    // Handle both array and single object cases for transcripts
+    const transcriptsArray = Array.isArray(clip.transcripts) 
+      ? clip.transcripts 
+      : clip.transcripts 
+        ? [clip.transcripts] 
+        : [];
+    return {
+      ...clip,
+      transcript: transcriptsArray[0] || null,
+    };
+  }).sort((a: Clip, b: Clip) => a.order_index - b.order_index)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const segments = ((project as any).segments || []).sort(

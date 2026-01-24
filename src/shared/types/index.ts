@@ -39,8 +39,12 @@ export interface Clip {
   height: number | null
   thumbnail_url: string | null
   order_index: number
+  transcript_path: string | null
+  transcription_status: TranscriptionStatus | null
   created_at: string
 }
+
+export type TranscriptionStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
 export interface Transcript {
   id: string

@@ -132,6 +132,8 @@ export const MOCK_CLIPS: (Clip & { transcript: Transcript | null })[] = [
     height: 1920,
     thumbnail_url: null,
     order_index: 0,
+    transcript_path: null,
+    transcription_status: 'completed',
     created_at: new Date().toISOString(),
     transcript: MOCK_TRANSCRIPT,
   },
