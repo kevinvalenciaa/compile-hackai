@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useEditorStore } from '@/shared/stores/editorStore'
 import { IS_MOCK_MODE } from '@/config/data'
@@ -10,13 +10,22 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/shared/components/ui/dropdown-menu'
-import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2 } from 'lucide-react'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/shared/components/ui/tooltip'
+import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/database/client'
 import { ExportModal } from './ExportModal'
+import { CaptionStylePopover } from './CaptionStylePopover'
 import type { Project } from '@/shared/types'
+import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
 interface EditorHeaderProps {
   project: Project
@@ -24,11 +33,42 @@ interface EditorHeaderProps {
 
 export function EditorHeader({ project }: EditorHeaderProps) {
   const router = useRouter()
-  const { isSaving, setIsSaving, segments } = useEditorStore()
+  const {
+    isSaving,
+    setIsSaving,
+    segments,
+    globalCaptionStyle,
+    setGlobalCaptionStyle,
+    customCaptionPresets,
+    saveCustomPreset,
+  } = useEditorStore()
   const [name, setName] = useState(project.name)
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
+  const [showCaptionSettings, setShowCaptionSettings] = useState(false)
+
+  // Handle global caption style application
+  const handleApplyGlobalStyle = useCallback(
+    (style: ExtendedCaptionStyle, presetName?: string) => {
+      setGlobalCaptionStyle(style)
+      toast.success(
+        presetName
+          ? `Default caption style set to "${presetName}"`
+          : 'Default caption style updated'
+      )
+    },
+    [setGlobalCaptionStyle]
+  )
+
+  // Handle saving custom preset
+  const handleSavePreset = useCallback(
+    (name: string, style: ExtendedCaptionStyle) => {
+      saveCustomPreset(name, style)
+      toast.success(`Preset "${name}" saved`)
+    },
+    [saveCustomPreset]
+  )
 
   const handleSave = async () => {
     setIsSaving(true)
@@ -133,6 +173,35 @@ export function EditorHeader({ project }: EditorHeaderProps) {
       </div>
 
       <div className="flex items-center gap-2">
+        {/* Caption Settings Button */}
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <CaptionStylePopover
+              open={showCaptionSettings}
+              onOpenChange={setShowCaptionSettings}
+              initialStyle={globalCaptionStyle}
+              onApply={handleApplyGlobalStyle}
+              onSavePreset={handleSavePreset}
+              customPresets={customCaptionPresets}
+              trigger={
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                  >
+                    <Type className="h-4 w-4" />
+                    <span className="hidden sm:inline">Captions</span>
+                  </Button>
+                </TooltipTrigger>
+              }
+            />
+            <TooltipContent side="bottom">
+              <p>Default caption style settings</p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
         <Button
           variant="outline"
           size="sm"
@@ -159,6 +228,11 @@ export function EditorHeader({ project }: EditorHeaderProps) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => setShowCaptionSettings(true)}>
+              <Type className="h-4 w-4 mr-2" />
+              Caption Settings
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem disabled>Project Settings</DropdownMenuItem>
             <DropdownMenuItem disabled>Keyboard Shortcuts</DropdownMenuItem>
           </DropdownMenuContent>

@@ -8,9 +8,15 @@ import {
   useMemo,
   forwardRef,
   useImperativeHandle,
+  Fragment,
 } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
-import { TranscriptWord, WordSeparator, ClipBreak, type WordState } from "./TranscriptWord";
+import {
+  TranscriptWord,
+  WordSeparator,
+  ClipBreak,
+  type WordState,
+} from "./TranscriptWord";
 import { InlineAnnotationChip } from "./InlineAnnotationChip";
 import { cn } from "@/shared/lib/utils";
 import type { EditorElement, InlineAnnotation, Segment } from "@/shared/types";
@@ -92,7 +98,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
 
       clips.forEach((clip, clipIndex) => {
         const clipElements = clip.elements;
-        
+
         clipElements.forEach((element, elementIndex) => {
           // Find any annotation that should appear after this element
           const annotation = annotations?.find(
@@ -120,10 +126,10 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
 
       const ids = new Set<string>();
       const allElementIds = elementsWithContext.map((e) => e.element.id);
-      
+
       const anchorIndex = allElementIds.indexOf(selection.anchorElementId);
       const focusIndex = allElementIds.indexOf(selection.focusElementId);
-      
+
       if (anchorIndex === -1 || focusIndex === -1) {
         return ids;
       }
@@ -139,12 +145,16 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
       }
 
       return ids;
-    }, [selection.anchorElementId, selection.focusElementId, elementsWithContext]);
+    }, [
+      selection.anchorElementId,
+      selection.focusElementId,
+      elementsWithContext,
+    ]);
 
     // Get selected text
     const selectedText = useMemo(() => {
       if (selectedElementIds.size === 0) return "";
-      
+
       return elementsWithContext
         .filter((e) => selectedElementIds.has(e.element.id))
         .map((e) => e.element.text)
@@ -374,9 +384,9 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
         // Delete/Backspace - delete selected elements
         if (event.key === "Delete" || event.key === "Backspace") {
           event.preventDefault();
-          
+
           let idsToDelete: string[];
-          
+
           if (selectedElementIds.size > 0) {
             idsToDelete = Array.from(selectedElementIds);
           } else if (cursorElementId) {
@@ -396,7 +406,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
 
           markElementsDeleted(idsToDelete);
           onDelete?.(idsToDelete);
-          
+
           // Clear selection after delete
           setSelection({
             anchorElementId: null,
@@ -415,7 +425,8 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
           if (nonDeletedElements.length > 0) {
             setSelection({
               anchorElementId: nonDeletedElements[0].element.id,
-              focusElementId: nonDeletedElements[nonDeletedElements.length - 1].element.id,
+              focusElementId:
+                nonDeletedElements[nonDeletedElements.length - 1].element.id,
               isSelecting: false,
               hasDragged: false,
             });
@@ -429,7 +440,10 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
         }
 
         // Cmd+Shift+Z or Cmd+Y - redo
-        if ((isMod && event.key === "z" && event.shiftKey) || (isMod && event.key === "y")) {
+        if (
+          (isMod && event.key === "z" && event.shiftKey) ||
+          (isMod && event.key === "y")
+        ) {
           event.preventDefault();
           redo();
         }
@@ -448,12 +462,14 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           const currentIndex = cursorElementId
-            ? elementsWithContext.findIndex((e) => e.element.id === cursorElementId)
+            ? elementsWithContext.findIndex(
+                (e) => e.element.id === cursorElementId
+              )
             : -1;
-          
+
           const direction = event.key === "ArrowLeft" ? -1 : 1;
           let newIndex = currentIndex + direction;
-          
+
           // Skip deleted elements
           while (
             newIndex >= 0 &&
@@ -466,11 +482,12 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
           if (newIndex >= 0 && newIndex < elementsWithContext.length) {
             const newElement = elementsWithContext[newIndex].element;
             setCursorElementId(newElement.id);
-            
+
             if (event.shiftKey) {
               // Extend selection
               setSelection((prev) => ({
-                anchorElementId: prev.anchorElementId || cursorElementId || newElement.id,
+                anchorElementId:
+                  prev.anchorElementId || cursorElementId || newElement.id,
                 focusElementId: newElement.id,
                 isSelecting: false,
                 hasDragged: false,
@@ -557,9 +574,12 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
         aria-multiline="true"
         aria-readonly="false"
       >
-        <div className="max-w-3xl mx-auto leading-relaxed text-base">
+        <div className="max-w-3xl mx-auto leading-loose text-base">
           {elementsWithContext.map(
-            ({ element, clipIndex, clipColor, isFirstInClip, annotation }, index) => {
+            (
+              { element, clipIndex, clipColor, isFirstInClip, annotation },
+              index
+            ) => {
               const showClipBreak = clipIndex !== currentClipIndex;
               currentClipIndex = clipIndex;
 
@@ -568,7 +588,8 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
               const showSeparator = index > 0 && !isFirstInClip;
 
               // Check if previous element was also selected (for separator highlighting)
-              const prevElement = index > 0 ? elementsWithContext[index - 1] : null;
+              const prevElement =
+                index > 0 ? elementsWithContext[index - 1] : null;
               const prevInSelection = prevElement
                 ? selectedElementIds.has(prevElement.element.id)
                 : false;
@@ -580,7 +601,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
               const separatorHasBroll = currentHasBroll && prevHasBroll && !element.isDeleted && !prevElement?.element.isDeleted;
 
               return (
-                <span key={element.id}>
+                <Fragment key={element.id}>
                   {showClipBreak && (
                     <ClipBreak clipIndex={clipIndex} color={clipColor} />
                   )}
@@ -588,7 +609,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
                   {showSeparator && (
                     <WordSeparator isInSelection={separatorInSelection} hasBroll={separatorHasBroll} />
                   )}
-                  
+
                   <TranscriptWord
                     element={element}
                     state={wordState}
@@ -601,18 +622,18 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
                     onMouseDown={handleWordMouseDown}
                     onMouseEnter={handleWordMouseEnter}
                   />
-                  
+
                   {annotation && (
                     <InlineAnnotationChip
                       annotation={annotation}
                       onClick={() => onAnnotationClick?.(annotation)}
                     />
                   )}
-                </span>
+                </Fragment>
               );
             }
           )}
-          
+
           {elementsWithContext.length === 0 && (
             <div className="text-muted-foreground text-center py-8">
               No transcript content. Upload a video to get started.

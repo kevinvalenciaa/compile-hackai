@@ -36,21 +36,21 @@ export const TranscriptWord = memo(function TranscriptWord({
     (e: React.MouseEvent) => {
       onClick(element.id, e);
     },
-    [element.id, onClick]
+    [element.id, onClick],
   );
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       onMouseDown(element.id, e);
     },
-    [element.id, onMouseDown]
+    [element.id, onMouseDown],
   );
 
   const handleMouseEnter = useCallback(
     (e: React.MouseEvent) => {
       onMouseEnter(element.id, e);
     },
-    [element.id, onMouseEnter]
+    [element.id, onMouseEnter],
   );
 
   const isDeleted = element.isDeleted || state === "deleted";
@@ -131,8 +131,8 @@ export const TranscriptWord = memo(function TranscriptWord({
         isSilence
           ? `Silence: ${element.text} - Click to select, Delete to trim`
           : isDeleted
-          ? "Deleted - Cmd+Z to restore"
-          : undefined
+            ? "Deleted - Cmd+Z to restore"
+            : undefined
       }
     >
       {element.text}
@@ -189,7 +189,7 @@ export const ClipBreak = memo(function ClipBreak({
   color: string;
 }) {
   return (
-    <div className="flex items-center gap-2 my-3 first:mt-0">
+    <div className="flex items-center gap-2 my-8 first:mt-0">
       <div
         className="w-1 h-4 rounded-full shrink-0"
         style={{ backgroundColor: color }}

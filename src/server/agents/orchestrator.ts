@@ -1,4 +1,5 @@
 import type { AgentType, AgentCommand, Segment, CaptionStyle } from '@/shared/types'
+import type { ExtendedCaptionStyle } from '@/shared/types/style'
 import { captionAgent } from './caption'
 import { brollAgent } from './broll'
 import { thumbnailAgent } from './thumbnail'
@@ -21,6 +22,8 @@ export interface AgentResult {
   segments?: Segment[]
   thumbnailUrl?: string
   captionStyle?: CaptionStyle
+  extendedCaptionStyle?: ExtendedCaptionStyle
+  presetName?: string
   error?: string
   // B-roll gallery action
   action?: 'open_gallery' | 'open_panel' | 'apply_preset' | 'analyze_video'

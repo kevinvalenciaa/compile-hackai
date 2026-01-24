@@ -205,11 +205,11 @@ export async function PUT(
       .select('id')
       .eq('project_id', projectId)
 
-    const existingIds = new Set((existingSegments || []).map((s: { id: string }) => s.id))
-    const newIds = new Set(validatedSegments.map(s => s.id))
+    const existingIds = new Set<string>((existingSegments || []).map((s: { id: string }) => s.id))
+    const newIds = new Set<string>(validatedSegments.map(s => s.id))
 
     // Delete segments that no longer exist
-    const toDelete = [...existingIds].filter(id => !newIds.has(id))
+    const toDelete = [...existingIds].filter((id: string) => !newIds.has(id))
     if (toDelete.length > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (supabase as any)

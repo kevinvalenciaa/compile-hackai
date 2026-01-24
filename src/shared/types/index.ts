@@ -1,3 +1,5 @@
+import type { ExtendedCaptionStyle } from './style'
+
 // Database types
 export interface Profile {
   id: string
@@ -119,7 +121,50 @@ export interface CaptionStyle {
   highlightColor?: string
 }
 
-export type TransitionType = 'cut' | 'fade' | 'zoom' | 'swipe-left' | 'swipe-right' | 'swipe-up'
+export type TransitionType =
+  | 'cut'
+  | 'fade'
+  | 'fadeBlack'
+  | 'fadeWhite'
+  | 'jCutIn'
+  | 'jCutOut'
+  | 'cameraShutter'
+  | 'zoom'
+  | 'swipeLeft'
+  | 'swipeRight'
+  | 'swipeUp'
+  | 'swipe-left'
+  | 'swipe-right'
+  | 'swipe-up'
+
+export interface ClipTransition {
+  type: TransitionType
+  duration: number
+  audioOffset?: number
+}
+
+export interface TransitionInfo {
+  type: TransitionType
+  label: string
+  description: string
+  category: 'essential' | 'audio' | 'creative'
+  defaultDuration: number
+  supportsAudioOffset?: boolean
+}
+
+export const TRANSITION_PRESETS: TransitionInfo[] = [
+  { type: 'cut', label: 'Cut', description: 'Instant switch', category: 'essential', defaultDuration: 0 },
+  { type: 'fade', label: 'Fade', description: 'Cross dissolve', category: 'essential', defaultDuration: 500 },
+  { type: 'fadeBlack', label: 'Fade Black', description: 'Fade through black', category: 'essential', defaultDuration: 800 },
+  { type: 'fadeWhite', label: 'Fade White', description: 'Fade through white', category: 'creative', defaultDuration: 800 },
+  { type: 'jCutIn', label: 'J-Cut In', description: 'Audio leads video', category: 'audio', defaultDuration: 500, supportsAudioOffset: true },
+  { type: 'jCutOut', label: 'J-Cut Out', description: 'Audio trails video', category: 'audio', defaultDuration: 500, supportsAudioOffset: true },
+  { type: 'cameraShutter', label: 'Shutter', description: 'Flash transition', category: 'creative', defaultDuration: 300 },
+  { type: 'zoom', label: 'Zoom', description: 'Zoom transition', category: 'creative', defaultDuration: 600 },
+  { type: 'swipeLeft', label: 'Swipe L', description: 'Slide left', category: 'creative', defaultDuration: 400 },
+  { type: 'swipeRight', label: 'Swipe R', description: 'Slide right', category: 'creative', defaultDuration: 400 },
+  { type: 'swipeUp', label: 'Swipe Up', description: 'Slide up', category: 'creative', defaultDuration: 400 },
+]
 
 export interface AgentLog {
   id: string
@@ -250,9 +295,19 @@ export interface TransitionAnnotationData {
 
 export interface CaptionStyleAnnotationData {
   type: 'caption_style'
-  style: 'emphasis' | 'large' | 'highlight'
+  style: ExtendedCaptionStyle  // Full style object instead of preset string
+  presetName?: string          // Optional: track which preset was used
   startElementId: string
   endElementId: string
+}
+
+// Caption preset for quick style application
+export interface CaptionPreset {
+  id: string
+  name: string
+  style: ExtendedCaptionStyle
+  isSystem: boolean           // System vs user-created
+  thumbnail?: string          // Preview thumbnail
 }
 
 export interface AISuggestionData {
