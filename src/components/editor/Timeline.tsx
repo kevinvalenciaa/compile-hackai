@@ -1,0 +1,265 @@
+'use client'
+
+import { useRef, useEffect, useState, useCallback } from 'react'
+import { useEditorStore } from '@/stores/editorStore'
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
+import { Button } from '@/components/ui/button'
+import { ZoomIn, ZoomOut, Play, Pause } from 'lucide-react'
+
+const TRACK_HEIGHT = 60
+const RULER_HEIGHT = 30
+const MIN_ZOOM = 10 // pixels per second
+const MAX_ZOOM = 200
+
+export function Timeline() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(50) // pixels per second
+  const [isDragging, setIsDragging] = useState(false)
+
+  const {
+    clips,
+    segments,
+    playheadPosition,
+    setPlayheadPosition,
+    isPlaying,
+    setIsPlaying,
+    getTotalDuration,
+    captionsEnabled,
+  } = useEditorStore()
+
+  const totalDuration = getTotalDuration()
+  const timelineWidth = Math.max((totalDuration / 1000) * zoom, 800)
+  const playheadX = (playheadPosition / 1000) * zoom
+
+  // Generate ruler marks
+  const rulerMarks = []
+  const secondsPerMark = zoom > 100 ? 1 : zoom > 50 ? 5 : 10
+  for (let t = 0; t <= totalDuration / 1000; t += secondsPerMark) {
+    rulerMarks.push(t)
+  }
+
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60)
+    const secs = Math.floor(seconds % 60)
+    return `${mins}:${secs.toString().padStart(2, '0')}`
+  }
+
+  const handleTimelineClick = useCallback((e: React.MouseEvent) => {
+    if (!containerRef.current) return
+
+    const rect = containerRef.current.getBoundingClientRect()
+    const scrollLeft = containerRef.current.scrollLeft || 0
+    const x = e.clientX - rect.left + scrollLeft - 48 // Account for track labels
+
+    const timeMs = Math.max(0, (x / zoom) * 1000)
+    setPlayheadPosition(Math.min(timeMs, totalDuration))
+  }, [zoom, totalDuration, setPlayheadPosition])
+
+  const handlePlayheadDrag = useCallback((e: React.MouseEvent) => {
+    if (!isDragging || !containerRef.current) return
+
+    const rect = containerRef.current.getBoundingClientRect()
+    const scrollLeft = containerRef.current.scrollLeft || 0
+    const x = e.clientX - rect.left + scrollLeft - 48
+
+    const timeMs = Math.max(0, (x / zoom) * 1000)
+    setPlayheadPosition(Math.min(timeMs, totalDuration))
+  }, [isDragging, zoom, totalDuration, setPlayheadPosition])
+
+  const handleMouseUp = useCallback(() => {
+    setIsDragging(false)
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('mouseup', handleMouseUp)
+    return () => window.removeEventListener('mouseup', handleMouseUp)
+  }, [handleMouseUp])
+
+  const handleZoomIn = () => setZoom(Math.min(zoom * 1.5, MAX_ZOOM))
+  const handleZoomOut = () => setZoom(Math.max(zoom / 1.5, MIN_ZOOM))
+
+  return (
+    <div className="h-full flex flex-col bg-muted/30">
+      {/* Toolbar */}
+      <div className="flex items-center justify-between px-4 py-2 border-b bg-background">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsPlaying(!isPlaying)}
+          >
+            {isPlaying ? (
+              <Pause className="h-4 w-4" />
+            ) : (
+              <Play className="h-4 w-4" />
+            )}
+          </Button>
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {formatTime(playheadPosition / 1000)} / {formatTime(totalDuration / 1000)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="icon" onClick={handleZoomOut}>
+            <ZoomOut className="h-4 w-4" />
+          </Button>
+          <span className="text-xs text-muted-foreground w-12 text-center">
+            {Math.round(zoom)}px/s
+          </span>
+          <Button variant="ghost" size="icon" onClick={handleZoomIn}>
+            <ZoomIn className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Timeline content */}
+      <ScrollArea className="flex-1">
+        <div
+          ref={containerRef}
+          className="relative"
+          style={{ minHeight: RULER_HEIGHT + TRACK_HEIGHT * 3 + 40 }}
+          onMouseMove={handlePlayheadDrag}
+        >
+          {/* Track labels */}
+          <div className="sticky left-0 z-20 w-12 bg-background border-r">
+            <div
+              className="flex items-center justify-center text-xs text-muted-foreground border-b"
+              style={{ height: RULER_HEIGHT }}
+            >
+              Time
+            </div>
+            <div
+              className="flex items-center justify-center text-xs font-medium border-b"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              Video
+            </div>
+            <div
+              className="flex items-center justify-center text-xs font-medium border-b"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              B-Roll
+            </div>
+            <div
+              className="flex items-center justify-center text-xs font-medium border-b"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              Caption
+            </div>
+          </div>
+
+          {/* Timeline tracks area */}
+          <div
+            className="absolute top-0 left-12"
+            style={{ width: timelineWidth }}
+            onClick={handleTimelineClick}
+          >
+            {/* Ruler */}
+            <div
+              className="border-b bg-background/80 backdrop-blur sticky top-0 z-10"
+              style={{ height: RULER_HEIGHT }}
+            >
+              {rulerMarks.map((seconds) => (
+                <div
+                  key={seconds}
+                  className="absolute top-0 flex flex-col items-center"
+                  style={{ left: seconds * zoom }}
+                >
+                  <div className="w-px h-2 bg-border" />
+                  <span className="text-xs text-muted-foreground mt-1">
+                    {formatTime(seconds)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {/* Video track */}
+            <div
+              className="relative border-b"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              {clips.map((clipData) => {
+                let startOffset = 0
+                for (const c of clips) {
+                  if (c.clip.id === clipData.clip.id) break
+                  startOffset += c.clip.duration_ms || 0
+                }
+                const clipDuration = clipData.clip.duration_ms || 0
+                const startX = (startOffset / 1000) * zoom
+                const width = (clipDuration / 1000) * zoom
+
+                return (
+                  <div
+                    key={clipData.clip.id}
+                    className="absolute top-1 bottom-1 rounded-md overflow-hidden cursor-pointer hover:ring-2 hover:ring-primary transition-all"
+                    style={{
+                      left: startX,
+                      width: Math.max(width, 20),
+                      backgroundColor: clipData.color,
+                    }}
+                  >
+                    <div className="px-2 py-1 text-xs text-white font-medium truncate">
+                      {clipData.clip.file_name}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* B-Roll track */}
+            <div
+              className="relative border-b bg-muted/20"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              {segments
+                .filter(s => s.type === 'broll')
+                .map((segment) => {
+                  const startX = (segment.start_ms / 1000) * zoom
+                  const width = ((segment.end_ms - segment.start_ms) / 1000) * zoom
+
+                  return (
+                    <div
+                      key={segment.id}
+                      className="absolute top-1 bottom-1 rounded-md bg-purple-500/80 overflow-hidden"
+                      style={{ left: startX, width: Math.max(width, 20) }}
+                    >
+                      <div className="px-2 py-1 text-xs text-white font-medium truncate">
+                        B-Roll
+                      </div>
+                    </div>
+                  )
+                })}
+            </div>
+
+            {/* Caption track */}
+            <div
+              className="relative border-b bg-muted/20"
+              style={{ height: TRACK_HEIGHT }}
+            >
+              {captionsEnabled && clips.some(c => c.transcript) && (
+                <div
+                  className="absolute top-1 bottom-1 rounded-md bg-blue-500/60 overflow-hidden"
+                  style={{ left: 0, width: (totalDuration / 1000) * zoom }}
+                >
+                  <div className="px-2 py-1 text-xs text-white font-medium truncate">
+                    Auto Captions
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Playhead */}
+            <div
+              className="absolute top-0 bottom-0 w-px bg-red-500 z-30 cursor-ew-resize"
+              style={{ left: playheadX + 48 }}
+              onMouseDown={() => setIsDragging(true)}
+            >
+              <div className="absolute -top-0 left-1/2 -translate-x-1/2 w-3 h-3 bg-red-500 rounded-full" />
+            </div>
+          </div>
+        </div>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
+    </div>
+  )
+}

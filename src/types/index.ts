@@ -1,0 +1,185 @@
+// Database types
+export interface Profile {
+  id: string
+  email: string | null
+  full_name: string | null
+  avatar_url: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Project {
+  id: string
+  user_id: string
+  name: string
+  description: string | null
+  thumbnail_url: string | null
+  status: ProjectStatus
+  settings: ProjectSettings
+  created_at: string
+  updated_at: string
+}
+
+export type ProjectStatus = 'draft' | 'processing' | 'ready' | 'exported'
+
+export interface ProjectSettings {
+  aspectRatio?: '9:16' | '16:9' | '1:1'
+  captionStyle?: CaptionStyle
+  defaultTransition?: TransitionType
+}
+
+export interface Clip {
+  id: string
+  project_id: string
+  file_path: string
+  file_name: string
+  file_size: number | null
+  duration_ms: number | null
+  width: number | null
+  height: number | null
+  thumbnail_url: string | null
+  order_index: number
+  created_at: string
+}
+
+export interface Transcript {
+  id: string
+  clip_id: string
+  content: TranscriptContent
+  full_text: string | null
+  language: string
+  status: TranscriptStatus
+  created_at: string
+}
+
+export type TranscriptStatus = 'pending' | 'processing' | 'completed' | 'failed'
+
+export interface TranscriptContent {
+  words: TranscriptWord[]
+}
+
+export interface TranscriptWord {
+  text: string
+  start_ms: number
+  end_ms: number
+  confidence: number
+}
+
+export interface Segment {
+  id: string
+  project_id: string
+  clip_id: string | null
+  type: SegmentType
+  start_ms: number
+  end_ms: number
+  order_index: number
+  properties: SegmentProperties
+  created_at: string
+}
+
+export type SegmentType = 'video' | 'broll' | 'transition' | 'caption'
+
+export interface SegmentProperties {
+  // For video segments
+  sourceStartMs?: number
+  sourceEndMs?: number
+
+  // For caption segments
+  text?: string
+  style?: CaptionStyle
+
+  // For broll segments
+  brollUrl?: string
+  brollSource?: 'pexels' | 'upload' | 'generated'
+
+  // For transition segments
+  transitionType?: TransitionType
+  duration?: number
+}
+
+export interface CaptionStyle {
+  fontFamily: string
+  fontSize: number
+  fontWeight: number
+  color: string
+  backgroundColor: string
+  position: 'top' | 'center' | 'bottom'
+  animation: 'none' | 'fade' | 'pop' | 'highlight'
+  highlightColor?: string
+}
+
+export type TransitionType = 'cut' | 'fade' | 'zoom' | 'swipe-left' | 'swipe-right' | 'swipe-up'
+
+export interface AgentLog {
+  id: string
+  project_id: string
+  agent_type: AgentType
+  input: Record<string, unknown>
+  output: Record<string, unknown> | null
+  status: AgentStatus
+  created_at: string
+}
+
+export type AgentType = 'caption' | 'broll' | 'thumbnail' | 'transition' | 'clone'
+
+export type AgentStatus = 'pending' | 'processing' | 'completed' | 'failed'
+
+// Editor types
+export interface EditorWord {
+  text: string
+  start_ms: number
+  end_ms: number
+  clipId: string
+  clipIndex: number
+  originalIndex: number
+  isDeleted: boolean
+}
+
+export interface EditorClip {
+  clip: Clip
+  transcript: Transcript | null
+  words: EditorWord[]
+  color: string
+}
+
+export interface TimeRange {
+  start_ms: number
+  end_ms: number
+}
+
+export interface AgentCommand {
+  type: AgentType
+  params: Record<string, string>
+  selection?: TimeRange
+  text?: string
+}
+
+// Export types
+export interface ExportOptions {
+  quality: 'draft' | 'standard' | 'high'
+  resolution: '720p' | '1080p'
+  format: 'mp4' | 'webm'
+  includeCaptions: boolean
+  captionStyle?: CaptionStyle
+}
+
+export interface ExportProgress {
+  stage: 'preparing' | 'processing' | 'encoding' | 'finalizing'
+  progress: number // 0-100
+  message: string
+}
+
+// API response types
+export interface ApiResponse<T> {
+  data?: T
+  error?: string
+}
+
+export interface UploadResponse {
+  clip: Clip
+  transcriptionJobId: string
+}
+
+export interface TranscriptionResponse {
+  transcript: Transcript
+}

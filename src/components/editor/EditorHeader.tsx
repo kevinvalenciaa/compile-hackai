@@ -1,0 +1,157 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useEditorStore } from '@/stores/editorStore'
+import { IS_MOCK_MODE } from '@/lib/mock/data'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { createClient } from '@/lib/supabase/client'
+import { ExportModal } from './ExportModal'
+import type { Project } from '@/types'
+
+interface EditorHeaderProps {
+  project: Project
+}
+
+export function EditorHeader({ project }: EditorHeaderProps) {
+  const router = useRouter()
+  const { isSaving, setIsSaving } = useEditorStore()
+  const [name, setName] = useState(project.name)
+  const [isEditing, setIsEditing] = useState(false)
+  const [lastSaved, setLastSaved] = useState<Date | null>(null)
+  const [showExportModal, setShowExportModal] = useState(false)
+
+  const handleSave = async () => {
+    setIsSaving(true)
+
+    // Mock mode - just simulate save
+    if (IS_MOCK_MODE) {
+      await new Promise(resolve => setTimeout(resolve, 500))
+      setLastSaved(new Date())
+      toast.success('Project saved')
+      setIsSaving(false)
+      return
+    }
+
+    // Real mode - use Supabase
+    const supabase = createClient()
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any)
+        .from('projects')
+        .update({
+          name,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', project.id)
+
+      if (error) throw error
+
+      setLastSaved(new Date())
+      toast.success('Project saved')
+    } catch (error) {
+      toast.error('Failed to save project')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleExport = () => {
+    setShowExportModal(true)
+  }
+
+  return (
+    <header className="h-14 border-b flex items-center justify-between px-4 bg-background">
+      <div className="flex items-center gap-4">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => router.push('/dashboard')}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+
+        {isEditing ? (
+          <div className="flex items-center gap-2">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="h-8 w-48"
+              autoFocus
+              onBlur={() => setIsEditing(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setIsEditing(false)
+                  handleSave()
+                }
+                if (e.key === 'Escape') {
+                  setName(project.name)
+                  setIsEditing(false)
+                }
+              }}
+            />
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsEditing(true)}
+            className="text-sm font-medium hover:text-primary transition-colors"
+          >
+            {name}
+          </button>
+        )}
+
+        {lastSaved && (
+          <span className="text-xs text-muted-foreground flex items-center gap-1">
+            <Check className="h-3 w-3" />
+            Saved
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleSave}
+          disabled={isSaving}
+        >
+          {isSaving ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Save className="h-4 w-4" />
+          )}
+          <span className="ml-2">Save</span>
+        </Button>
+
+        <Button size="sm" onClick={handleExport}>
+          <Download className="h-4 w-4" />
+          <span className="ml-2">Export</span>
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon">
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled>Project Settings</DropdownMenuItem>
+            <DropdownMenuItem disabled>Keyboard Shortcuts</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <ExportModal open={showExportModal} onOpenChange={setShowExportModal} />
+    </header>
+  )
+}
