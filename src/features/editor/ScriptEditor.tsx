@@ -20,6 +20,14 @@ import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
 import type * as MonacoEditor from "monaco-editor";
 
+// Available AI agents/skills
+const AGENTS = [
+  { id: "b_roll", label: "@b_roll", description: "Search and insert B-roll footage", icon: Film },
+  { id: "caption", label: "@caption", description: "Generate or style captions" },
+  { id: "thumbnail", label: "@thumbnail", description: "Generate video thumbnails" },
+  { id: "transition", label: "@transition", description: "Add transitions between clips" },
+];
+
 // Dynamic import for Monaco to avoid SSR issues
 const Editor = dynamic(
   () => import("@monaco-editor/react").then((mod) => mod.default),
@@ -90,6 +98,8 @@ export function ScriptEditor() {
     endMs: number;
   } | null>(null);
   const [promptValue, setPromptValue] = useState("");
+  const [showAgentDropdown, setShowAgentDropdown] = useState(false);
+  const [selectedAgentIndex, setSelectedAgentIndex] = useState(0);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -389,7 +399,7 @@ export function ScriptEditor() {
           if (data.type === "agent_command") {
             // Handle agent command
             setStreaming(false);
-            if (data.agentType === "broll") {
+            if (data.agentType === "b_roll") {
               // Always use selected text as the search query
               handleBrollTrigger(selectedText);
             } else {
@@ -486,11 +496,11 @@ export function ScriptEditor() {
     setPromptValue("");
 
     // Check for direct agent commands
-    const agentMatch = prompt.match(/^@(broll|caption|thumbnail|transition)\s*(.*)?$/i);
+    const agentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition)\s*(.*)?$/i);
     if (agentMatch) {
       const [, agentType] = agentMatch;
-      if (agentType.toLowerCase() === "broll") {
-        // Always use the selected text as the search query for @broll
+      if (agentType.toLowerCase() === "b_roll") {
+        // Always use the selected text as the search query for @b_roll
         handleBrollTrigger(selectedText);
         return;
       }
@@ -504,7 +514,7 @@ export function ScriptEditor() {
   const handleAcceptResponse = useCallback(
     (content: string) => {
       // Check if response contains agent commands
-      const brollMatch = content.match(/@broll\s+([^\n]+)/i);
+      const brollMatch = content.match(/@b_roll\s+([^\n]+)/i);
       if (brollMatch) {
         handleBrollTrigger(brollMatch[1]);
       }
@@ -678,7 +688,7 @@ export function ScriptEditor() {
             <div className="relative flex-1">
               <div
                 className={cn(
-                  "flex flex-col gap-1 rounded-md border border-input bg-transparent px-3 py-2 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+                  "relative flex flex-col gap-1 rounded-md border border-input bg-transparent px-3 py-2 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
                   selectedText && "pt-2"
                 )}
               >
@@ -705,6 +715,35 @@ export function ScriptEditor() {
                     </Button>
                   </div>
                 )}
+                {/* Agent Dropdown */}
+                {showAgentDropdown && (
+                  <div className="absolute bottom-full left-0 right-0 mb-1 bg-popover border border-border rounded-lg shadow-lg overflow-hidden z-50">
+                    {AGENTS.map((agent, index) => (
+                      <button
+                        key={agent.id}
+                        className={cn(
+                          "w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors",
+                          index === selectedAgentIndex
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-muted"
+                        )}
+                        onMouseEnter={() => setSelectedAgentIndex(index)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          const atIndex = promptValue.lastIndexOf("@");
+                          const newValue = promptValue.slice(0, atIndex) + agent.label + " ";
+                          setPromptValue(newValue);
+                          setShowAgentDropdown(false);
+                          promptInputRef.current?.focus();
+                        }}
+                      >
+                        <span className="font-medium text-primary">{agent.label}</span>
+                        <span className="text-muted-foreground">{agent.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   <Sparkles
                     className={cn(
@@ -716,16 +755,56 @@ export function ScriptEditor() {
                     ref={promptInputRef}
                     placeholder={
                       selectedText
-                        ? "Ask AI about this selection or type @broll, @caption..."
+                        ? "Ask AI about this selection or type @b_roll, @caption..."
                         : "Ask AI to help edit your video (⌘K to focus)"
                     }
                     value={promptValue}
-                    onChange={(e) => setPromptValue(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setPromptValue(value);
+
+                      // Check if user just typed "@" or is typing an agent mention
+                      const atIndex = value.lastIndexOf("@");
+                      if (atIndex !== -1) {
+                        const textAfterAt = value.slice(atIndex + 1);
+                        // Show dropdown if "@" is at the end or followed by partial agent name
+                        if (textAfterAt === "" || AGENTS.some(a => a.id.toLowerCase().startsWith(textAfterAt.toLowerCase()))) {
+                          setShowAgentDropdown(true);
+                          setSelectedAgentIndex(0);
+                        } else {
+                          setShowAgentDropdown(false);
+                        }
+                      } else {
+                        setShowAgentDropdown(false);
+                      }
+                    }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
+                      if (showAgentDropdown) {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setSelectedAgentIndex((prev) => (prev + 1) % AGENTS.length);
+                        } else if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setSelectedAgentIndex((prev) => (prev - 1 + AGENTS.length) % AGENTS.length);
+                        } else if (e.key === "Enter" || e.key === "Tab") {
+                          e.preventDefault();
+                          const agent = AGENTS[selectedAgentIndex];
+                          const atIndex = promptValue.lastIndexOf("@");
+                          const newValue = promptValue.slice(0, atIndex) + agent.label + " ";
+                          setPromptValue(newValue);
+                          setShowAgentDropdown(false);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          setShowAgentDropdown(false);
+                        }
+                      } else if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         handlePromptSubmit();
                       }
+                    }}
+                    onBlur={() => {
+                      // Delay hiding to allow click on dropdown items
+                      setTimeout(() => setShowAgentDropdown(false), 150);
                     }}
                     disabled={isStreaming}
                     className="flex-1 bg-transparent border-0 p-0 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-0 h-9 disabled:opacity-50"
