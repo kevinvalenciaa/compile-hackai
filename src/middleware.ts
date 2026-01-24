@@ -2,7 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { updateSession } from '@/database/middleware'
 
 // Set to true to bypass auth and use mock data
-const MOCK_MODE = true
+const MOCK_MODE = false
 
 export async function middleware(request: NextRequest) {
   // In mock mode, skip auth checks entirely
