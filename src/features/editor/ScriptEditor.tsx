@@ -7,9 +7,10 @@ import { useStyleStore } from "@/shared/stores/styleStore";
 import { TranscriptEditor, type TranscriptEditorRef } from "./TranscriptEditor";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { CaptionStylePopover } from "./CaptionStylePopover";
-import { SYSTEM_CAPTION_PRESETS } from "./captionPresets";
+import { SYSTEM_CAPTION_PRESETS, getPresetById } from "./captionPresets";
 import { StreamingResponse } from "./StreamingResponse";
 import { InlineBrollGallery } from "./InlineBrollGallery";
+import { InlineCaptionEditor } from "./InlineCaptionEditor";
 import { AISuggestionPanel } from "./AISuggestionPanel";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -25,11 +26,8 @@ import {
 import Image from "next/image";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
-import type {
-  InlineAnnotation,
-  CaptionStyleAnnotationData,
-  Segment,
-} from "@/shared/types";
+import type { InlineAnnotation, Segment } from "@/shared/types";
+import { createCaptionSegment } from "@/shared/stores/brollStore";
 import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 // Available AI agents/skills
@@ -70,6 +68,8 @@ export function ScriptEditor() {
     elements,
     markElementsDeleted,
     restoreElements,
+    addSegment,
+    updateSegment,
     addAnnotation,
     playheadPosition,
     getTotalDuration,
@@ -134,6 +134,14 @@ export function ScriptEditor() {
 
   // Caption style popover state (for keyboard shortcut)
   const [showCaptionPopover, setShowCaptionPopover] = useState(false);
+
+  // Inline caption editor state
+  const [showCaptionEditor, setShowCaptionEditor] = useState(false);
+  const [captionEditPosition, setCaptionEditPosition] = useState<{
+    startMs: number;
+    endMs: number;
+  } | null>(null);
+  const [editingCaptionSegment, setEditingCaptionSegment] = useState<Segment | null>(null);
 
   // Handle selection changes from TranscriptEditor
   const handleSelectionChange = useCallback(
@@ -252,6 +260,116 @@ export function ScriptEditor() {
     [resetStream],
   );
 
+  // Handle click on existing caption style in transcript - opens caption editor
+  const handleCaptionClick = useCallback((segment: Segment, text: string) => {
+    // Get position from the segment's time range (like B-roll)
+    const position = { startMs: segment.start_ms, endMs: segment.end_ms };
+
+    // Close other panels and open caption editor
+    resetStream();
+    setShowBrollGallery(false);
+    setBrollResultMessage(null);
+    setShowAISuggestions(false);
+    setShowCaptionPopover(false);
+
+    // Store the segment being edited so we can update it
+    setEditingCaptionSegment(segment);
+    setCaptionEditPosition(position);
+    setShowCaptionEditor(true);
+  }, [resetStream]);
+
+  // Handle caption trigger - opens inline caption editor for selected segment
+  const handleCaptionTrigger = useCallback(() => {
+    if (selectedElementIds.length === 0) return;
+
+    // Close other panels
+    resetStream();
+    setShowBrollGallery(false);
+    setBrollResultMessage(null);
+    setShowAISuggestions(false);
+    setShowCaptionPopover(false);
+
+    // Clear editing segment since this is creating a new caption style
+    setEditingCaptionSegment(null);
+
+    // Get time range for selected elements
+    const position = selectionRange || editorRef.current?.getSelectedTimeRange();
+    if (position) {
+      setCaptionEditPosition(position);
+      setShowCaptionEditor(true);
+    }
+  }, [resetStream, selectedElementIds, selectionRange]);
+
+  // Handle caption editor completion
+  const handleCaptionComplete = useCallback(
+    (success: boolean, message: string, style: ExtendedCaptionStyle, presetName?: string) => {
+      setShowCaptionEditor(false);
+      setCaptionEditPosition(null);
+      const editingSegment = editingCaptionSegment;
+      setEditingCaptionSegment(null);
+
+      if (success && project?.id) {
+        // Look up preset name for toast messages (presetName is actually the preset ID)
+        const preset = presetName ? getPresetById(presetName, customCaptionPresets) : undefined;
+        const displayName = preset?.name;
+
+        // If editing an existing segment, update it
+        if (editingSegment) {
+          updateSegment(editingSegment.id, {
+            properties: {
+              ...editingSegment.properties,
+              captionStyle: style,
+              presetName: presetName,
+            },
+          });
+          toast.success(
+            displayName
+              ? `Caption style updated to "${displayName}"`
+              : "Caption style updated"
+          );
+        } else if (selectedElementIds.length > 0) {
+          // Creating a new caption segment
+          // Get time range from selected elements
+          const selectedElements = elements.filter(e => selectedElementIds.includes(e.id));
+          if (selectedElements.length > 0) {
+            const startMs = Math.min(...selectedElements.map(e => e.start_ms));
+            const endMs = Math.max(...selectedElements.map(e => e.end_ms));
+
+            // Get selected text for reference
+            const text = selectedElements
+              .filter(e => e.type === 'word')
+              .map(e => e.text)
+              .join(' ');
+
+            // Create caption segment (saved like B-roll)
+            const segment = createCaptionSegment(
+              project.id,
+              startMs,
+              endMs,
+              style,
+              presetName,
+              text
+            );
+            addSegment(segment);
+            toast.success(
+              displayName
+                ? `Caption style "${displayName}" applied`
+                : "Caption style applied"
+            );
+          }
+        }
+      }
+    },
+    [selectedElementIds, elements, project, addSegment, updateSegment, editingCaptionSegment]
+  );
+
+  // Handle caption editor cancel
+  const handleCaptionCancel = useCallback(() => {
+    setShowCaptionEditor(false);
+    setCaptionEditPosition(null);
+    setEditingCaptionSegment(null);
+  }, []);
+
   // Handle add transition from toolbar
   const handleAddTransition = useCallback(() => {
     if (selectedElementIds.length === 0) return;
@@ -283,32 +401,30 @@ export function ScriptEditor() {
   // Handle caption style application from toolbar
   const handleApplyCaptionStyle = useCallback(
     (style: ExtendedCaptionStyle, presetName?: string) => {
-      if (selectedElementIds.length === 0) return;
+      if (selectedElementIds.length === 0 || !project?.id) return;
 
-      const firstElementId = selectedElementIds[0];
-      const lastElementId = selectedElementIds[selectedElementIds.length - 1];
-      const element = elements.find((e) => e.id === firstElementId);
+      // Get time range from selected elements
+      const selectedElements = elements.filter(e => selectedElementIds.includes(e.id));
+      if (selectedElements.length > 0) {
+        const startMs = Math.min(...selectedElements.map(e => e.start_ms));
+        const endMs = Math.max(...selectedElements.map(e => e.end_ms));
 
-      if (element) {
-        const annotationData: CaptionStyleAnnotationData = {
-          type: "caption_style",
+        // Get selected text for reference
+        const text = selectedElements
+          .filter(e => e.type === 'word')
+          .map(e => e.text)
+          .join(' ');
+
+        // Create caption segment (saved like B-roll)
+        const segment = createCaptionSegment(
+          project.id,
+          startMs,
+          endMs,
           style,
           presetName,
-          startElementId: firstElementId,
-          endElementId: lastElementId,
-        };
-
-        const annotation: InlineAnnotation = {
-          id: `ann_${Date.now()}`,
-          type: "caption_style",
-          position: {
-            afterElementId: lastElementId,
-            clipId: element.clipId,
-          },
-          data: annotationData,
-          createdAt: Date.now(),
-        };
-        addAnnotation(annotation);
+          text
+        );
+        addSegment(segment);
         toast.success(
           presetName
             ? `Caption style "${presetName}" applied`
@@ -316,7 +432,7 @@ export function ScriptEditor() {
         );
       }
     },
-    [selectedElementIds, elements, addAnnotation],
+    [selectedElementIds, elements, project, addSegment]
   );
 
   // Handle saving custom preset
@@ -372,15 +488,10 @@ export function ScriptEditor() {
         handleBrollTrigger(selectedText);
       }
 
-      // Cmd+Shift+C: Open caption style popover for selection
-      if (
-        isMod &&
-        isShift &&
-        e.key.toLowerCase() === "c" &&
-        selectedElementIds.length > 0
-      ) {
+      // Cmd+Shift+C: Open inline caption editor for selection
+      if (isMod && isShift && e.key.toLowerCase() === "c" && selectedElementIds.length > 0) {
         e.preventDefault();
-        setShowCaptionPopover(true);
+        handleCaptionTrigger();
       }
 
       // Cmd+1 through Cmd+5: Quick apply preset 1-5
@@ -395,9 +506,11 @@ export function ScriptEditor() {
         }
       }
 
-      // Escape: Cancel streaming, close caption popover, or clear prompt
+      // Escape: Cancel streaming, close caption editor/popover, or clear prompt
       if (e.key === "Escape") {
-        if (showCaptionPopover) {
+        if (showCaptionEditor) {
+          handleCaptionCancel();
+        } else if (showCaptionPopover) {
           setShowCaptionPopover(false);
         } else if (isStreaming) {
           abortStream();
@@ -409,16 +522,7 @@ export function ScriptEditor() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    selectedText,
-    selectedElementIds,
-    isStreaming,
-    promptValue,
-    showCaptionPopover,
-    abortStream,
-    handleBrollTrigger,
-    handleApplyCaptionStyle,
-  ]);
+  }, [selectedText, selectedElementIds, isStreaming, promptValue, showCaptionPopover, showCaptionEditor, abortStream, handleBrollTrigger, handleApplyCaptionStyle, handleCaptionTrigger, handleCaptionCancel]);
 
   // Handle style trigger - opens the style panel
   const handleStyleTrigger = useCallback(
@@ -802,41 +906,27 @@ export function ScriptEditor() {
           onDragSelectComplete={handleDragSelectComplete}
           onAnnotationClick={handleAnnotationClick}
           onBrollClick={handleBrollClick}
+          onCaptionClick={handleCaptionClick}
           className="h-full"
         />
 
         {/* Selection Toolbar - floating above selection (on right-click or multi-word selection) */}
-        {showToolbar &&
-          selectedElementIds.length > 0 &&
-          containerRef.current && (
-            <SelectionToolbar
-              selectedElementIds={selectedElementIds}
-              selectedText={selectedText}
-              hasDeletedInSelection={hasDeletedInSelection}
-              containerRef={containerRef as React.RefObject<HTMLElement>}
-              onDelete={handleDelete}
-              onRestore={handleRestore}
-              onAddBroll={handleAddBroll}
-              onAddTransition={handleAddTransition}
-              onRequestAI={handleRequestAI}
-              onApplyCaptionStyle={handleApplyCaptionStyle}
-              onSavePreset={handleSavePreset}
-              customPresets={customCaptionPresets}
-            />
-          )}
-
-        {/* Floating Caption Style Popover (triggered by keyboard shortcut) */}
-        {showCaptionPopover && selectedElementIds.length > 0 && (
-          <div className="absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 z-50">
-            <CaptionStylePopover
-              open={showCaptionPopover}
-              onOpenChange={setShowCaptionPopover}
-              onApply={handleApplyCaptionStyle}
-              onSavePreset={handleSavePreset}
-              customPresets={customCaptionPresets}
-              selectedText={selectedText}
-            />
-          </div>
+        {showToolbar && selectedElementIds.length > 0 && containerRef.current && (
+          <SelectionToolbar
+            selectedElementIds={selectedElementIds}
+            selectedText={selectedText}
+            hasDeletedInSelection={hasDeletedInSelection}
+            containerRef={containerRef as React.RefObject<HTMLElement>}
+            onDelete={handleDelete}
+            onRestore={handleRestore}
+            onAddBroll={handleAddBroll}
+            onAddTransition={handleAddTransition}
+            onRequestAI={handleRequestAI}
+            onAddCaption={handleCaptionTrigger}
+            onApplyCaptionStyle={handleApplyCaptionStyle}
+            onSavePreset={handleSavePreset}
+            customPresets={customCaptionPresets}
+          />
         )}
 
         {/* Agent executing overlay */}
@@ -869,8 +959,24 @@ export function ScriptEditor() {
           </div>
         )}
 
+        {/* Inline Caption Editor - positioned above the input */}
+        {showCaptionEditor && captionEditPosition && !showAISuggestions && (
+          <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-md shadow-xl p-4 animate-[slideUp_0.2s_ease-out] max-h-[60vh] overflow-hidden">
+            <InlineCaptionEditor
+              selectedText={selectedText}
+              insertPosition={captionEditPosition}
+              onComplete={handleCaptionComplete}
+              onCancel={handleCaptionCancel}
+              customPresets={customCaptionPresets}
+              onSavePreset={handleSavePreset}
+              initialStyle={editingCaptionSegment?.properties.captionStyle}
+              initialPresetName={editingCaptionSegment?.properties.presetName}
+            />
+          </div>
+        )}
+
         {/* Inline B-Roll Gallery - positioned above the input */}
-        {showBrollGallery && brollInsertPosition && !showAISuggestions && (
+        {showBrollGallery && brollInsertPosition && !showAISuggestions && !showCaptionEditor && (
           <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-md shadow-xl p-4 animate-[slideUp_0.2s_ease-out] max-h-[60vh] overflow-hidden">
             <InlineBrollGallery
               initialQuery={brollSearchQuery}
@@ -924,7 +1030,7 @@ export function ScriptEditor() {
         )}
 
         {/* Streaming Response */}
-        {!showBrollGallery && (isStreaming || streamContent || aiError) && (
+        {!showBrollGallery && !showCaptionEditor && (isStreaming || streamContent || aiError) && (
           <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-sm shadow-lg p-3 animate-[slideUp_0.2s_ease-out]">
             <StreamingResponse
               content={streamContent}

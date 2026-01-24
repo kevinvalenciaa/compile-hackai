@@ -190,6 +190,7 @@ interface EditorState {
   // Extended caption state (for Caption Customization System)
   globalCaptionStyle: ExtendedCaptionStyle
   customCaptionPresets: CaptionPreset[]
+  showCaptionSettings: boolean
 
   // Annotations (inline markers for B-roll, transitions, etc.)
   annotations: InlineAnnotation[]
@@ -232,6 +233,8 @@ interface EditorState {
   saveCustomPreset: (name: string, style: ExtendedCaptionStyle) => void
   deleteCustomPreset: (id: string) => void
   getStyleForAnnotation: (annotationId: string) => ExtendedCaptionStyle | null
+  openCaptionSettings: () => void
+  closeCaptionSettings: () => void
 
   // Element actions (for transcript-driven editing)
   markElementsDeleted: (elementIds: string[]) => void
@@ -283,10 +286,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   editedTranscript: '',
   originalWords: [],
   elements: [],
-  captionsEnabled: true,
+  captionsEnabled: false,
   captionStyle: defaultCaptionStyle,
   globalCaptionStyle: DEFAULT_EXTENDED_CAPTION_STYLE,
   customCaptionPresets: [],
+  showCaptionSettings: false,
   annotations: [],
   editHistory: [],
   historyIndex: -1,
@@ -334,6 +338,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const clipElements = editorClips.map(c => c.elements)
     const transcriptText = buildTranscriptText(clipElements)
 
+    // Extract saved editor settings from project.settings
+    const savedSettings = project.settings as {
+      annotations?: InlineAnnotation[]
+      globalCaptionStyle?: ExtendedCaptionStyle
+      customCaptionPresets?: CaptionPreset[]
+    } | null
+
     set({
       project,
       clips: editorClips,
@@ -343,6 +354,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       editedTranscript: transcriptText,
       playheadPosition: 0,
       isPlaying: false,
+      // Load saved annotations and caption settings
+      annotations: savedSettings?.annotations || [],
+      globalCaptionStyle: savedSettings?.globalCaptionStyle || DEFAULT_EXTENDED_CAPTION_STYLE,
+      customCaptionPresets: savedSettings?.customCaptionPresets || [],
     })
   },
 
@@ -539,6 +554,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     return null
   },
+
+  openCaptionSettings: () => set({ showCaptionSettings: true }),
+  closeCaptionSettings: () => set({ showCaptionSettings: false }),
 
   // Element actions for transcript-driven editing
   markElementsDeleted: (elementIds) => {

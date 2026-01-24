@@ -15,6 +15,9 @@ interface TranscriptWordProps {
   hasBroll?: boolean;
   isFirstInBroll?: boolean;
   isLastInBroll?: boolean;
+  hasCaptionStyle?: boolean;
+  isFirstInCaption?: boolean;
+  isLastInCaption?: boolean;
   onClick: (elementId: string, event: React.MouseEvent) => void;
   onMouseDown: (elementId: string, event: React.MouseEvent) => void;
   onMouseEnter: (elementId: string, event: React.MouseEvent) => void;
@@ -28,6 +31,9 @@ export const TranscriptWord = memo(function TranscriptWord({
   hasBroll = false,
   isFirstInBroll = false,
   isLastInBroll = false,
+  hasCaptionStyle = false,
+  isFirstInCaption = false,
+  isLastInCaption = false,
   onClick,
   onMouseDown,
   onMouseEnter,
@@ -103,6 +109,22 @@ export const TranscriptWord = memo(function TranscriptWord({
           !isSelected &&
           isLastInBroll && ["border-r border-blue-500/50 rounded-r"],
 
+        // Caption style state - green highlight (seamless across words)
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && [
+          "bg-green-500/20",
+          "rounded-none", // Remove rounded corners for seamless highlight
+          "border-y border-green-500/50", // Top and bottom border
+          "mx-0 px-0", // Prevent overlap causing vertical lines
+        ],
+        // First word in caption - add left border and rounded left corners
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isFirstInCaption && [
+          "border-l border-green-500/50 rounded-l",
+        ],
+        // Last word in caption - add right border and rounded right corners
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isLastInCaption && [
+          "border-r border-green-500/50 rounded-r",
+        ],
+
         // Selected state
         isSelected && ["bg-primary/40 text-white"],
 
@@ -118,7 +140,8 @@ export const TranscriptWord = memo(function TranscriptWord({
           !isDeleted &&
           !isPlaying &&
           !isSelected &&
-          !hasBroll && [
+          !hasBroll &&
+          !hasCaptionStyle && [
             "border-l-2 border-primary",
             "pl-[1px]",
             "animate-pulse",
@@ -129,7 +152,8 @@ export const TranscriptWord = memo(function TranscriptWord({
         !isDeleted &&
           !isPlaying &&
           !isSelected &&
-          !hasBroll && ["hover:bg-muted/50"],
+          !hasBroll &&
+          !hasCaptionStyle && ["hover:bg-muted/50"],
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
@@ -174,9 +198,11 @@ export const TranscriptWord = memo(function TranscriptWord({
 export const WordSeparator = memo(function WordSeparator({
   isInSelection,
   hasBroll = false,
+  hasCaptionStyle = false,
 }: {
   isInSelection: boolean;
   hasBroll?: boolean;
+  hasCaptionStyle?: boolean;
 }) {
   return (
     <span
@@ -186,6 +212,7 @@ export const WordSeparator = memo(function WordSeparator({
         hasBroll &&
           !isInSelection &&
           "bg-blue-500/20 border-y border-blue-500/50",
+        hasCaptionStyle && !isInSelection && !hasBroll && "bg-green-500/20 border-y border-green-500/50"
       )}
     >
       {" "}
