@@ -84,41 +84,52 @@ export const TranscriptWord = memo(function TranscriptWord({
         ],
 
         // B-roll state - blue highlight (seamless across words)
-        hasBroll && !isDeleted && !isSelected && [
-          "bg-blue-500/20",
-          "rounded-none", // Remove rounded corners for seamless highlight
-          "border-y border-blue-500/50", // Top and bottom border
-          "mx-0 px-0", // Prevent overlap causing vertical lines
-        ],
+        hasBroll &&
+          !isDeleted &&
+          !isSelected && [
+            "bg-blue-500/20",
+            "rounded-none", // Remove rounded corners for seamless highlight
+            "border-y border-blue-500/50", // Top and bottom border
+            "mx-0 px-0", // Prevent overlap causing vertical lines
+          ],
         // First word in B-roll - add left border and rounded left corners
-        hasBroll && !isDeleted && !isSelected && isFirstInBroll && [
-          "border-l border-blue-500/50 rounded-l",
-        ],
+        hasBroll &&
+          !isDeleted &&
+          !isSelected &&
+          isFirstInBroll && ["border-l border-blue-500/50 rounded-l"],
         // Last word in B-roll - add right border and rounded right corners
-        hasBroll && !isDeleted && !isSelected && isLastInBroll && [
-          "border-r border-blue-500/50 rounded-r",
-        ],
+        hasBroll &&
+          !isDeleted &&
+          !isSelected &&
+          isLastInBroll && ["border-r border-blue-500/50 rounded-r"],
 
         // Selected state
-        isSelected && !isDeleted && [
-          "bg-primary/40 text-white",
-        ],
+        isSelected && ["bg-primary/40 text-white"],
 
         // Playing/current word state
-        isPlaying && !isDeleted && [
-          "bg-primary/30 font-semibold",
-          "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
-        ],
+        isPlaying &&
+          !isDeleted && [
+            "bg-primary/30 font-semibold",
+            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+          ],
 
-        // Cursor state - subtle underline for clicked word (not B-roll)
-        isCursor && !isDeleted && !isPlaying && !isSelected && !hasBroll && [
-          "border-b-2 border-primary/60",
-        ],
+        // Cursor state - Vertical blinking cursor
+        isCursor &&
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected &&
+          !hasBroll && [
+            "border-l-2 border-primary",
+            "pl-[1px]",
+            "animate-pulse",
+            "rounded-none",
+          ],
 
         // Normal hover state (when not deleted or playing)
-        !isDeleted && !isPlaying && !isSelected && !hasBroll && [
-          "hover:bg-muted/50",
-        ]
+        !isDeleted &&
+          !isPlaying &&
+          !isSelected &&
+          !hasBroll && ["hover:bg-muted/50"],
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
@@ -172,7 +183,9 @@ export const WordSeparator = memo(function WordSeparator({
       className={cn(
         "select-none",
         isInSelection && "bg-primary/20",
-        hasBroll && !isInSelection && "bg-blue-500/20 border-y border-blue-500/50"
+        hasBroll &&
+          !isInSelection &&
+          "bg-blue-500/20 border-y border-blue-500/50",
       )}
     >
       {" "}

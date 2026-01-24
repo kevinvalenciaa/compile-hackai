@@ -48,599 +48,645 @@ interface TranscriptEditorProps {
   className?: string;
 }
 
-export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditorProps>(
-  function TranscriptEditor(
-    {
-      onSelectionChange,
-      onDragSelectComplete,
-      onDelete,
-      onAnnotationClick,
-      onBrollClick,
-      className,
-    },
-    ref
-  ) {
-    const {
-      clips,
-      segments,
-      elements,
-      playheadPosition,
-      isPlaying,
-      markElementsDeleted,
-      restoreElements,
-      annotations,
-      editHistory,
-      historyIndex,
-      pushEditAction,
-      undo,
-      redo,
-    } = useEditorStore();
+export const TranscriptEditor = forwardRef<
+  TranscriptEditorRef,
+  TranscriptEditorProps
+>(function TranscriptEditor(
+  {
+    onSelectionChange,
+    onDragSelectComplete,
+    onDelete,
+    onAnnotationClick,
+    onBrollClick,
+    className,
+  },
+  ref,
+) {
+  const {
+    clips,
+    segments,
+    elements,
+    playheadPosition,
+    isPlaying,
+    markElementsDeleted,
+    restoreElements,
+    annotations,
+    editHistory,
+    historyIndex,
+    pushEditAction,
+    undo,
+    redo,
+  } = useEditorStore();
 
-    const containerRef = useRef<HTMLDivElement>(null);
-    const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
-    const [selection, setSelection] = useState<SelectionState>({
-      anchorElementId: null,
-      focusElementId: null,
-      isSelecting: false,
-      hasDragged: false,
-    });
-    const [cursorElementId, setCursorElementId] = useState<string | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
+  const [selection, setSelection] = useState<SelectionState>({
+    anchorElementId: null,
+    focusElementId: null,
+    isSelecting: false,
+    hasDragged: false,
+  });
+  const [cursorElementId, setCursorElementId] = useState<string | null>(null);
 
-    // Get all non-deleted elements with their clip context
-    const elementsWithContext = useMemo(() => {
-      const result: Array<{
-        element: EditorElement;
-        clipIndex: number;
-        clipColor: string;
-        isFirstInClip: boolean;
-        annotation?: InlineAnnotation;
-      }> = [];
+  // Get all non-deleted elements with their clip context
+  const elementsWithContext = useMemo(() => {
+    const result: Array<{
+      element: EditorElement;
+      clipIndex: number;
+      clipColor: string;
+      isFirstInClip: boolean;
+      annotation?: InlineAnnotation;
+    }> = [];
 
-      clips.forEach((clip, clipIndex) => {
-        const clipElements = clip.elements;
+    clips.forEach((clip, clipIndex) => {
+      const clipElements = clip.elements;
 
-        clipElements.forEach((element, elementIndex) => {
-          // Find any annotation that should appear after this element
-          const annotation = annotations?.find(
-            (a) => a.position.afterElementId === element.id
-          );
+      clipElements.forEach((element, elementIndex) => {
+        // Find any annotation that should appear after this element
+        const annotation = annotations?.find(
+          (a) => a.position.afterElementId === element.id,
+        );
 
-          result.push({
-            element,
-            clipIndex,
-            clipColor: clip.color,
-            isFirstInClip: elementIndex === 0,
-            annotation,
-          });
+        result.push({
+          element,
+          clipIndex,
+          clipColor: clip.color,
+          isFirstInClip: elementIndex === 0,
+          annotation,
         });
       });
+    });
 
-      return result;
-    }, [clips, annotations]);
+    return result;
+  }, [clips, annotations]);
 
-    // Calculate which elements are in the current selection range
-    const selectedElementIds = useMemo(() => {
-      if (!selection.anchorElementId || !selection.focusElementId) {
-        return new Set<string>();
-      }
+  // Calculate which elements are in the current selection range
+  const selectedElementIds = useMemo(() => {
+    if (!selection.anchorElementId || !selection.focusElementId) {
+      return new Set<string>();
+    }
 
-      const ids = new Set<string>();
-      const allElementIds = elementsWithContext.map((e) => e.element.id);
+    const ids = new Set<string>();
+    const allElementIds = elementsWithContext.map((e) => e.element.id);
 
-      const anchorIndex = allElementIds.indexOf(selection.anchorElementId);
-      const focusIndex = allElementIds.indexOf(selection.focusElementId);
+    const anchorIndex = allElementIds.indexOf(selection.anchorElementId);
+    const focusIndex = allElementIds.indexOf(selection.focusElementId);
 
-      if (anchorIndex === -1 || focusIndex === -1) {
-        return ids;
-      }
-
-      const startIndex = Math.min(anchorIndex, focusIndex);
-      const endIndex = Math.max(anchorIndex, focusIndex);
-
-      for (let i = startIndex; i <= endIndex; i++) {
-        const el = elementsWithContext[i]?.element;
-        if (el && !el.isDeleted) {
-          ids.add(el.id);
-        }
-      }
-
+    if (anchorIndex === -1 || focusIndex === -1) {
       return ids;
-    }, [
-      selection.anchorElementId,
-      selection.focusElementId,
-      elementsWithContext,
-    ]);
+    }
 
-    // Get selected text
-    const selectedText = useMemo(() => {
-      if (selectedElementIds.size === 0) return "";
+    const startIndex = Math.min(anchorIndex, focusIndex);
+    const endIndex = Math.max(anchorIndex, focusIndex);
 
-      return elementsWithContext
-        .filter((e) => selectedElementIds.has(e.element.id))
-        .map((e) => e.element.text)
-        .join(" ");
-    }, [selectedElementIds, elementsWithContext]);
+    for (let i = startIndex; i <= endIndex; i++) {
+      const el = elementsWithContext[i]?.element;
+      if (el) {
+        ids.add(el.id);
+      }
+    }
 
-    // Get time range for selection
-    const getSelectedTimeRange = useCallback(() => {
-      if (selectedElementIds.size === 0) return null;
+    return ids;
+  }, [
+    selection.anchorElementId,
+    selection.focusElementId,
+    elementsWithContext,
+  ]);
 
-      const selectedElements = elementsWithContext
-        .filter((e) => selectedElementIds.has(e.element.id))
-        .map((e) => e.element);
+  // Get selected text
+  const selectedText = useMemo(() => {
+    if (selectedElementIds.size === 0) return "";
 
-      if (selectedElements.length === 0) return null;
+    return elementsWithContext
+      .filter((e) => selectedElementIds.has(e.element.id))
+      .map((e) => e.element.text)
+      .join(" ");
+  }, [selectedElementIds, elementsWithContext]);
 
-      const startMs = Math.min(...selectedElements.map((e) => e.start_ms));
-      const endMs = Math.max(...selectedElements.map((e) => e.end_ms));
+  // Get time range for selection
+  const getSelectedTimeRange = useCallback(() => {
+    if (selectedElementIds.size === 0) return null;
 
-      return { startMs, endMs };
-    }, [selectedElementIds, elementsWithContext]);
+    const selectedElements = elementsWithContext
+      .filter((e) => selectedElementIds.has(e.element.id))
+      .map((e) => e.element);
 
-    // Notify parent of selection changes
-    useEffect(() => {
-      const ids = Array.from(selectedElementIds);
-      onSelectionChange?.(ids, selectedText);
-    }, [selectedElementIds, selectedText, onSelectionChange]);
+    if (selectedElements.length === 0) return null;
 
-    // Find element at current playhead position
-    const currentPlayingElementId = useMemo(() => {
-      const element = elements.find(
-        (el) =>
-          !el.isDeleted &&
-          playheadPosition >= el.start_ms &&
-          playheadPosition < el.end_ms
-      );
-      return element?.id || null;
-    }, [elements, playheadPosition]);
+    const startMs = Math.min(...selectedElements.map((e) => e.start_ms));
+    const endMs = Math.max(...selectedElements.map((e) => e.end_ms));
 
-    // Compute which elements have B-roll applied and track first/last in each segment
-    const brollElementInfo = useMemo(() => {
-      const brollSegments = segments.filter(s => s.type === 'broll' && s.properties.brollUrl);
-      const ids = new Set<string>();
-      const firstIds = new Set<string>();
-      const lastIds = new Set<string>();
+    return { startMs, endMs };
+  }, [selectedElementIds, elementsWithContext]);
 
-      if (brollSegments.length === 0) return { ids, firstIds, lastIds };
+  // Notify parent of selection changes
+  useEffect(() => {
+    const ids = Array.from(selectedElementIds);
+    onSelectionChange?.(ids, selectedText);
+  }, [selectedElementIds, selectedText, onSelectionChange]);
 
-      for (const broll of brollSegments) {
-        // Find all elements in this B-roll segment (in order)
-        const brollElements = elements
-          .filter(el => !el.isDeleted && el.start_ms < broll.end_ms && el.end_ms > broll.start_ms)
-          .sort((a, b) => a.start_ms - b.start_ms);
+  // Find element at current playhead position
+  const currentPlayingElementId = useMemo(() => {
+    const element = elements.find(
+      (el) =>
+        !el.isDeleted &&
+        playheadPosition >= el.start_ms &&
+        playheadPosition < el.end_ms,
+    );
+    return element?.id || null;
+  }, [elements, playheadPosition]);
 
-        for (const el of brollElements) {
-          ids.add(el.id);
-        }
+  // Compute which elements have B-roll applied and track first/last in each segment
+  const brollElementInfo = useMemo(() => {
+    const brollSegments = segments.filter(
+      (s) => s.type === "broll" && s.properties.brollUrl,
+    );
+    const ids = new Set<string>();
+    const firstIds = new Set<string>();
+    const lastIds = new Set<string>();
 
-        if (brollElements.length > 0) {
-          firstIds.add(brollElements[0].id);
-          lastIds.add(brollElements[brollElements.length - 1].id);
-        }
+    if (brollSegments.length === 0) return { ids, firstIds, lastIds };
+
+    for (const broll of brollSegments) {
+      // Find all elements in this B-roll segment (in order)
+      const brollElements = elements
+        .filter(
+          (el) =>
+            !el.isDeleted &&
+            el.start_ms < broll.end_ms &&
+            el.end_ms > broll.start_ms,
+        )
+        .sort((a, b) => a.start_ms - b.start_ms);
+
+      for (const el of brollElements) {
+        ids.add(el.id);
       }
 
-      return { ids, firstIds, lastIds };
-    }, [elements, segments]);
+      if (brollElements.length > 0) {
+        firstIds.add(brollElements[0].id);
+        lastIds.add(brollElements[brollElements.length - 1].id);
+      }
+    }
 
-    const brollElementIds = brollElementInfo.ids;
+    return { ids, firstIds, lastIds };
+  }, [elements, segments]);
 
-    // Determine word state
-    const getWordState = useCallback(
-      (elementId: string): WordState => {
-        const element = elements.find((e) => e.id === elementId);
-        if (!element) return "normal";
-        if (element.isDeleted) return "deleted";
-        // Only show "playing" state when video is actually playing
-        if (isPlaying && elementId === currentPlayingElementId) return "playing";
-        return "normal";
-      },
-      [elements, currentPlayingElementId, isPlaying]
-    );
+  const brollElementIds = brollElementInfo.ids;
 
-    // Handle mouse down - start selection
-    const handleWordMouseDown = useCallback(
-      (elementId: string, event: React.MouseEvent) => {
-        event.preventDefault();
+  // Determine word state
+  const getWordState = useCallback(
+    (elementId: string): WordState => {
+      const element = elements.find((e) => e.id === elementId);
+      if (!element) return "normal";
+      if (element.isDeleted) return "deleted";
+      // Only show "playing" state when video is actually playing
+      if (isPlaying && elementId === currentPlayingElementId) return "playing";
+      return "normal";
+    },
+    [elements, currentPlayingElementId, isPlaying],
+  );
 
-        if (event.shiftKey && selection.anchorElementId) {
-          // Extend selection
-          setSelection((prev) => ({
-            ...prev,
-            focusElementId: elementId,
-          }));
-        } else {
-          // Check if this element has B-roll
-          const hasBroll = brollElementIds.has(elementId);
+  // Handle mouse down - start selection
+  const handleWordMouseDown = useCallback(
+    (elementId: string, event: React.MouseEvent) => {
+      event.preventDefault();
 
-          if (hasBroll) {
-            // Find all elements in the same B-roll segment
-            const clickedElement = elements.find(e => e.id === elementId);
-            if (clickedElement) {
-              // Find which B-roll segment this element belongs to
-              const brollSegments = segments.filter(s => s.type === 'broll' && s.properties.brollUrl);
-              const containingBroll = brollSegments.find(
-                s => clickedElement.start_ms < s.end_ms && clickedElement.end_ms > s.start_ms
-              );
+      if (event.shiftKey && selection.anchorElementId) {
+        // Extend selection
+        setSelection((prev) => ({
+          ...prev,
+          focusElementId: elementId,
+        }));
+      } else {
+        // Check if this element has B-roll
+        const hasBroll = brollElementIds.has(elementId);
 
-              if (containingBroll) {
-                // Find first and last elements in this B-roll segment
-                const brollElements = elementsWithContext
-                  .filter(({ element }) =>
+        if (hasBroll) {
+          // Find all elements in the same B-roll segment
+          const clickedElement = elements.find((e) => e.id === elementId);
+          if (clickedElement) {
+            // Find which B-roll segment this element belongs to
+            const brollSegments = segments.filter(
+              (s) => s.type === "broll" && s.properties.brollUrl,
+            );
+            const containingBroll = brollSegments.find(
+              (s) =>
+                clickedElement.start_ms < s.end_ms &&
+                clickedElement.end_ms > s.start_ms,
+            );
+
+            if (containingBroll) {
+              // Find first and last elements in this B-roll segment
+              const brollElements = elementsWithContext
+                .filter(
+                  ({ element }) =>
                     !element.isDeleted &&
                     element.start_ms < containingBroll.end_ms &&
-                    element.end_ms > containingBroll.start_ms
-                  )
-                  .map(({ element }) => element);
+                    element.end_ms > containingBroll.start_ms,
+                )
+                .map(({ element }) => element);
 
-                if (brollElements.length > 0) {
-                  // Select from first to last B-roll element
-                  hasDraggedRef.current = false; // Reset drag tracking
-                  setSelection({
-                    anchorElementId: brollElements[0].id,
-                    focusElementId: brollElements[brollElements.length - 1].id,
-                    isSelecting: false, // Not selecting, just selected
-                    hasDragged: false,
-                  });
-                  setCursorElementId(elementId);
+              if (brollElements.length > 0) {
+                // Select from first to last B-roll element
+                hasDraggedRef.current = false; // Reset drag tracking
+                setSelection({
+                  anchorElementId: brollElements[0].id,
+                  focusElementId: brollElements[brollElements.length - 1].id,
+                  isSelecting: false, // Not selecting, just selected
+                  hasDragged: false,
+                });
+                setCursorElementId(elementId);
 
-                  // Get the text content of the B-roll elements
-                  const brollText = brollElements
-                    .filter(el => el.type === 'word')
-                    .map(el => el.text)
-                    .join(' ');
+                // Get the text content of the B-roll elements
+                const brollText = brollElements
+                  .filter((el) => el.type === "word")
+                  .map((el) => el.text)
+                  .join(" ");
 
-                  // Notify parent that user clicked on B-roll with the text
-                  onBrollClick?.(containingBroll, brollText);
-                  return;
-                }
+                // Notify parent that user clicked on B-roll with the text
+                onBrollClick?.(containingBroll, brollText);
+                return;
               }
             }
           }
-
-          // Default: Just set cursor, no selection highlight for single word clicks
-          hasDraggedRef.current = false; // Reset drag tracking
-          setSelection({
-            anchorElementId: null,
-            focusElementId: null,
-            isSelecting: true,
-            hasDragged: false,
-          });
-          setCursorElementId(elementId);
         }
-      },
-      [selection.anchorElementId, brollElementIds, elements, segments, elementsWithContext, onBrollClick]
-    );
 
-    // Handle mouse enter while selecting
-    const handleWordMouseEnter = useCallback(
-      (elementId: string, event: React.MouseEvent) => {
-        if (selection.isSelecting && event.buttons === 1) {
-          hasDraggedRef.current = true; // Track drag immediately via ref
-          setSelection((prev) => ({
-            ...prev,
-            // If anchor is null (from single word click), use cursor as anchor
-            anchorElementId: prev.anchorElementId || cursorElementId,
-            focusElementId: elementId,
-            hasDragged: true, // User moved to a different word while selecting
-          }));
-        }
-      },
-      [selection.isSelecting, cursorElementId]
-    );
+        // Default: Just set cursor, no selection highlight for single word clicks
+        hasDraggedRef.current = false; // Reset drag tracking
+        setSelection({
+          anchorElementId: null,
+          focusElementId: null,
+          isSelecting: true,
+          hasDragged: false,
+        });
+        setCursorElementId(elementId);
+      }
+    },
+    [
+      selection.anchorElementId,
+      brollElementIds,
+      elements,
+      segments,
+      elementsWithContext,
+      onBrollClick,
+    ],
+  );
 
-    // Handle mouse up - end selection
-    const handleMouseUp = useCallback(() => {
-      // Check if this was a drag selection (user actually dragged to select multiple words)
-      // Use ref for hasDragged to avoid stale state issues
-      if (selection.isSelecting && hasDraggedRef.current && selection.anchorElementId && selection.focusElementId) {
-        // Calculate selected elements
-        const anchorIndex = elementsWithContext.findIndex(
-          (e) => e.element.id === selection.anchorElementId
-        );
-        const focusIndex = elementsWithContext.findIndex(
-          (e) => e.element.id === selection.focusElementId
-        );
+  // Handle mouse enter while selecting
+  const handleWordMouseEnter = useCallback(
+    (elementId: string, event: React.MouseEvent) => {
+      if (selection.isSelecting && event.buttons === 1) {
+        hasDraggedRef.current = true; // Track drag immediately via ref
+        setSelection((prev) => ({
+          ...prev,
+          // If anchor is null (from single word click), use cursor as anchor
+          anchorElementId: prev.anchorElementId || cursorElementId,
+          focusElementId: elementId,
+          hasDragged: true, // User moved to a different word while selecting
+        }));
+      }
+    },
+    [selection.isSelecting, cursorElementId],
+  );
 
-        if (anchorIndex !== -1 && focusIndex !== -1) {
-          const startIdx = Math.min(anchorIndex, focusIndex);
-          const endIdx = Math.max(anchorIndex, focusIndex);
-          const selectedCount = endIdx - startIdx + 1;
+  // Handle mouse up - end selection
+  const handleMouseUp = useCallback(() => {
+    // Check if this was a drag selection (user actually dragged to select multiple words)
+    // Use ref for hasDragged to avoid stale state issues
+    if (
+      selection.isSelecting &&
+      hasDraggedRef.current &&
+      selection.anchorElementId &&
+      selection.focusElementId
+    ) {
+      // Calculate selected elements
+      const anchorIndex = elementsWithContext.findIndex(
+        (e) => e.element.id === selection.anchorElementId,
+      );
+      const focusIndex = elementsWithContext.findIndex(
+        (e) => e.element.id === selection.focusElementId,
+      );
 
-          // Only trigger if multiple words were selected via drag
-          if (selectedCount > 1) {
-            const selectedIds = elementsWithContext
-              .slice(startIdx, endIdx + 1)
-              .map((e) => e.element.id);
-            onDragSelectComplete?.(selectedIds);
-          }
+      if (anchorIndex !== -1 && focusIndex !== -1) {
+        const startIdx = Math.min(anchorIndex, focusIndex);
+        const endIdx = Math.max(anchorIndex, focusIndex);
+        const selectedCount = endIdx - startIdx + 1;
+
+        // Only trigger if multiple words were selected via drag
+        if (selectedCount > 1) {
+          const selectedIds = elementsWithContext
+            .slice(startIdx, endIdx + 1)
+            .map((e) => e.element.id);
+          onDragSelectComplete?.(selectedIds);
         }
       }
+    }
 
-      hasDraggedRef.current = false; // Reset ref
-      setSelection((prev) => ({
-        ...prev,
-        isSelecting: false,
-        hasDragged: false,
-      }));
-    }, [selection, elementsWithContext, onDragSelectComplete]);
+    hasDraggedRef.current = false; // Reset ref
+    setSelection((prev) => ({
+      ...prev,
+      isSelecting: false,
+      hasDragged: false,
+    }));
+  }, [selection, elementsWithContext, onDragSelectComplete]);
 
-    // Handle word click
-    const handleWordClick = useCallback(
-      (elementId: string, event: React.MouseEvent) => {
-        // Set playhead position to this element
-        const element = elements.find((e) => e.id === elementId);
-        if (element) {
-          useEditorStore.getState().setPlayheadPosition(element.start_ms);
+  // Handle word click
+  const handleWordClick = useCallback(
+    (elementId: string, event: React.MouseEvent) => {
+      // Set playhead position to this element
+      const element = elements.find((e) => e.id === elementId);
+      if (element) {
+        useEditorStore.getState().setPlayheadPosition(element.start_ms);
+      }
+    },
+    [elements],
+  );
+
+  // Handle keyboard shortcuts
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent) => {
+      const isMod = event.metaKey || event.ctrlKey;
+
+      // Delete/Backspace - delete or restore selected elements
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+
+        let idsToProcess: string[];
+
+        if (selectedElementIds.size > 0) {
+          idsToProcess = Array.from(selectedElementIds);
+        } else if (cursorElementId) {
+          // Process element at cursor
+          idsToProcess = [cursorElementId];
+        } else {
+          return;
         }
-      },
-      [elements]
-    );
 
-    // Handle keyboard shortcuts
-    const handleKeyDown = useCallback(
-      (event: React.KeyboardEvent) => {
-        const isMod = event.metaKey || event.ctrlKey;
+        // Check if ALL are already deleted
+        const allDeleted = idsToProcess.every((id) => {
+          const el = elements.find((e) => e.id === id);
+          return el?.isDeleted;
+        });
 
-        // Delete/Backspace - delete selected elements
-        if (event.key === "Delete" || event.key === "Backspace") {
-          event.preventDefault();
-
-          let idsToDelete: string[];
-
-          if (selectedElementIds.size > 0) {
-            idsToDelete = Array.from(selectedElementIds);
-          } else if (cursorElementId) {
-            // Delete element at cursor
-            idsToDelete = [cursorElementId];
-          } else {
-            return;
-          }
-
-          // Record action for undo
+        if (allDeleted) {
+          // Restore functionality
+          restoreElements(idsToProcess);
+        } else {
+          // Standard delete functionality
           pushEditAction({
             id: `edit_${Date.now()}`,
             type: "delete",
             timestamp: Date.now(),
-            elementIds: idsToDelete,
+            elementIds: idsToProcess,
           });
 
-          markElementsDeleted(idsToDelete);
-          onDelete?.(idsToDelete);
+          markElementsDeleted(idsToProcess);
+          onDelete?.(idsToProcess);
+        }
 
-          // Clear selection after delete
+        // Clear selection after action
+        setSelection({
+          anchorElementId: null,
+          focusElementId: null,
+          isSelecting: false,
+          hasDragged: false,
+        });
+      }
+
+      // Cmd+A - select all
+      if (isMod && event.key === "a") {
+        event.preventDefault();
+        const nonDeletedElements = elementsWithContext.filter(
+          (e) => !e.element.isDeleted,
+        );
+        if (nonDeletedElements.length > 0) {
           setSelection({
-            anchorElementId: null,
-            focusElementId: null,
+            anchorElementId: nonDeletedElements[0].element.id,
+            focusElementId:
+              nonDeletedElements[nonDeletedElements.length - 1].element.id,
             isSelecting: false,
             hasDragged: false,
           });
         }
+      }
 
-        // Cmd+A - select all
-        if (isMod && event.key === "a") {
-          event.preventDefault();
-          const nonDeletedElements = elementsWithContext.filter(
-            (e) => !e.element.isDeleted
-          );
-          if (nonDeletedElements.length > 0) {
+      // Cmd+Z - undo
+      if (isMod && event.key === "z" && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      }
+
+      // Cmd+Shift+Z or Cmd+Y - redo
+      if (
+        (isMod && event.key === "z" && event.shiftKey) ||
+        (isMod && event.key === "y")
+      ) {
+        event.preventDefault();
+        redo();
+      }
+
+      // Escape - clear selection
+      if (event.key === "Escape") {
+        setSelection({
+          anchorElementId: null,
+          focusElementId: null,
+          isSelecting: false,
+          hasDragged: false,
+        });
+      }
+
+      // Arrow keys - move cursor
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        const currentIndex = cursorElementId
+          ? elementsWithContext.findIndex(
+              (e) => e.element.id === cursorElementId,
+            )
+          : -1;
+
+        const direction = event.key === "ArrowLeft" ? -1 : 1;
+        let newIndex = currentIndex + direction;
+
+        // Skip deleted elements
+        while (
+          newIndex >= 0 &&
+          newIndex < elementsWithContext.length &&
+          elementsWithContext[newIndex].element.isDeleted
+        ) {
+          newIndex += direction;
+        }
+
+        if (newIndex >= 0 && newIndex < elementsWithContext.length) {
+          const newElement = elementsWithContext[newIndex].element;
+          setCursorElementId(newElement.id);
+
+          if (event.shiftKey) {
+            // Extend selection
+            setSelection((prev) => ({
+              anchorElementId:
+                prev.anchorElementId || cursorElementId || newElement.id,
+              focusElementId: newElement.id,
+              isSelecting: false,
+              hasDragged: false,
+            }));
+          } else {
+            // Move cursor without selection
             setSelection({
-              anchorElementId: nonDeletedElements[0].element.id,
-              focusElementId:
-                nonDeletedElements[nonDeletedElements.length - 1].element.id,
+              anchorElementId: null,
+              focusElementId: null,
               isSelecting: false,
               hasDragged: false,
             });
           }
         }
-
-        // Cmd+Z - undo
-        if (isMod && event.key === "z" && !event.shiftKey) {
-          event.preventDefault();
-          undo();
-        }
-
-        // Cmd+Shift+Z or Cmd+Y - redo
-        if (
-          (isMod && event.key === "z" && event.shiftKey) ||
-          (isMod && event.key === "y")
-        ) {
-          event.preventDefault();
-          redo();
-        }
-
-        // Escape - clear selection
-        if (event.key === "Escape") {
-          setSelection({
-            anchorElementId: null,
-            focusElementId: null,
-            isSelecting: false,
-            hasDragged: false,
-          });
-        }
-
-        // Arrow keys - move cursor
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault();
-          const currentIndex = cursorElementId
-            ? elementsWithContext.findIndex(
-                (e) => e.element.id === cursorElementId
-              )
-            : -1;
-
-          const direction = event.key === "ArrowLeft" ? -1 : 1;
-          let newIndex = currentIndex + direction;
-
-          // Skip deleted elements
-          while (
-            newIndex >= 0 &&
-            newIndex < elementsWithContext.length &&
-            elementsWithContext[newIndex].element.isDeleted
-          ) {
-            newIndex += direction;
-          }
-
-          if (newIndex >= 0 && newIndex < elementsWithContext.length) {
-            const newElement = elementsWithContext[newIndex].element;
-            setCursorElementId(newElement.id);
-
-            if (event.shiftKey) {
-              // Extend selection
-              setSelection((prev) => ({
-                anchorElementId:
-                  prev.anchorElementId || cursorElementId || newElement.id,
-                focusElementId: newElement.id,
-                isSelecting: false,
-                hasDragged: false,
-              }));
-            } else {
-              // Move cursor without selection
-              setSelection({
-                anchorElementId: null,
-                focusElementId: null,
-                isSelecting: false,
-                hasDragged: false,
-              });
-            }
-          }
-        }
-      },
-      [
-        selectedElementIds,
-        cursorElementId,
-        elementsWithContext,
-        markElementsDeleted,
-        pushEditAction,
-        undo,
-        redo,
-        onDelete,
-      ]
-    );
-
-    // Handle container click (clear selection if clicking empty space)
-    const handleContainerClick = useCallback((event: React.MouseEvent) => {
-      if (event.target === containerRef.current) {
-        setSelection({
-          anchorElementId: null,
-          focusElementId: null,
-          isSelecting: false,
-          hasDragged: false,
-        });
       }
-    }, []);
+    },
+    [
+      selectedElementIds,
+      cursorElementId,
+      elementsWithContext,
+      markElementsDeleted,
+      pushEditAction,
+      undo,
+      redo,
+      onDelete,
+    ],
+  );
 
-    // Expose methods via ref
-    useImperativeHandle(ref, () => ({
-      focus: () => containerRef.current?.focus(),
-      clearSelection: () => {
-        setSelection({
-          anchorElementId: null,
-          focusElementId: null,
-          isSelecting: false,
-          hasDragged: false,
-        });
-      },
-      getSelectedElementIds: () => Array.from(selectedElementIds),
-      getSelectedTimeRange,
-    }));
+  // Handle container click (clear selection if clicking empty space)
+  const handleContainerClick = useCallback((event: React.MouseEvent) => {
+    if (event.target === containerRef.current) {
+      setSelection({
+        anchorElementId: null,
+        focusElementId: null,
+        isSelecting: false,
+        hasDragged: false,
+      });
+    }
+  }, []);
 
-    // Auto-scroll to current playing word
-    useEffect(() => {
-      if (currentPlayingElementId && useEditorStore.getState().isPlaying) {
-        const wordElement = containerRef.current?.querySelector(
-          `[data-element-id="${currentPlayingElementId}"]`
-        );
-        wordElement?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
-    }, [currentPlayingElementId]);
+  // Expose methods via ref
+  useImperativeHandle(ref, () => ({
+    focus: () => containerRef.current?.focus(),
+    clearSelection: () => {
+      setSelection({
+        anchorElementId: null,
+        focusElementId: null,
+        isSelecting: false,
+        hasDragged: false,
+      });
+    },
+    getSelectedElementIds: () => Array.from(selectedElementIds),
+    getSelectedTimeRange,
+  }));
 
-    // Render content
-    let currentClipIndex = -1;
+  // Auto-scroll to current playing word
+  useEffect(() => {
+    if (currentPlayingElementId && useEditorStore.getState().isPlaying) {
+      const wordElement = containerRef.current?.querySelector(
+        `[data-element-id="${currentPlayingElementId}"]`,
+      );
+      wordElement?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [currentPlayingElementId]);
 
-    return (
-      <div
-        ref={containerRef}
-        className={cn(
-          "h-full overflow-y-auto p-4 focus:outline-none",
-          "select-none cursor-text",
-          "bg-[#181818] text-foreground",
-          className
-        )}
-        tabIndex={0}
-        onKeyDown={handleKeyDown}
-        onMouseUp={handleMouseUp}
-        onClick={handleContainerClick}
-        role="textbox"
-        aria-label="Transcript editor"
-        aria-multiline="true"
-        aria-readonly="false"
-      >
-        <div className="max-w-3xl mx-auto leading-loose text-base">
-          {elementsWithContext.map(
-            (
-              { element, clipIndex, clipColor, isFirstInClip, annotation },
-              index
-            ) => {
-              const showClipBreak = clipIndex !== currentClipIndex;
-              currentClipIndex = clipIndex;
+  // Render content
+  let currentClipIndex = -1;
 
-              const wordState = getWordState(element.id);
-              const isInSelection = selectedElementIds.has(element.id);
-              const showSeparator = index > 0 && !isFirstInClip;
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        "h-full overflow-y-auto p-4 focus:outline-none",
+        "select-none cursor-text",
+        "bg-[#181818] text-foreground",
+        "transcript-editor-scroll",
+        className,
+      )}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      onMouseUp={handleMouseUp}
+      onClick={handleContainerClick}
+      role="textbox"
+      aria-label="Transcript editor"
+      aria-multiline="true"
+      aria-readonly="false"
+    >
+      <div className="max-w-3xl mx-auto leading-loose text-base">
+        {elementsWithContext.map(
+          (
+            { element, clipIndex, clipColor, isFirstInClip, annotation },
+            index,
+          ) => {
+            const showClipBreak = clipIndex !== currentClipIndex;
+            currentClipIndex = clipIndex;
 
-              // Check if previous element was also selected (for separator highlighting)
-              const prevElement =
-                index > 0 ? elementsWithContext[index - 1] : null;
-              const prevInSelection = prevElement
-                ? selectedElementIds.has(prevElement.element.id)
-                : false;
-              const separatorInSelection = isInSelection && prevInSelection;
+            const wordState = getWordState(element.id);
+            const isInSelection = selectedElementIds.has(element.id);
+            const showSeparator = index > 0 && !isFirstInClip;
 
-              // Check if both current and previous elements have B-roll (for continuous highlight)
-              const currentHasBroll = brollElementIds.has(element.id);
-              const prevHasBroll = prevElement ? brollElementIds.has(prevElement.element.id) : false;
-              const separatorHasBroll = currentHasBroll && prevHasBroll && !element.isDeleted && !prevElement?.element.isDeleted;
+            // Check if previous element was also selected (for separator highlighting)
+            const prevElement =
+              index > 0 ? elementsWithContext[index - 1] : null;
+            const prevInSelection = prevElement
+              ? selectedElementIds.has(prevElement.element.id)
+              : false;
+            const separatorInSelection = isInSelection && prevInSelection;
 
-              return (
-                <Fragment key={element.id}>
-                  {showClipBreak && (
-                    <ClipBreak clipIndex={clipIndex} color={clipColor} />
-                  )}
+            // Check if both current and previous elements have B-roll (for continuous highlight)
+            const currentHasBroll = brollElementIds.has(element.id);
+            const prevHasBroll = prevElement
+              ? brollElementIds.has(prevElement.element.id)
+              : false;
+            const separatorHasBroll =
+              currentHasBroll &&
+              prevHasBroll &&
+              !element.isDeleted &&
+              !prevElement?.element.isDeleted;
 
-                  {showSeparator && (
-                    <WordSeparator isInSelection={separatorInSelection} hasBroll={separatorHasBroll} />
-                  )}
+            return (
+              <Fragment key={element.id}>
+                {showClipBreak && (
+                  <ClipBreak clipIndex={clipIndex} color={clipColor} />
+                )}
 
-                  <TranscriptWord
-                    element={element}
-                    state={wordState}
-                    isInSelection={isInSelection}
-                    isCursor={cursorElementId === element.id}
-                    hasBroll={brollElementIds.has(element.id)}
-                    isFirstInBroll={brollElementInfo.firstIds.has(element.id)}
-                    isLastInBroll={brollElementInfo.lastIds.has(element.id)}
-                    onClick={handleWordClick}
-                    onMouseDown={handleWordMouseDown}
-                    onMouseEnter={handleWordMouseEnter}
+                {showSeparator && (
+                  <WordSeparator
+                    isInSelection={separatorInSelection}
+                    hasBroll={separatorHasBroll}
                   />
+                )}
 
-                  {annotation && (
-                    <InlineAnnotationChip
-                      annotation={annotation}
-                      onClick={() => onAnnotationClick?.(annotation)}
-                    />
-                  )}
-                </Fragment>
-              );
-            }
-          )}
+                <TranscriptWord
+                  element={element}
+                  state={wordState}
+                  isInSelection={isInSelection}
+                  isCursor={cursorElementId === element.id}
+                  hasBroll={brollElementIds.has(element.id)}
+                  isFirstInBroll={brollElementInfo.firstIds.has(element.id)}
+                  isLastInBroll={brollElementInfo.lastIds.has(element.id)}
+                  onClick={handleWordClick}
+                  onMouseDown={handleWordMouseDown}
+                  onMouseEnter={handleWordMouseEnter}
+                />
 
-          {elementsWithContext.length === 0 && (
-            <div className="text-muted-foreground text-center py-8">
-              No transcript content. Upload a video to get started.
-            </div>
-          )}
-        </div>
+                {annotation && (
+                  <InlineAnnotationChip
+                    annotation={annotation}
+                    onClick={() => onAnnotationClick?.(annotation)}
+                  />
+                )}
+              </Fragment>
+            );
+          },
+        )}
+
+        {elementsWithContext.length === 0 && (
+          <div className="text-muted-foreground text-center py-8">
+            No transcript content. Upload a video to get started.
+          </div>
+        )}
       </div>
-    );
-  }
-);
+    </div>
+  );
+});

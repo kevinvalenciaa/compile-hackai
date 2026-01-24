@@ -1,27 +1,30 @@
 "use client";
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { cn } from '@/shared/lib/utils'
-import Image from 'next/image'
-import { Layers, Settings, PanelLeft, LogOut } from 'lucide-react'
-import { Button } from '@/shared/components/ui/button'
-import { Avatar, AvatarFallback } from '@/shared/components/ui/avatar'
-import { Separator } from '@/shared/components/ui/separator'
-import { useAuth } from '@/shared/hooks/useAuth'
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/shared/lib/utils";
+import Image from "next/image";
+import { Layers, Settings, PanelLeft, LogOut } from "lucide-react";
+import { Button } from "@/shared/components/ui/button";
+import { Avatar, AvatarFallback } from "@/shared/components/ui/avatar";
+import { Separator } from "@/shared/components/ui/separator";
+import { useAuth } from "@/shared/hooks/useAuth";
 
 export function DashboardSidebar() {
-  const pathname = usePathname()
-  const [isCollapsed, setIsCollapsed] = useState(false)
-  const { user, signOut } = useAuth()
+  const pathname = usePathname();
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const { user, signOut } = useAuth();
 
-  const initials = user?.user_metadata?.full_name
-    ?.split(' ')
-    .map((n: string) => n[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2) || user?.email?.[0]?.toUpperCase() || 'U'
+  const initials =
+    user?.user_metadata?.full_name
+      ?.split(" ")
+      .map((n: string) => n[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) ||
+    user?.email?.[0]?.toUpperCase() ||
+    "U";
 
   return (
     <aside
@@ -48,7 +51,7 @@ export function DashboardSidebar() {
               height={22}
               className="shrink-0 opacity-90"
             />
-            <h1 className="text-base font-bold tracking-tight text-sidebar-foreground">
+            <h1 className="text-xl font-bold tracking-tight text-sidebar-foreground">
               compile.
             </h1>
           </div>
@@ -108,10 +111,12 @@ export function DashboardSidebar() {
         <Separator />
 
         {/* User section */}
-        <div className={cn(
-          "flex items-center gap-3 px-3 py-2",
-          isCollapsed && "justify-center px-2"
-        )}>
+        <div
+          className={cn(
+            "flex items-center gap-3 px-3 py-2",
+            isCollapsed && "justify-center px-2",
+          )}
+        >
           <Avatar className="h-8 w-8 shrink-0">
             <AvatarFallback className="bg-primary text-primary-foreground text-xs">
               {initials}
@@ -120,7 +125,7 @@ export function DashboardSidebar() {
           {!isCollapsed && (
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">
-                {user?.user_metadata?.full_name || 'User'}
+                {user?.user_metadata?.full_name || "User"}
               </p>
               <p className="text-xs text-muted-foreground truncate">
                 {user?.email}
@@ -132,9 +137,9 @@ export function DashboardSidebar() {
         <button
           onClick={() => signOut()}
           className={cn(
-            'flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full',
-            'text-muted-foreground hover:bg-destructive/10 hover:text-destructive',
-            isCollapsed && 'justify-center px-2'
+            "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full",
+            "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
+            isCollapsed && "justify-center px-2",
           )}
           title={isCollapsed ? "Sign out" : undefined}
         >
