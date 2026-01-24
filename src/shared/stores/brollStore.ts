@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import { nanoid } from 'nanoid'
 import type { Segment } from '@/shared/types'
 
 export interface BrollVideo {
@@ -192,7 +191,7 @@ export function createBrollSegment(
   durationMs: number = 3000
 ): Segment {
   return {
-    id: nanoid(),
+    id: crypto.randomUUID(),
     project_id: projectId,
     clip_id: null,
     type: 'broll',
