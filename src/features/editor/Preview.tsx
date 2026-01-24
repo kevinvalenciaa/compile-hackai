@@ -241,44 +241,72 @@ export function Preview() {
     }
   }, [])
 
-  // Pre-compute active (non-deleted) time segments for smooth playback
-  // Each segment represents a contiguous block of video that should play
+  // Pre-compute active time segments from clip durations minus deleted ranges.
   const activeSegments = useMemo(() => {
     const segments: Array<{ startMs: number; endMs: number; clipId: string }> = []
-    
-    // Get non-deleted elements sorted by start time
-    const activeElements = elements
-      .filter(el => !el.isDeleted)
-      .sort((a, b) => a.start_ms - b.start_ms)
-    
-    if (activeElements.length === 0) return segments
-    
-    // Merge contiguous elements into segments
-    let currentSegment = {
-      startMs: activeElements[0].start_ms,
-      endMs: activeElements[0].end_ms,
-      clipId: activeElements[0].clipId,
-    }
-    
-    for (let i = 1; i < activeElements.length; i++) {
-      const el = activeElements[i]
-      // If this element is close to the current segment (within 50ms) and same clip, extend it
-      if (el.clipId === currentSegment.clipId && el.start_ms <= currentSegment.endMs + 50) {
-        currentSegment.endMs = Math.max(currentSegment.endMs, el.end_ms)
-      } else {
-        // Start a new segment
-        segments.push(currentSegment)
-        currentSegment = {
-          startMs: el.start_ms,
-          endMs: el.end_ms,
-          clipId: el.clipId,
+    if (clips.length === 0) return segments
+
+    let clipOffset = 0
+    for (const clipData of clips) {
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      if (clipDuration <= 0) {
+        clipOffset += clipDuration
+        continue
+      }
+
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      const MERGE_GAP_MS = 10
+
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+          continue
+        }
+        if (range.startMs <= last.endMs + MERGE_GAP_MS) {
+          last.endMs = Math.max(last.endMs, range.endMs)
+        } else {
+          mergedDeleted.push({ ...range })
         }
       }
+
+      let cursor = clipStart
+      for (const range of mergedDeleted) {
+        if (range.startMs > cursor) {
+          segments.push({
+            startMs: cursor,
+            endMs: range.startMs,
+            clipId: clipData.clip.id,
+          })
+        }
+        cursor = Math.max(cursor, range.endMs)
+      }
+
+      if (cursor < clipEnd) {
+        segments.push({
+          startMs: cursor,
+          endMs: clipEnd,
+          clipId: clipData.clip.id,
+        })
+      }
+
+      clipOffset += clipDuration
     }
-    segments.push(currentSegment)
-    
+
     return segments
-  }, [elements])
+  }, [clips, elements])
 
   // Get current B-roll segment at playhead position
   const currentBrollSegment = useMemo(() => {
@@ -471,11 +499,6 @@ export function Preview() {
     }
   }, [isPlaying, currentBrollSegment])
 
-  // Track the current active segment we're playing
-  const currentActiveSegment = useMemo(() => {
-    return getActiveSegmentAt(playheadPosition)
-  }, [playheadPosition, getActiveSegmentAt])
-
   // Update playhead from video time - skip deleted segments smoothly
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current || !isPlaying || !currentClipInfo) return
@@ -497,8 +520,8 @@ export function Preview() {
       return
     }
 
-    // Check if we're still within the current active segment
-    if (currentActiveSegment && globalTime >= currentActiveSegment.startMs && globalTime < currentActiveSegment.endMs) {
+    const activeSegmentAtTime = getActiveSegmentAt(globalTime)
+    if (activeSegmentAtTime && globalTime >= activeSegmentAtTime.startMs && globalTime < activeSegmentAtTime.endMs) {
       // Still in active segment, just update playhead
       setPlayheadPosition(globalTime)
       return
@@ -531,7 +554,7 @@ export function Preview() {
       setIsPlaying(false)
       setPlayheadPosition(activeSegments[0]?.startMs ?? 0)
     }
-  }, [isPlaying, currentClipInfo, activeSegments, currentActiveSegment, getNextActiveSegment, getClipAtTime, clips, setIsPlaying, setPlayheadPosition])
+  }, [isPlaying, currentClipInfo, activeSegments, getActiveSegmentAt, getNextActiveSegment, getClipAtTime, clips, setIsPlaying, setPlayheadPosition])
 
   // Handle clip ended
   const handleEnded = useCallback(() => {
