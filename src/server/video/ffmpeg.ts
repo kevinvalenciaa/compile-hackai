@@ -169,17 +169,57 @@ export async function exportVideo(
       message: 'Downloading clips...',
     })
 
-    // Download all clip files
+    // Track which source files we've already downloaded (same URL might be used for multiple segments)
+    const downloadedUrls = new Map<string, string>() // url -> tempFilename
+    const trimmedFiles: string[] = [] // list of trimmed segment files
+
+    // Download and trim clips
     for (let i = 0; i < clips.length; i++) {
       const clip = clips[i]
       onProgress?.({
         stage: 'preparing',
-        progress: Math.round(((i + 1) / clips.length) * 50),
+        progress: Math.round(((i + 1) / clips.length) * 30),
         message: `Downloading clip ${i + 1}/${clips.length}...`,
       })
 
-      const data = await fetchFile(clip.url)
-      await ff.writeFile(clip.filename, data)
+      // Download source file if not already downloaded
+      let sourceFilename = downloadedUrls.get(clip.url)
+      if (!sourceFilename) {
+        sourceFilename = `source_${downloadedUrls.size}.mp4`
+        const data = await fetchFile(clip.url)
+        await ff.writeFile(sourceFilename, data)
+        downloadedUrls.set(clip.url, sourceFilename)
+      }
+
+      // Trim this segment if needed
+      const needsTrim = clip.startMs > 0 || clip.endMs < Infinity
+      const trimmedFilename = `trimmed_${i}.mp4`
+      
+      if (needsTrim) {
+        onProgress?.({
+          stage: 'processing',
+          progress: Math.round(30 + ((i + 1) / clips.length) * 20),
+          message: `Trimming segment ${i + 1}/${clips.length}...`,
+        })
+
+        const startSec = clip.startMs / 1000
+        const duration = (clip.endMs - clip.startMs) / 1000
+
+        // Use -ss before -i for fast seek, then -t for duration
+        await ff.exec([
+          '-ss', startSec.toString(),
+          '-i', sourceFilename,
+          '-t', duration.toString(),
+          '-c', 'copy', // Just copy streams for speed
+          '-avoid_negative_ts', 'make_zero',
+          trimmedFilename,
+        ])
+        
+        trimmedFiles.push(trimmedFilename)
+      } else {
+        // No trimming needed, just copy the source reference
+        trimmedFiles.push(sourceFilename)
+      }
     }
 
     onProgress?.({
@@ -198,26 +238,26 @@ export async function exportVideo(
       : options.quality === 'standard' ? 23
       : 28
 
-    // Build FFmpeg filter complex
+    // Build FFmpeg filter complex for concatenation
     let filterComplex = ''
-    let inputs = ''
+    const inputArgs: string[] = []
 
-    // Add input files
-    for (let i = 0; i < clips.length; i++) {
-      inputs += `-i ${clips[i].filename} `
+    // Add trimmed files as inputs
+    for (const trimmedFile of trimmedFiles) {
+      inputArgs.push('-i', trimmedFile)
     }
 
-    // Concatenate clips
-    if (clips.length === 1) {
+    // Concatenate clips with scaling
+    if (trimmedFiles.length === 1) {
       filterComplex = `[0:v]scale=${resolution.width}:${resolution.height}:force_original_aspect_ratio=decrease,pad=${resolution.width}:${resolution.height}:(ow-iw)/2:(oh-ih)/2[outv];[0:a]anull[outa]`
     } else {
       // Build concat filter
       let concatInputs = ''
-      for (let i = 0; i < clips.length; i++) {
+      for (let i = 0; i < trimmedFiles.length; i++) {
         filterComplex += `[${i}:v]scale=${resolution.width}:${resolution.height}:force_original_aspect_ratio=decrease,pad=${resolution.width}:${resolution.height}:(ow-iw)/2:(oh-ih)/2,setsar=1[v${i}];`
         concatInputs += `[v${i}][${i}:a]`
       }
-      filterComplex += `${concatInputs}concat=n=${clips.length}:v=1:a=1[outv][outa]`
+      filterComplex += `${concatInputs}concat=n=${trimmedFiles.length}:v=1:a=1[outv][outa]`
     }
 
     // Add caption filter if enabled
@@ -242,7 +282,7 @@ export async function exportVideo(
 
     // Run FFmpeg
     await ff.exec([
-      ...inputs.trim().split(' '),
+      ...inputArgs,
       ...outputArgs,
     ])
 
@@ -256,9 +296,15 @@ export async function exportVideo(
     const data = await ff.readFile('output.mp4')
     const blob = new Blob([new Uint8Array(data as Uint8Array)], { type: 'video/mp4' })
 
-    // Cleanup
-    for (const clip of clips) {
-      await ff.deleteFile(clip.filename).catch(() => {})
+    // Cleanup all temp files
+    for (const sourceFile of downloadedUrls.values()) {
+      await ff.deleteFile(sourceFile).catch(() => {})
+    }
+    for (const trimmedFile of trimmedFiles) {
+      // Don't delete if it's a source file (we might have reused it)
+      if (!Array.from(downloadedUrls.values()).includes(trimmedFile)) {
+        await ff.deleteFile(trimmedFile).catch(() => {})
+      }
     }
     await ff.deleteFile('output.mp4').catch(() => {})
 

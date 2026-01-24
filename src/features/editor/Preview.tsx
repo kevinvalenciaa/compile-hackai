@@ -19,11 +19,11 @@ export function Preview() {
     isPlaying,
     setIsPlaying,
     getClipAtTime,
-    getWordAtTime,
+    getElementAtTime,
     getTotalDuration,
     captionsEnabled,
     captionStyle,
-    originalWords,
+    elements,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -33,23 +33,82 @@ export function Preview() {
   const [videoError, setVideoError] = useState<string | null>(null)
 
   const totalDuration = getTotalDuration()
-  const currentWord = getWordAtTime(playheadPosition)
+  const currentElement = getElementAtTime(playheadPosition)
+  
+  // Get non-deleted word elements only (for captions)
+  const activeWordElements = useMemo(() => {
+    return elements.filter(el => el.type === 'word' && !el.isDeleted)
+  }, [elements])
 
-  // Get caption phrase (current word + surrounding context)
+  // Pre-compute active (non-deleted) time segments for smooth playback
+  // Each segment represents a contiguous block of video that should play
+  const activeSegments = useMemo(() => {
+    const segments: Array<{ startMs: number; endMs: number; clipId: string }> = []
+    
+    // Get non-deleted elements sorted by start time
+    const activeElements = elements
+      .filter(el => !el.isDeleted)
+      .sort((a, b) => a.start_ms - b.start_ms)
+    
+    if (activeElements.length === 0) return segments
+    
+    // Merge contiguous elements into segments
+    let currentSegment = {
+      startMs: activeElements[0].start_ms,
+      endMs: activeElements[0].end_ms,
+      clipId: activeElements[0].clipId,
+    }
+    
+    for (let i = 1; i < activeElements.length; i++) {
+      const el = activeElements[i]
+      // If this element is close to the current segment (within 50ms) and same clip, extend it
+      if (el.clipId === currentSegment.clipId && el.start_ms <= currentSegment.endMs + 50) {
+        currentSegment.endMs = Math.max(currentSegment.endMs, el.end_ms)
+      } else {
+        // Start a new segment
+        segments.push(currentSegment)
+        currentSegment = {
+          startMs: el.start_ms,
+          endMs: el.end_ms,
+          clipId: el.clipId,
+        }
+      }
+    }
+    segments.push(currentSegment)
+    
+    return segments
+  }, [elements])
+
+  // Find which active segment contains a given time
+  const getActiveSegmentAt = useCallback((ms: number) => {
+    return activeSegments.find(seg => ms >= seg.startMs && ms < seg.endMs)
+  }, [activeSegments])
+
+  // Find the next active segment after a given time
+  const getNextActiveSegment = useCallback((fromMs: number) => {
+    return activeSegments.find(seg => seg.startMs >= fromMs)
+  }, [activeSegments])
+
+  // Check if a time position is in a deleted segment
+  const isTimeDeleted = useCallback((ms: number): boolean => {
+    return !getActiveSegmentAt(ms)
+  }, [getActiveSegmentAt])
+
+  // Get caption phrase (current word + surrounding context) - only non-deleted words
   const captionPhrase = useMemo(() => {
-    if (!currentWord || originalWords.length === 0) return null
+    if (!currentElement || currentElement.type !== 'word' || activeWordElements.length === 0) return null
 
-    const currentIndex = originalWords.findIndex(
-      w => w.start_ms === currentWord.start_ms && w.end_ms === currentWord.end_ms
+    const currentIndex = activeWordElements.findIndex(
+      w => w.start_ms === currentElement.start_ms && w.end_ms === currentElement.end_ms
     )
     if (currentIndex === -1) return null
 
-    // Get 2 words before and 2 words after for context
+    // Get 2 words before and 2 words after for context (only non-deleted)
     const CONTEXT_WORDS = 2
     const startIdx = Math.max(0, currentIndex - CONTEXT_WORDS)
-    const endIdx = Math.min(originalWords.length - 1, currentIndex + CONTEXT_WORDS)
+    const endIdx = Math.min(activeWordElements.length - 1, currentIndex + CONTEXT_WORDS)
 
-    const phraseWords = originalWords.slice(startIdx, endIdx + 1)
+    const phraseWords = activeWordElements.slice(startIdx, endIdx + 1)
     const currentWordInPhrase = currentIndex - startIdx
 
     return {
@@ -59,7 +118,7 @@ export function Preview() {
       })),
       fullText: phraseWords.map(w => w.text).join(' '),
     }
-  }, [currentWord, originalWords])
+  }, [currentElement, activeWordElements])
 
   // Compute current clip info based on playhead position
   const currentClipInfo = useMemo(() => {
@@ -159,22 +218,67 @@ export function Preview() {
     }
   }, [isPlaying, currentClipInfo?.url])
 
-  // Update playhead from video time
+  // Track the current active segment we're playing
+  const currentActiveSegment = useMemo(() => {
+    return getActiveSegmentAt(playheadPosition)
+  }, [playheadPosition, getActiveSegmentAt])
+
+  // Update playhead from video time - skip deleted segments smoothly
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current || !isPlaying || !currentClipInfo) return
 
     const videoTime = videoRef.current.currentTime * 1000
     const globalTime = currentClipInfo.offset + videoTime
 
-    // Check if we need to switch to next clip
-    if (globalTime >= totalDuration) {
+    // Check if we've reached the end of all content
+    if (activeSegments.length === 0) {
       setIsPlaying(false)
       setPlayheadPosition(0)
       return
     }
 
-    setPlayheadPosition(globalTime)
-  }, [isPlaying, currentClipInfo, totalDuration, setIsPlaying, setPlayheadPosition])
+    const lastSegment = activeSegments[activeSegments.length - 1]
+    if (globalTime >= lastSegment.endMs) {
+      setIsPlaying(false)
+      setPlayheadPosition(activeSegments[0].startMs) // Reset to start of first active segment
+      return
+    }
+
+    // Check if we're still within the current active segment
+    if (currentActiveSegment && globalTime >= currentActiveSegment.startMs && globalTime < currentActiveSegment.endMs) {
+      // Still in active segment, just update playhead
+      setPlayheadPosition(globalTime)
+      return
+    }
+
+    // We've left the current segment - find the next one
+    const nextSegment = getNextActiveSegment(globalTime)
+    
+    if (nextSegment) {
+      // Jump to the next active segment
+      setPlayheadPosition(nextSegment.startMs)
+      
+      // Seek video to the correct position in the next segment's clip
+      const nextClip = getClipAtTime(nextSegment.startMs)
+      if (nextClip && videoRef.current) {
+        let newOffset = 0
+        for (const c of clips) {
+          if (c.clip.id === nextClip.clip.id) break
+          newOffset += c.clip.duration_ms || 0
+        }
+        const newVideoTime = (nextSegment.startMs - newOffset) / 1000
+        
+        // Only seek if we need to jump to a different position
+        if (Math.abs(videoRef.current.currentTime - newVideoTime) > 0.1) {
+          videoRef.current.currentTime = newVideoTime
+        }
+      }
+    } else {
+      // No more active content
+      setIsPlaying(false)
+      setPlayheadPosition(activeSegments[0]?.startMs ?? 0)
+    }
+  }, [isPlaying, currentClipInfo, activeSegments, currentActiveSegment, getNextActiveSegment, getClipAtTime, clips, setIsPlaying, setPlayheadPosition])
 
   // Handle clip ended
   const handleEnded = useCallback(() => {
@@ -208,15 +312,78 @@ export function Preview() {
   }
 
   const handleSeek = (value: number[]) => {
-    setPlayheadPosition(value[0])
+    let targetTime = value[0]
+    
+    // If seeking to a deleted segment, find the nearest active segment
+    if (isTimeDeleted(targetTime)) {
+      const nextSegment = getNextActiveSegment(targetTime)
+      if (nextSegment) {
+        targetTime = nextSegment.startMs
+      } else if (activeSegments.length > 0) {
+        // No segment after, go to last active segment
+        targetTime = activeSegments[activeSegments.length - 1].startMs
+      }
+    }
+    
+    setPlayheadPosition(targetTime)
   }
 
   const handleSkipBack = () => {
-    setPlayheadPosition(Math.max(0, playheadPosition - 5000))
+    if (activeSegments.length === 0) return
+    
+    // Find the segment we're currently in or the previous one
+    const currentSegmentIndex = activeSegments.findIndex(
+      seg => playheadPosition >= seg.startMs && playheadPosition < seg.endMs
+    )
+    
+    let targetTime: number
+    
+    if (currentSegmentIndex > 0) {
+      // If we're more than 2 seconds into current segment, go to its start
+      // Otherwise go to previous segment
+      const currentSeg = activeSegments[currentSegmentIndex]
+      if (playheadPosition - currentSeg.startMs > 2000) {
+        targetTime = currentSeg.startMs
+      } else {
+        targetTime = activeSegments[currentSegmentIndex - 1].startMs
+      }
+    } else if (currentSegmentIndex === 0) {
+      // At first segment, go to its start
+      targetTime = activeSegments[0].startMs
+    } else {
+      // Not in any segment, find the previous one
+      const prevSegment = [...activeSegments]
+        .reverse()
+        .find(seg => seg.endMs <= playheadPosition)
+      targetTime = prevSegment?.startMs ?? activeSegments[0].startMs
+    }
+    
+    setPlayheadPosition(targetTime)
   }
 
   const handleSkipForward = () => {
-    setPlayheadPosition(Math.min(totalDuration, playheadPosition + 5000))
+    if (activeSegments.length === 0) return
+    
+    // Find the segment we're currently in
+    const currentSegmentIndex = activeSegments.findIndex(
+      seg => playheadPosition >= seg.startMs && playheadPosition < seg.endMs
+    )
+    
+    let targetTime: number
+    
+    if (currentSegmentIndex >= 0 && currentSegmentIndex < activeSegments.length - 1) {
+      // Go to next segment
+      targetTime = activeSegments[currentSegmentIndex + 1].startMs
+    } else if (currentSegmentIndex === activeSegments.length - 1) {
+      // At last segment, go to its end (will stop playback)
+      targetTime = activeSegments[currentSegmentIndex].endMs - 100
+    } else {
+      // Not in any segment, find the next one
+      const nextSegment = getNextActiveSegment(playheadPosition)
+      targetTime = nextSegment?.startMs ?? activeSegments[activeSegments.length - 1].startMs
+    }
+    
+    setPlayheadPosition(targetTime)
   }
 
   const handleVolumeChange = (value: number[]) => {

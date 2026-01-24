@@ -146,6 +146,30 @@ export interface EditorWord {
   isDeleted: boolean
 }
 
+// Unified element type for transcript-driven editing
+export type EditorElementType = 'word' | 'silence'
+
+export interface EditorElement {
+  id: string
+  type: EditorElementType
+  text: string              // Word text or formatted duration like "[0.5s]" for silence
+  start_ms: number
+  end_ms: number
+  clipId: string
+  clipIndex: number
+  isDeleted: boolean
+  // For words only:
+  originalIndex?: number
+  confidence?: number
+}
+
+// Effective time range for export (accounts for deleted elements)
+export interface EffectiveTimeRange {
+  clipId: string
+  startMs: number
+  endMs: number
+}
+
 export interface EditorClip {
   clip: Clip
   transcript: Transcript | null
@@ -193,6 +217,63 @@ export interface UploadResponse {
 
 export interface TranscriptionResponse {
   transcript: Transcript
+}
+
+// Inline Annotation types (for transcript-driven editing)
+export type InlineAnnotationType = 'broll' | 'transition' | 'caption_style' | 'ai_suggestion'
+
+export interface InlineAnnotation {
+  id: string
+  type: InlineAnnotationType
+  position: {
+    afterElementId: string  // Inserted after this element
+    clipId: string
+  }
+  data: BrollAnnotationData | TransitionAnnotationData | CaptionStyleAnnotationData | AISuggestionData
+  createdAt: number
+}
+
+export interface BrollAnnotationData {
+  type: 'broll'
+  videoUrl: string
+  thumbnailUrl?: string
+  duration: number
+  source: 'pexels' | 'upload' | 'generated'
+  query?: string
+}
+
+export interface TransitionAnnotationData {
+  type: 'transition'
+  transitionType: TransitionType
+  duration: number
+}
+
+export interface CaptionStyleAnnotationData {
+  type: 'caption_style'
+  style: 'emphasis' | 'large' | 'highlight'
+  startElementId: string
+  endElementId: string
+}
+
+export interface AISuggestionData {
+  type: 'ai_suggestion'
+  suggestionType: 'delete' | 'broll' | 'transition' | 'pacing'
+  description: string
+  affectedElementIds: string[]
+  status: 'pending' | 'accepted' | 'rejected'
+}
+
+// Edit history for undo/redo
+export type EditActionType = 'delete' | 'restore' | 'add_annotation' | 'remove_annotation'
+
+export interface EditAction {
+  id: string
+  type: EditActionType
+  timestamp: number
+  // For delete/restore actions
+  elementIds?: string[]
+  // For annotation actions
+  annotation?: InlineAnnotation
 }
 
 // Style types (for video style cloning feature)
