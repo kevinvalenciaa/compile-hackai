@@ -272,9 +272,14 @@ export function Preview() {
               onError={(e) => {
                 setIsVideoLoading(false)
                 const video = e.currentTarget
-                const errorMessage = video.error?.message || 'Failed to load video'
-                setVideoError(errorMessage)
-                console.error('[Preview] Video error:', errorMessage, video.error)
+                const clipName = getClipAtTime(playheadPosition)?.clip.file_name || 'Unknown'
+                const isMovFile = clipName.toLowerCase().endsWith('.mov')
+                const errorMessage = video.error?.message || 'Failed to decode media'
+                const userMessage = isMovFile 
+                  ? `Cannot play "${clipName}" - MOV files uploaded before conversion fix need to be re-uploaded`
+                  : errorMessage
+                setVideoError(userMessage)
+                console.error('[Preview] Video error:', errorMessage, { clipName, isMovFile }, video.error)
               }}
               playsInline
               muted={isMuted}
@@ -289,10 +294,15 @@ export function Preview() {
 
             {/* Error message */}
             {videoError && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 text-white">
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-white p-4">
                 <AlertCircle className="h-8 w-8 mb-2 text-red-400" />
-                <p className="text-sm">Failed to load video</p>
-                <p className="text-xs text-gray-400 mt-1 max-w-[200px] text-center">{videoError}</p>
+                <p className="text-sm font-medium">Failed to load video</p>
+                <p className="text-xs text-gray-400 mt-1 max-w-[280px] text-center">{videoError}</p>
+                {videoError.includes('re-uploaded') && (
+                  <p className="text-xs text-blue-400 mt-2 max-w-[280px] text-center">
+                    Delete this clip in the Media tab and upload it again
+                  </p>
+                )}
               </div>
             )}
 

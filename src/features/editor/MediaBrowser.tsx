@@ -349,15 +349,19 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             });
 
             // Security: Generate safe file path with sanitized extension
-            const fileExt = getFileExtension(file.name);
+            // If file was converted, use .mp4 extension
+            const wasConverted = playableFile !== file;
+            const fileExt = wasConverted ? 'mp4' : getFileExtension(file.name);
             const safeFilename = `${nanoid()}.${fileExt}`;
             // RLS requires path to start with user_id
             const filePath = `${project.user_id}/${projectId}/${safeFilename}`;
 
-            // Upload to Supabase Storage
+            // Upload to Supabase Storage (use converted file if available)
             const { error: uploadError } = await supabase.storage
               .from("videos")
-              .upload(filePath, file);
+              .upload(filePath, playableFile, {
+                contentType: wasConverted ? 'video/mp4' : file.type,
+              });
 
             if (uploadError) throw uploadError;
 
