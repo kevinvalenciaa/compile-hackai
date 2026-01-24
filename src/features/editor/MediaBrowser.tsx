@@ -19,7 +19,6 @@ import {
   Loader2,
   Clock,
   AlertCircle,
-  MoreVertical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { nanoid } from "nanoid";
@@ -27,18 +26,18 @@ import { cn } from "@/shared/lib/utils";
 import type { Clip } from "@/shared/types";
 
 // Security: File upload constraints
-const MAX_FILE_SIZE_MB = 500 // Maximum file size in MB
-const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
-const MAX_FILES_PER_UPLOAD = 10
-const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v']
+const MAX_FILE_SIZE_MB = 500; // Maximum file size in MB
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+const MAX_FILES_PER_UPLOAD = 10;
+const ALLOWED_VIDEO_EXTENSIONS = ["mp4", "webm", "mov", "avi", "mkv", "m4v"];
 const ALLOWED_MIME_TYPES = [
-  'video/mp4',
-  'video/webm',
-  'video/quicktime',
-  'video/x-msvideo',
-  'video/x-matroska',
-  'video/x-m4v',
-]
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/x-msvideo",
+  "video/x-matroska",
+  "video/x-m4v",
+];
 
 interface MediaBrowserProps {
   projectId: string;
@@ -53,16 +52,16 @@ interface UploadingFile {
 
 // Validate file extension
 function getFileExtension(filename: string): string {
-  const parts = filename.toLowerCase().split('.')
-  return parts.length > 1 ? parts[parts.length - 1] : ''
+  const parts = filename.toLowerCase().split(".");
+  return parts.length > 1 ? parts[parts.length - 1] : "";
 }
 
 // Sanitize filename to prevent path traversal
 function sanitizeFilename(filename: string): string {
   // Remove any path components and keep only the filename
-  const name = filename.split(/[/\\]/).pop() || 'video'
+  const name = filename.split(/[/\\]/).pop() || "video";
   // Remove any characters that could be problematic
-  return name.replace(/[^a-zA-Z0-9._-]/g, '_')
+  return name.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
 export function MediaBrowser({ projectId }: MediaBrowserProps) {
@@ -76,42 +75,44 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
       // Security: Limit number of files per upload
       if (files.length > MAX_FILES_PER_UPLOAD) {
-        toast.error(`Maximum ${MAX_FILES_PER_UPLOAD} files per upload`)
-        return
+        toast.error(`Maximum ${MAX_FILES_PER_UPLOAD} files per upload`);
+        return;
       }
 
-      const validFiles = Array.from(files).filter(file => {
+      const validFiles = Array.from(files).filter((file) => {
         // Check MIME type
         const isValidMime = ALLOWED_MIME_TYPES.some(
-          mime => file.type === mime || file.type.startsWith('video/')
-        )
+          (mime) => file.type === mime || file.type.startsWith("video/"),
+        );
         if (!isValidMime) {
-          toast.error(`${file.name} is not a valid video file`)
-          return false
+          toast.error(`${file.name} is not a valid video file`);
+          return false;
         }
 
         // Check file extension
-        const extension = getFileExtension(file.name)
-        const isValidExtension = ALLOWED_VIDEO_EXTENSIONS.includes(extension)
+        const extension = getFileExtension(file.name);
+        const isValidExtension = ALLOWED_VIDEO_EXTENSIONS.includes(extension);
         if (!isValidExtension) {
-          toast.error(`${file.name} has an unsupported file extension`)
-          return false
+          toast.error(`${file.name} has an unsupported file extension`);
+          return false;
         }
 
         // Check file size
         if (file.size > MAX_FILE_SIZE_BYTES) {
-          toast.error(`${file.name} exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`)
-          return false
+          toast.error(
+            `${file.name} exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`,
+          );
+          return false;
         }
 
         // Check for empty files
         if (file.size === 0) {
-          toast.error(`${file.name} is empty`)
-          return false
+          toast.error(`${file.name} is empty`);
+          return false;
         }
 
-        return true
-      })
+        return true;
+      });
 
       for (const file of validFiles) {
         const uploadId = nanoid();
@@ -141,9 +142,6 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Simulate transcription delay
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-
             // Create mock clip
             const clipId = nanoid();
             const mockClip: Clip = {
@@ -157,6 +155,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               height: 1920,
               thumbnail_url: null,
               order_index: clips.length,
+              transcript_path: null,
+              transcription_status: "completed",
               created_at: new Date().toISOString(),
             };
 
@@ -184,11 +184,17 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
           } else {
             // Real mode - use Supabase
             const supabase = createClient();
+            const project = useEditorStore.getState().project;
+
+            if (!project) {
+              throw new Error("Project not found");
+            }
 
             // Security: Generate safe file path with sanitized extension
             const fileExt = getFileExtension(file.name);
             const safeFilename = `${nanoid()}.${fileExt}`;
-            const filePath = `${projectId}/${safeFilename}`;
+            // RLS requires path to start with user_id
+            const filePath = `${project.user_id}/${projectId}/${safeFilename}`;
 
             // Upload to Supabase Storage
             const { error: uploadError } = await supabase.storage
@@ -204,7 +210,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Create clip record
+            // Create clip record with transcription_status = 'pending'
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const { data: clip, error: clipError } = await (supabase as any)
               .from("clips")
@@ -214,6 +220,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 file_name: file.name,
                 file_size: file.size,
                 order_index: clips.length,
+                transcription_status: "pending",
               })
               .select()
               .single();
@@ -229,23 +236,52 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Trigger transcription
+            // Add clip to store immediately (Optimistic UI)
+            addClip(clip, null);
+
+            // Trigger transcription via API
+            console.log("[MediaBrowser] Calling transcription API for clip:", clip.id);
+            
             const transcribeRes = await fetch("/api/transcribe", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ clipId: clip.id }),
             });
 
+            console.log("[MediaBrowser] Transcription API response status:", transcribeRes.status);
+
             if (!transcribeRes.ok) {
-              console.warn("Transcription failed, but clip was uploaded");
+              let errorData;
+              try {
+                errorData = await transcribeRes.json();
+              } catch (e) {
+                const textError = await transcribeRes.text();
+                console.error("[MediaBrowser] Failed to parse error JSON. Response text:", textError);
+                errorData = { error: `API returned ${transcribeRes.status}: ${textError || 'Unknown error'}` };
+              }
+              
+              console.error("[MediaBrowser] Transcription failed:", errorData);
+              toast.error(errorData.error || `Transcription failed with status ${transcribeRes.status}`);
+              // Keep the clip even if transcription fails
+            } else {
+              const transcriptData = await transcribeRes.json();
+              console.log("[MediaBrowser] Transcription successful, word count:", transcriptData.transcript?.content?.words?.length);
+
+              // Update clip with transcript
+              if (transcriptData?.transcript) {
+                const wordCount = transcriptData.transcript.content?.words?.length || 0;
+
+                if (wordCount === 0) {
+                  toast.warning("No speech detected in video");
+                }
+
+                useEditorStore
+                  .getState()
+                  .updateClipTranscript(clip.id, transcriptData.transcript);
+                  
+                toast.success("Transcription complete!");
+              }
             }
-
-            const transcriptData = transcribeRes.ok
-              ? await transcribeRes.json()
-              : null;
-
-            // Add clip to store
-            addClip(clip, transcriptData?.transcript || null);
 
             // Mark complete
             setUploadingFiles((prev) =>
@@ -429,9 +465,24 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                     </div>
 
                     {/* Transcription status */}
-                    {!clipData.transcript && (
+                    {clipData.clip.transcription_status === "pending" && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-blue-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        Pending
+                      </div>
+                    )}
+                    {clipData.clip.transcription_status === "processing" && (
                       <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-amber-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
                         Processing
+                      </div>
+                    )}
+                    {clipData.clip.transcription_status === "failed" && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-red-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        Failed
+                      </div>
+                    )}
+                    {!clipData.transcript && !clipData.clip.transcription_status && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        No Transcript
                       </div>
                     )}
                   </div>

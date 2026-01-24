@@ -358,6 +358,70 @@ export function ScriptEditor() {
     }
   }, [editedTranscript]);
 
+  // Store decoration collection ref for persistent highlighting
+  const playheadDecorationsRef = useRef<MonacoEditor.editor.IEditorDecorationsCollection | null>(null);
+
+  // Sync external playhead changes to editor - highlight current word
+  useEffect(() => {
+    if (!editorRef.current || !monacoRef.current) return;
+
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+
+    // Find word at current playhead position
+    const wordIndex = originalWords.findIndex(
+      (w) => playheadPosition >= w.start_ms && playheadPosition < w.end_ms,
+    );
+
+    // Clear previous decorations
+    if (playheadDecorationsRef.current) {
+      playheadDecorationsRef.current.clear();
+    }
+
+    if (wordIndex >= 0) {
+      // Calculate text position from word index
+      const text = editedTranscript;
+      const words = text.split(/\s+/);
+      let charPosition = 0;
+
+      for (let i = 0; i < wordIndex && i < words.length; i++) {
+        charPosition += words[i].length + 1; // +1 for space
+      }
+
+      const model = editor.getModel();
+      if (model) {
+        const position = model.getPositionAt(charPosition);
+        const wordLength = words[wordIndex]?.length || 0;
+
+        // Create persistent decoration that stays until playhead moves
+        playheadDecorationsRef.current = editor.createDecorationsCollection([
+          {
+            range: new monaco.Range(
+              position.lineNumber,
+              position.column,
+              position.lineNumber,
+              position.column + wordLength,
+            ),
+            options: {
+              className: "current-word-highlight",
+              inlineClassName: "current-word-inline",
+              overviewRuler: {
+                color: "#3b82f6",
+                position: monaco.editor.OverviewRulerLane.Center,
+              },
+            },
+          },
+        ]);
+
+        // Scroll to keep current word visible (only if playing)
+        const { isPlaying } = useEditorStore.getState();
+        if (isPlaying) {
+          editor.revealPositionInCenter(position);
+        }
+      }
+    }
+  }, [playheadPosition, originalWords, editedTranscript]);
+
   // Handle style trigger - opens the style panel
   const handleStyleTrigger = useCallback(
     (query?: string) => {
@@ -576,6 +640,48 @@ export function ScriptEditor() {
   }, []);
 
   const hasTranscript = clips.some((c) => c.transcript !== null);
+  const isProcessing = clips.some(
+    (c) =>
+      c.clip.transcription_status === "processing" ||
+      c.clip.transcription_status === "pending"
+  );
+  const hasFailed = clips.some(
+    (c) => c.clip.transcription_status === "failed" && !c.transcript
+  );
+  const clipsWithoutTranscript = clips.filter(
+    (c) => !c.transcript && c.clip.transcription_status !== "processing"
+  );
+
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  // Function to retry transcription for failed clips - runs sequentially to avoid race conditions
+  const retryAllTranscriptions = async () => {
+    if (isRetrying) return;
+    setIsRetrying(true);
+    
+    try {
+      for (const c of clipsWithoutTranscript) {
+        try {
+          const response = await fetch("/api/transcribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clipId: c.clip.id, forceRetranscribe: true }),
+          });
+
+          if (response.ok) {
+            const data = await response.json();
+            if (data.transcript) {
+              useEditorStore.getState().updateClipTranscript(c.clip.id, data.transcript);
+            }
+          }
+        } catch (error) {
+          console.error("Failed to retry transcription for clip:", c.clip.id, error);
+        }
+      }
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   const editorOptions =
     useMemo<MonacoEditor.editor.IStandaloneEditorConstructionOptions>(
@@ -603,7 +709,8 @@ export function ScriptEditor() {
       []
     );
 
-  if (!hasTranscript) {
+  // No clips yet
+  if (clips.length === 0) {
     return (
       <div className="h-full flex flex-col items-center justify-center text-center p-8">
         <FileText className="h-16 w-16 text-muted-foreground mb-4 opacity-50" />
@@ -612,6 +719,58 @@ export function ScriptEditor() {
           Upload video clips in the Media Browser to generate transcripts. Once
           transcribed, you can edit the text here to modify your video.
         </p>
+      </div>
+    );
+  }
+
+  // Some clips are still processing
+  if (!hasTranscript && isProcessing) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-4">
+        <div className="relative">
+          <div className="absolute inset-0 bg-primary/20 blur-xl rounded-full" />
+          <Loader2 className="h-12 w-12 text-primary animate-spin relative z-10" />
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-lg font-semibold">Generating transcript...</h3>
+          <p className="text-muted-foreground text-sm max-w-sm">
+            We&apos;re analyzing your video with AI to generate a transcript.
+            This usually takes about 30 seconds per minute of video.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // No transcripts and some have failed or need transcription
+  if (!hasTranscript && (hasFailed || clipsWithoutTranscript.length > 0)) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-4">
+        <FileText className="h-16 w-16 text-muted-foreground mb-4 opacity-50" />
+        <h3 className="text-lg font-semibold mb-2">
+          {hasFailed ? "Transcription failed" : "Transcription needed"}
+        </h3>
+        <p className="text-muted-foreground text-sm max-w-md mb-4">
+          {hasFailed
+            ? "Some clips failed to transcribe. Click below to retry."
+            : "Your clips need to be transcribed. Click below to start."}
+        </p>
+        <Button
+          onClick={retryAllTranscriptions}
+          disabled={isRetrying}
+          className="flex items-center gap-2"
+        >
+          {isRetrying ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="h-4 w-4" />
+          )}
+          {isRetrying 
+            ? "Transcribing..." 
+            : hasFailed 
+              ? "Retry Transcription" 
+              : "Generate Transcripts"}
+        </Button>
       </div>
     );
   }

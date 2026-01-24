@@ -23,6 +23,7 @@ export function Preview() {
     getTotalDuration,
     captionsEnabled,
     captionStyle,
+    originalWords,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -31,6 +32,32 @@ export function Preview() {
 
   const totalDuration = getTotalDuration()
   const currentWord = getWordAtTime(playheadPosition)
+
+  // Get caption phrase (current word + surrounding context)
+  const captionPhrase = useMemo(() => {
+    if (!currentWord || originalWords.length === 0) return null
+
+    const currentIndex = originalWords.findIndex(
+      w => w.start_ms === currentWord.start_ms && w.end_ms === currentWord.end_ms
+    )
+    if (currentIndex === -1) return null
+
+    // Get 2 words before and 2 words after for context
+    const CONTEXT_WORDS = 2
+    const startIdx = Math.max(0, currentIndex - CONTEXT_WORDS)
+    const endIdx = Math.min(originalWords.length - 1, currentIndex + CONTEXT_WORDS)
+
+    const phraseWords = originalWords.slice(startIdx, endIdx + 1)
+    const currentWordInPhrase = currentIndex - startIdx
+
+    return {
+      words: phraseWords.map((w, i) => ({
+        text: w.text,
+        isCurrent: i === currentWordInPhrase,
+      })),
+      fullText: phraseWords.map(w => w.text).join(' '),
+    }
+  }, [currentWord, originalWords])
 
   // Compute current clip info based on playhead position
   const currentClipInfo = useMemo(() => {
@@ -224,29 +251,42 @@ export function Preview() {
               muted={isMuted}
             />
 
-            {/* Caption overlay */}
-            {captionsEnabled && currentWord && (
+            {/* Caption overlay with phrase context */}
+            {captionsEnabled && captionPhrase && (
               <div
-                className="absolute left-0 right-0 flex justify-center pointer-events-none"
+                className="absolute left-0 right-0 flex justify-center pointer-events-none px-4"
                 style={{
-                  bottom: captionStyle.position === 'bottom' ? '15%' : undefined,
+                  bottom: captionStyle.position === 'bottom' ? '12%' : undefined,
                   top: captionStyle.position === 'top' ? '10%' : undefined,
                 }}
               >
                 <div
-                  className="px-4 py-2 rounded-lg transition-all"
+                  className="px-5 py-3 rounded-xl transition-all max-w-[90%]"
                   style={{
                     fontFamily: captionStyle.fontFamily,
                     fontSize: captionStyle.fontSize,
                     fontWeight: captionStyle.fontWeight,
-                    color: captionStyle.color,
                     backgroundColor: captionStyle.backgroundColor !== 'transparent'
                       ? captionStyle.backgroundColor
-                      : 'rgba(0, 0, 0, 0.7)',
-                    textShadow: '0 2px 4px rgba(0,0,0,0.8)',
+                      : 'rgba(0, 0, 0, 0.75)',
+                    textShadow: '0 2px 8px rgba(0,0,0,0.9)',
                   }}
                 >
-                  {currentWord.text}
+                  {captionPhrase.words.map((word, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        color: word.isCurrent 
+                          ? captionStyle.highlightColor || '#3b82f6'
+                          : captionStyle.color,
+                        fontWeight: word.isCurrent ? 800 : captionStyle.fontWeight,
+                        transition: 'color 0.1s, font-weight 0.1s',
+                      }}
+                    >
+                      {word.text}
+                      {idx < captionPhrase.words.length - 1 ? ' ' : ''}
+                    </span>
+                  ))}
                 </div>
               </div>
             )}

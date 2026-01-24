@@ -231,21 +231,66 @@ export function Timeline() {
                 })}
             </div>
 
-            {/* Caption track */}
+            {/* Caption track - shows individual word segments */}
             <div
               className="relative border-b bg-muted/20"
               style={{ height: TRACK_HEIGHT }}
             >
-              {captionsEnabled && clips.some(c => c.transcript) && (
-                <div
-                  className="absolute top-1 bottom-1 rounded-md bg-blue-500/60 overflow-hidden"
-                  style={{ left: 0, width: (totalDuration / 1000) * zoom }}
-                >
-                  <div className="px-2 py-1 text-xs text-white font-medium truncate">
-                    Auto Captions
-                  </div>
-                </div>
-              )}
+              {captionsEnabled && clips.map((clipData) => {
+                // Calculate clip offset
+                let clipOffset = 0
+                for (const c of clips) {
+                  if (c.clip.id === clipData.clip.id) break
+                  clipOffset += c.clip.duration_ms || 0
+                }
+
+                // Group words into caption segments (every 3-5 words)
+                const words = clipData.words || []
+                const segments: { text: string; start_ms: number; end_ms: number }[] = []
+                let currentSegment: { text: string; start_ms: number; end_ms: number } | null = null
+                const WORDS_PER_SEGMENT = 4
+
+                words.forEach((word, idx) => {
+                  if (!currentSegment) {
+                    currentSegment = {
+                      text: word.text,
+                      start_ms: word.start_ms,
+                      end_ms: word.end_ms,
+                    }
+                  } else {
+                    currentSegment.text += ' ' + word.text
+                    currentSegment.end_ms = word.end_ms
+                  }
+
+                  // Close segment every N words or at end
+                  if ((idx + 1) % WORDS_PER_SEGMENT === 0 || idx === words.length - 1) {
+                    segments.push(currentSegment)
+                    currentSegment = null
+                  }
+                })
+
+                return segments.map((segment, idx) => {
+                  const startX = ((clipOffset + segment.start_ms) / 1000) * zoom
+                  const width = Math.max(((segment.end_ms - segment.start_ms) / 1000) * zoom, 20)
+                  const isActive = playheadPosition >= (clipOffset + segment.start_ms) && 
+                                   playheadPosition < (clipOffset + segment.end_ms)
+
+                  return (
+                    <div
+                      key={`${clipData.clip.id}-caption-${idx}`}
+                      className={`absolute top-1 bottom-1 rounded-md overflow-hidden transition-all ${
+                        isActive ? 'bg-blue-500 ring-2 ring-blue-400 z-10' : 'bg-blue-500/50'
+                      }`}
+                      style={{ left: startX, width }}
+                      title={segment.text}
+                    >
+                      <div className="px-1 py-0.5 text-[10px] text-white font-medium truncate leading-tight">
+                        {segment.text}
+                      </div>
+                    </div>
+                  )
+                })
+              })}
             </div>
 
             {/* Playhead */}

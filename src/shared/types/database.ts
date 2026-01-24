@@ -82,6 +82,8 @@ export interface Database {
           height: number | null
           thumbnail_url: string | null
           order_index: number
+          transcript_path: string | null
+          transcription_status: 'pending' | 'processing' | 'completed' | 'failed' | null
           created_at: string
         }
         Insert: {
@@ -95,6 +97,8 @@ export interface Database {
           height?: number | null
           thumbnail_url?: string | null
           order_index?: number
+          transcript_path?: string | null
+          transcription_status?: 'pending' | 'processing' | 'completed' | 'failed' | null
           created_at?: string
         }
         Update: {
@@ -108,6 +112,8 @@ export interface Database {
           height?: number | null
           thumbnail_url?: string | null
           order_index?: number
+          transcript_path?: string | null
+          transcription_status?: 'pending' | 'processing' | 'completed' | 'failed' | null
           created_at?: string
         }
       }
