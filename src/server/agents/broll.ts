@@ -1,8 +1,12 @@
-import type { Segment } from '@/shared/types'
 import type { AgentContext, AgentResult } from './orchestrator'
-import { nanoid } from 'nanoid'
-import { searchPexelsVideos } from '@/server/integrations/pexels'
 
+/**
+ * B-roll Agent
+ *
+ * Instead of directly inserting B-roll, this agent returns an action
+ * that tells the client to open the B-roll gallery panel with a search query.
+ * This allows users to preview and select from multiple options.
+ */
 export async function brollAgent(
   context: AgentContext,
   params: Record<string, string>
@@ -13,58 +17,23 @@ export async function brollAgent(
     if (!query) {
       return {
         success: false,
-        error: 'No search query provided for B-roll',
+        error: 'No search query provided for B-roll. Please select text or provide a description.',
       }
     }
 
-    // Search for B-roll footage
-    const videos = await searchPexelsVideos(query, 3)
-
-    if (!videos || videos.length === 0) {
-      return {
-        success: false,
-        error: `No B-roll footage found for: ${query}`,
-      }
-    }
-
-    // Pick the first (most relevant) video
-    const selectedVideo = videos[0]
-
-    // Find the best quality file (prefer HD)
-    const videoFile = selectedVideo.video_files.find(
-      (f: { quality: string }) => f.quality === 'hd'
-    ) || selectedVideo.video_files[0]
-
-    if (!videoFile) {
-      return {
-        success: false,
-        error: 'No suitable video file found',
-      }
-    }
-
-    // Calculate timing
+    // Calculate timing from selection or default
     const startMs = context.selection?.startMs || 0
-    const endMs = context.selection?.endMs || startMs + 3000 // Default 3 second B-roll
+    const endMs = context.selection?.endMs || startMs + 3000 // Default 3 second duration
 
-    // Create B-roll segment
-    const segment: Segment = {
-      id: nanoid(),
-      project_id: context.projectId,
-      clip_id: null,
-      type: 'broll',
-      start_ms: startMs,
-      end_ms: endMs,
-      order_index: 0,
-      properties: {
-        brollUrl: videoFile.link,
-        brollSource: 'pexels',
-      },
-      created_at: new Date().toISOString(),
-    }
-
+    // Return action to open gallery instead of directly inserting
     return {
       success: true,
-      segments: [segment],
+      action: 'open_gallery',
+      searchQuery: query.trim(),
+      insertPosition: {
+        startMs,
+        endMs,
+      },
     }
   } catch (error) {
     console.error('B-roll agent error:', error)

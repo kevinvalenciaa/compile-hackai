@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
+import { useBrollStore } from "@/shared/stores/brollStore";
 import { EditorHeader } from "./EditorHeader";
 import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
 import { Timeline } from "./Timeline";
 import { Preview } from "./Preview";
+import { BrollGalleryPanel } from "./BrollGalleryPanel";
 import {
   Tabs,
   TabsContent,
@@ -20,6 +22,7 @@ import {
 } from "@/shared/components/ui/resizable";
 import { Button } from "@/shared/components/ui/button";
 import { PanelLeftClose, PanelLeft } from "lucide-react";
+import { cn } from "@/shared/lib/utils";
 import type { Project, Clip, Segment, Transcript } from "@/shared/types";
 
 interface EditorLayoutProps {
@@ -34,6 +37,7 @@ export function EditorLayout({
   initialSegments,
 }: EditorLayoutProps) {
   const { initializeEditor, activeTab, setActiveTab } = useEditorStore();
+  const { isPanelOpen: isBrollPanelOpen } = useBrollStore();
   const [isMediaCollapsed, setIsMediaCollapsed] = useState(false);
 
   useEffect(() => {
@@ -44,8 +48,8 @@ export function EditorLayout({
     <div className="h-screen flex flex-col bg-background">
       <EditorHeader project={project} />
 
-      <div className="flex-1 overflow-hidden">
-        <ResizablePanelGroup direction="horizontal">
+      <div className="flex-1 overflow-hidden flex">
+        <ResizablePanelGroup direction="horizontal" className="flex-1">
           {/* Left Panel - Media Browser */}
           {!isMediaCollapsed && (
             <>
@@ -140,6 +144,18 @@ export function EditorLayout({
             <Preview />
           </ResizablePanel>
         </ResizablePanelGroup>
+
+        {/* B-Roll Gallery Panel - Slides in from right */}
+        <div
+          className={cn(
+            "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
+            isBrollPanelOpen
+              ? "translate-x-0 opacity-100"
+              : "translate-x-full opacity-0 w-0 border-0"
+          )}
+        >
+          {isBrollPanelOpen && <BrollGalleryPanel />}
+        </div>
       </div>
     </div>
   );

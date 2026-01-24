@@ -21,6 +21,13 @@ export interface AgentResult {
   thumbnailUrl?: string
   captionStyle?: CaptionStyle
   error?: string
+  // B-roll gallery action
+  action?: 'open_gallery'
+  searchQuery?: string
+  insertPosition?: {
+    startMs: number
+    endMs: number
+  }
 }
 
 const AGENT_PATTERN = /@(caption|broll|thumbnail|transition)(?:\s+(.+?))?(?=\s*@|$)/gi
