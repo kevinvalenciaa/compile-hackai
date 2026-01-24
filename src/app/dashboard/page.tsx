@@ -1,10 +1,8 @@
 import { ProjectGrid } from "@/features/dashboard/ProjectGrid";
 import { NewProjectDialog } from "@/features/dashboard/NewProjectDialog";
 import { MOCK_PROJECTS, IS_MOCK_MODE } from "@/config/data";
+import { createClient } from "@/database/server";
 import type { Project } from "@/shared/types";
-
-// For real mode, import and use Supabase
-// import { createClient } from '@/database/server'
 
 export default async function DashboardPage() {
   let projects: Project[] = [];
@@ -13,13 +11,23 @@ export default async function DashboardPage() {
     // Use mock data
     projects = MOCK_PROJECTS;
   } else {
-    // TODO: Uncomment when integrations are ready
-    // const supabase = await createClient()
-    // const { data, error } = await supabase
-    //   .from('projects')
-    //   .select('*')
-    //   .order('updated_at', { ascending: false })
-    // if (!error) projects = data as Project[]
+    // Real mode - fetch from Supabase
+    const supabase = await createClient();
+    
+    // Get current user
+    const { data: { user } } = await supabase.auth.getUser();
+    
+    if (user) {
+      const { data, error } = await supabase
+        .from('projects')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false });
+      
+      if (!error && data) {
+        projects = data as Project[];
+      }
+    }
   }
 
   return (

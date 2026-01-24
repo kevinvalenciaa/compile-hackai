@@ -82,15 +82,31 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       const { exportVideo } = await import('@/server/video/ffmpeg')
       const supabase = createClient()
 
-      // Prepare clips with URLs
+      // Prepare clips with signed URLs for secure access
       const clipData = await Promise.all(
         clips.map(async (c, index) => {
-          const { data } = supabase.storage
-            .from('videos')
-            .getPublicUrl(c.clip.file_path)
+          // Use local URL if available, otherwise get signed URL
+          let url = c.localUrl
+          
+          if (!url) {
+            const { data, error } = await supabase.storage
+              .from('videos')
+              .createSignedUrl(c.clip.file_path, 3600) // 1 hour expiry
+            
+            if (error) {
+              console.error('[Export] Failed to create signed URL:', error)
+              // Fall back to public URL
+              const { data: publicData } = supabase.storage
+                .from('videos')
+                .getPublicUrl(c.clip.file_path)
+              url = publicData.publicUrl
+            } else {
+              url = data.signedUrl
+            }
+          }
 
           return {
-            url: data.publicUrl,
+            url,
             startMs: 0,
             endMs: c.clip.duration_ms || 0,
             filename: `clip_${index}.mp4`,

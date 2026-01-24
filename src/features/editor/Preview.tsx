@@ -100,7 +100,7 @@ export function Preview() {
     }
 
     // Real mode - prioritize localUrl (Object URL) for instant playback
-    // Fall back to Supabase public URL for clips loaded from database
+    // Fall back to signed URLs for clips loaded from database
     const loadClipUrls = async () => {
       const supabase = createClient()
       const urls = new Map<string, string>()
@@ -110,13 +110,22 @@ export function Preview() {
         if (clipData.localUrl) {
           urls.set(clipData.clip.id, clipData.localUrl)
         } else {
-          // Fall back to Supabase public URL (clips loaded from database)
-          const { data } = supabase.storage
+          // Use signed URL for secure access (works even if bucket is private)
+          const { data, error } = await supabase.storage
             .from('videos')
-            .getPublicUrl(clipData.clip.file_path)
+            .createSignedUrl(clipData.clip.file_path, 3600) // 1 hour expiry
 
-          if (data?.publicUrl) {
-            urls.set(clipData.clip.id, data.publicUrl)
+          if (error) {
+            console.error('[Preview] Failed to create signed URL:', error)
+            // Fall back to public URL as last resort
+            const { data: publicData } = supabase.storage
+              .from('videos')
+              .getPublicUrl(clipData.clip.file_path)
+            if (publicData?.publicUrl) {
+              urls.set(clipData.clip.id, publicData.publicUrl)
+            }
+          } else if (data?.signedUrl) {
+            urls.set(clipData.clip.id, data.signedUrl)
           }
         }
       }
