@@ -9,7 +9,6 @@ import { StreamingResponse } from "./StreamingResponse";
 import { InlineBrollGallery } from "./InlineBrollGallery";
 import { Button } from "@/shared/components/ui/button";
 import {
-  Sparkles,
   Film,
   FileText,
   Send,
@@ -17,7 +16,9 @@ import {
   X,
   StopCircle,
   Palette,
+  Sparkles,
 } from "lucide-react";
+import Image from "next/image";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
 import type * as MonacoEditor from "monaco-editor";
@@ -122,7 +123,7 @@ export function ScriptEditor() {
   // Handle B-roll trigger - shows inline gallery instead of side panel
   const handleBrollTrigger = useCallback(
     (query: string) => {
-      if (!query.trim()) {
+      if (!query || !query.trim()) {
         toast.error("Please select text or enter a search query for B-roll");
         return;
       }
@@ -440,9 +441,9 @@ export function ScriptEditor() {
         return;
       }
 
-      setStreaming(true);
+      // Note: streaming state is already set by handlePromptSubmit
+      // Just ensure we have a fresh start for content
       clearError();
-      resetStream();
 
       const controller = new AbortController();
       setAbortController(controller);
@@ -571,33 +572,64 @@ export function ScriptEditor() {
   );
 
   // Handle prompt submit
-  const handlePromptSubmit = useCallback(() => {
+  const handlePromptSubmit = useCallback(async () => {
     if (!promptValue.trim()) return;
 
     const prompt = promptValue.trim();
     setPromptValue("");
 
-    // Check for direct agent commands
-    const agentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition|style)\s*(.*)?$/i);
+    // Clear previous state first, THEN show "Thinking..." animation
+    // Order matters: resetStream sets isStreaming=false, so setStreaming must come AFTER
+    clearError();
+    resetStream();
+    setStreaming(true);
+
+    // Check for direct agent commands - can appear at start OR anywhere in prompt
+    // Pattern 1: Prompt starts with @agent (e.g., "@b_roll ocean")
+    const directAgentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition|style)\s*(.*)?$/i);
+    // Pattern 2: @agent appears anywhere in prompt (e.g., "add @b_roll ocean here")
+    const inlineAgentMatch = prompt.match(/@(b_roll|caption|thumbnail|transition|style)(?:\s+(\S+))?/i);
+
+    const agentMatch = directAgentMatch || inlineAgentMatch;
+
     if (agentMatch) {
       const [, agentType, query] = agentMatch;
       const normalizedType = agentType.toLowerCase();
 
       if (normalizedType === "b_roll") {
-        // Always use the selected text as the search query for @b_roll
-        handleBrollTrigger(selectedText);
+        // Priority: 1) Selected text (highlighted), 2) Query after @b_roll
+        // This makes it easy to highlight text and type @b_roll to search for it
+        const searchQuery = selectedText || query?.trim();
+
+        // If still no query, prompt the user
+        if (!searchQuery) {
+          setStreaming(false);
+          toast.error("Please select text or add a search term (e.g., @b_roll ocean)");
+          return;
+        }
+
+        // Brief delay for animation feedback before showing gallery
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        setStreaming(false);
+        handleBrollTrigger(searchQuery);
         return;
       }
 
       if (normalizedType === "style") {
+        // Brief delay for animation feedback before opening panel
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        setStreaming(false);
         handleStyleTrigger(query);
         return;
       }
+
+      // For other agent types (caption, thumbnail, transition),
+      // continue to streaming chat - streaming state is already true
     }
 
-    // Otherwise, use streaming chat
+    // Use streaming chat - isStreaming is already true from above
     handleStreamingChat(prompt);
-  }, [promptValue, selectedText, handleBrollTrigger, handleStyleTrigger, handleStreamingChat]);
+  }, [promptValue, selectedText, handleBrollTrigger, handleStyleTrigger, handleStreamingChat, setStreaming, clearError, resetStream]);
 
   // Handle response accept
   const handleAcceptResponse = useCallback(
@@ -705,6 +737,13 @@ export function ScriptEditor() {
         tabSize: 2,
         occurrencesHighlight: "off",
         selectionHighlight: false,
+        overviewRulerLanes: 0,
+        overviewRulerBorder: false,
+        hideCursorInOverviewRuler: true,
+        scrollbar: {
+          vertical: "auto",
+          verticalScrollbarSize: 8,
+        },
       }),
       []
     );
@@ -776,9 +815,9 @@ export function ScriptEditor() {
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col relative">
       {/* Editor */}
-      <div className="flex-1 relative min-h-0" ref={containerRef}>
+      <div className="flex-1 relative min-h-0 pb-20" ref={containerRef}>
         <Editor
           height="100%"
           defaultLanguage="plaintext"
@@ -801,11 +840,11 @@ export function ScriptEditor() {
 
       </div>
 
-      {/* AI Command Bar */}
-      <div className="border-t bg-card">
-        {/* Inline B-Roll Gallery */}
+      {/* AI Command Bar - Floating Bubble */}
+      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-2xl z-20 flex flex-col items-stretch">
+        {/* Inline B-Roll Gallery - positioned above the input */}
         {showBrollGallery && brollInsertPosition && (
-          <div className="px-4 pt-3">
+          <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-md shadow-xl p-4 animate-[slideUp_0.2s_ease-out] max-h-[60vh] overflow-hidden">
             <InlineBrollGallery
               initialQuery={brollSearchQuery}
               insertPosition={brollInsertPosition}
@@ -817,10 +856,10 @@ export function ScriptEditor() {
 
         {/* B-Roll Result Message */}
         {brollResultMessage && !showBrollGallery && (
-          <div className="px-4 pt-3">
+          <div className="mb-2">
             <div
               className={cn(
-                "flex items-center gap-3 p-3 rounded-lg border",
+                "flex items-center gap-3 p-3 rounded-2xl border shadow-lg backdrop-blur-sm",
                 brollResultMessage.success
                   ? "bg-green-500/10 border-green-500/20"
                   : "bg-destructive/10 border-destructive/20"
@@ -854,7 +893,7 @@ export function ScriptEditor() {
 
         {/* Streaming Response */}
         {!showBrollGallery && (isStreaming || streamContent || aiError) && (
-          <div className="px-4 pt-3">
+          <div className="mb-2 rounded-2xl border border-border/50 bg-card/95 backdrop-blur-sm shadow-lg p-3 animate-[slideUp_0.2s_ease-out]">
             <StreamingResponse
               content={streamContent}
               isStreaming={isStreaming}
@@ -866,16 +905,15 @@ export function ScriptEditor() {
           </div>
         )}
 
-        <div className="p-4">
-          {/* Input */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <div
-                className={cn(
-                  "relative flex flex-col gap-1 rounded-md border border-input bg-transparent px-3 py-2 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
-                  selectedText && "pt-2"
-                )}
-              >
+        {/* Input Bubble */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <div
+              className={cn(
+                "relative flex flex-col gap-1 rounded-full border border-border/50 bg-card/95 backdrop-blur-sm px-4 py-2 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+                selectedText && "rounded-2xl pt-3"
+              )}
+            >
                 {selectedText && (
                   <div className="flex items-start gap-2 bg-muted/50 rounded-sm px-2 py-1.5 text-xs text-muted-foreground relative group">
                     <div className="w-0.5 self-stretch bg-primary/50 rounded-full shrink-0 min-h-[12px]" />
@@ -929,9 +967,13 @@ export function ScriptEditor() {
                 )}
 
                 <div className="flex items-center gap-2">
-                  <Sparkles
+                  <Image
+                    src="/compile-logo-white.svg"
+                    alt="Compile"
+                    width={16}
+                    height={16}
                     className={cn(
-                      "h-4 w-4 text-muted-foreground shrink-0",
+                      "shrink-0 opacity-70",
                       selectedText && "mt-0.5"
                     )}
                   />
@@ -1018,7 +1060,6 @@ export function ScriptEditor() {
             </div>
           </div>
         </div>
-      </div>
 
       <style jsx global>{`
         .scene-gutter-bar {
@@ -1035,6 +1076,30 @@ export function ScriptEditor() {
           text-align: left !important;
           padding-left: 16px !important;
           font-variant-numeric: tabular-nums;
+        }
+        @keyframes slideUp {
+          from {
+            opacity: 0;
+            transform: translateY(8px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @keyframes slideDown {
+          from {
+            opacity: 0;
+            transform: translateY(-4px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
         }
       `}</style>
     </div>

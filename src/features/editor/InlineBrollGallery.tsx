@@ -7,6 +7,7 @@ import { Button } from "@/shared/components/ui/button"
 import { Skeleton } from "@/shared/components/ui/skeleton"
 import { Input } from "@/shared/components/ui/input"
 import { cn } from "@/shared/lib/utils"
+import { toast } from "sonner"
 import {
   Search,
   RefreshCw,
@@ -52,6 +53,7 @@ export function InlineBrollGallery({
   const [isInserting, setIsInserting] = useState(false)
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map())
+  const videoLoadedRef = useRef<Set<number>>(new Set())
 
   // Fetch videos on mount
   useEffect(() => {
@@ -74,13 +76,33 @@ export function InlineBrollGallery({
       clearTimeout(hoverTimeoutRef.current)
     }
 
+    // Instant hover for better UX
     hoverTimeoutRef.current = setTimeout(() => {
       setHoveredVideoId(videoId)
       const videoEl = videoRefs.current.get(videoId)
-      if (videoEl) {
-        videoEl.play().catch(() => {})
+      if (videoEl && videoEl.src) {
+        // Reset to beginning and play
+        videoEl.currentTime = 0
+        // Check if video is ready to play
+        if (videoEl.readyState >= 2) {
+          const playPromise = videoEl.play()
+          if (playPromise !== undefined) {
+            playPromise.catch((err) => {
+              // Video play was interrupted or failed - this is fine for hover previews
+              console.debug("Video preview play interrupted:", err.message)
+            })
+          }
+        } else {
+          // Wait for video to be ready, then play
+          const handleCanPlay = () => {
+            videoEl.play().catch(() => {})
+            videoEl.removeEventListener("canplay", handleCanPlay)
+          }
+          videoEl.addEventListener("canplay", handleCanPlay)
+          videoEl.load() // Force load
+        }
       }
-    }, 500)
+    }, 100) // Reduced delay for faster response
   }, [])
 
   const handleMouseLeave = useCallback((videoId: number) => {
@@ -109,7 +131,18 @@ export function InlineBrollGallery({
   const handleSelectAndInsert = useCallback(
     async (videoId: number) => {
       const video = videos.find((v) => v.id === videoId)
-      if (!video || !project?.id) return
+
+      if (!video) {
+        toast.error("Video not found")
+        onComplete(false, "Video not found")
+        return
+      }
+
+      if (!project?.id) {
+        toast.error("No project loaded - please refresh the page")
+        onComplete(false, "No project loaded")
+        return
+      }
 
       setSelectedVideoId(videoId)
       setIsInserting(true)
@@ -130,13 +163,15 @@ export function InlineBrollGallery({
         addSegment(segment)
 
         // Small delay for visual feedback
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        await new Promise((resolve) => setTimeout(resolve, 300))
 
         onComplete(
           true,
           `Added "${video.photographer}" B-roll (${(clampedDuration / 1000).toFixed(1)}s) at ${(insertPosition.startMs / 1000).toFixed(1)}s`
         )
       } catch (err) {
+        console.error("Failed to insert B-roll:", err)
+        toast.error("Failed to insert B-roll")
         onComplete(false, "Failed to insert B-roll")
       } finally {
         setIsInserting(false)
@@ -148,33 +183,38 @@ export function InlineBrollGallery({
   const selectedVideo = videos.find((v) => v.id === selectedVideoId)
 
   return (
-    <div className="flex flex-col gap-3 p-3 bg-muted/30 border rounded-lg">
+    <div className="flex flex-col gap-3 bg-transparent rounded-lg max-h-full">
       {/* Header */}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Film className="h-3 w-3 text-primary" />
-        <span>Select B-Roll</span>
-        <span className="text-primary">
-          • Inserting at {(insertPosition.startMs / 1000).toFixed(1)}s
+      <div className="flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Film className="h-3.5 w-3.5 text-primary" />
+          <span className="font-medium text-foreground">Select B-Roll</span>
+          <span className="text-primary">
+            • {(insertPosition.startMs / 1000).toFixed(1)}s
+          </span>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          Searching: &ldquo;{searchQuery}&rdquo;
         </span>
       </div>
 
       {/* Search */}
-      <form onSubmit={handleSearch} className="flex gap-2">
+      <form onSubmit={handleSearch} className="flex gap-2 shrink-0">
         <div className="relative flex-1">
-          <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             type="text"
             placeholder="Search B-roll..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-7 h-8 text-sm"
+            className="pl-8 h-9 text-sm"
           />
         </div>
         <Button
           type="submit"
           variant="outline"
           size="sm"
-          className="h-8 px-2"
+          className="h-9 px-3"
           disabled={isLoading}
         >
           <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
@@ -210,8 +250,8 @@ export function InlineBrollGallery({
 
       {/* Video Grid */}
       {videos.length > 0 && (
-        <div className="grid grid-cols-4 gap-2 max-h-[200px] overflow-y-auto">
-          {videos.map((video) => {
+        <div className="grid grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto pr-1 pb-1">
+          {videos.map((video, index) => {
             const isSelected = selectedVideoId === video.id
             const isHovered = hoveredVideoId === video.id
 
@@ -220,11 +260,12 @@ export function InlineBrollGallery({
                 key={video.id}
                 type="button"
                 className={cn(
-                  "relative aspect-[9/16] rounded-md overflow-hidden bg-muted transition-all",
-                  "hover:ring-2 hover:ring-primary/50",
-                  isSelected && "ring-2 ring-primary",
+                  "relative aspect-[9/16] rounded-lg overflow-hidden bg-muted transition-all duration-200",
+                  "hover:ring-2 hover:ring-primary hover:scale-[1.02] hover:shadow-lg",
+                  isSelected && "ring-2 ring-primary scale-[1.02]",
                   isInserting && isSelected && "opacity-50"
                 )}
+                style={{ animationDelay: `${index * 30}ms` }}
                 onClick={() => handleSelectAndInsert(video.id)}
                 onMouseEnter={() => handleMouseEnter(video.id)}
                 onMouseLeave={() => handleMouseLeave(video.id)}
@@ -235,43 +276,68 @@ export function InlineBrollGallery({
                   src={video.thumbnailUrl}
                   alt={`By ${video.photographer}`}
                   className={cn(
-                    "w-full h-full object-cover transition-opacity",
+                    "w-full h-full object-cover transition-opacity duration-200",
                     isHovered && "opacity-0"
                   )}
                   loading="lazy"
                 />
 
                 {/* Video Preview on Hover */}
-                <video
-                  ref={(el) => {
-                    if (el) videoRefs.current.set(video.id, el)
-                    else videoRefs.current.delete(video.id)
-                  }}
-                  src={video.previewUrl}
-                  className={cn(
-                    "absolute inset-0 w-full h-full object-cover transition-opacity",
-                    isHovered ? "opacity-100" : "opacity-0"
-                  )}
-                  muted
-                  loop
-                  playsInline
-                />
+                {video.previewUrl && (
+                  <video
+                    ref={(el) => {
+                      if (el) videoRefs.current.set(video.id, el)
+                      else videoRefs.current.delete(video.id)
+                    }}
+                    src={video.previewUrl}
+                    className={cn(
+                      "absolute inset-0 w-full h-full object-cover transition-opacity duration-200",
+                      isHovered ? "opacity-100" : "opacity-0"
+                    )}
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    onLoadedData={() => {
+                      videoLoadedRef.current.add(video.id)
+                    }}
+                    onError={(e) => {
+                      console.debug("Video load error for", video.id, e)
+                    }}
+                  />
+                )}
+
+                {/* Photographer Badge */}
+                <div className="absolute top-1 left-1 px-1.5 py-0.5 bg-black/60 backdrop-blur-sm rounded text-[9px] text-white/90 truncate max-w-[80%]">
+                  {video.photographer}
+                </div>
 
                 {/* Duration Badge */}
-                <div className="absolute bottom-1 right-1 px-1 py-0.5 bg-black/70 rounded text-[10px] text-white">
+                <div className="absolute bottom-1 right-1 px-1.5 py-0.5 bg-black/60 backdrop-blur-sm rounded text-[10px] text-white font-medium">
                   {video.duration}s
                 </div>
 
+                {/* Hover Play Indicator */}
+                {isHovered && !isSelected && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-8 h-8 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center">
+                      <div className="w-0 h-0 border-t-[6px] border-t-transparent border-l-[10px] border-l-white border-b-[6px] border-b-transparent ml-1" />
+                    </div>
+                  </div>
+                )}
+
                 {/* Selected/Inserting Overlay */}
                 {isSelected && isInserting && (
-                  <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">
-                    <Loader2 className="h-5 w-5 text-primary animate-spin" />
+                  <div className="absolute inset-0 bg-primary/30 backdrop-blur-[2px] flex items-center justify-center">
+                    <Loader2 className="h-6 w-6 text-white animate-spin" />
                   </div>
                 )}
 
                 {isSelected && !isInserting && (
-                  <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">
-                    <Check className="h-5 w-5 text-primary" />
+                  <div className="absolute inset-0 bg-primary/30 backdrop-blur-[2px] flex items-center justify-center">
+                    <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
+                      <Check className="h-4 w-4 text-primary-foreground" />
+                    </div>
                   </div>
                 )}
               </button>
@@ -293,15 +359,15 @@ export function InlineBrollGallery({
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between pt-2 border-t border-border/50">
+      <div className="flex items-center justify-between pt-3 border-t border-border/30 shrink-0">
         <p className="text-xs text-muted-foreground">
-          Click a video to insert it
+          Hover to preview • Click to insert
         </p>
         <Button
           variant="ghost"
           size="sm"
           onClick={onCancel}
-          className="h-7 px-2 text-xs"
+          className="h-8 px-4 text-xs hover:bg-muted"
           disabled={isInserting}
         >
           Cancel

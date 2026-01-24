@@ -58,24 +58,33 @@ export async function GET(request: NextRequest) {
     )
 
     // Transform to client-friendly format
-    const transformedVideos = videos.map((video) => {
-      // Find video files by quality
-      const sdFile = video.video_files.find((f) => f.quality === 'sd')
-      const hdFile = video.video_files.find((f) => f.quality === 'hd')
-      const fallbackFile = video.video_files[0]
+    const transformedVideos = videos
+      .filter((video) => video.video_files && video.video_files.length > 0)
+      .map((video) => {
+        // Find video files by quality - prefer SD for preview (faster loading)
+        const sdFile = video.video_files.find((f) => f.quality === 'sd')
+        const hdFile = video.video_files.find((f) => f.quality === 'hd')
+        // Fallback: get the smallest file for preview
+        const sortedBySize = [...video.video_files].sort((a, b) => (a.width * a.height) - (b.width * b.height))
+        const smallestFile = sortedBySize[0]
+        const largestFile = sortedBySize[sortedBySize.length - 1]
 
-      return {
-        id: video.id,
-        thumbnailUrl: video.image,
-        previewUrl: sdFile?.link || fallbackFile?.link || '',
-        hdUrl: hdFile?.link || fallbackFile?.link || '',
-        duration: video.duration,
-        width: video.width,
-        height: video.height,
-        photographer: video.user.name,
-        pexelsUrl: video.url,
-      }
-    })
+        const previewUrl = sdFile?.link || smallestFile?.link || ''
+        const hdUrl = hdFile?.link || largestFile?.link || previewUrl
+
+        return {
+          id: video.id,
+          thumbnailUrl: video.image,
+          previewUrl,
+          hdUrl,
+          duration: video.duration,
+          width: video.width,
+          height: video.height,
+          photographer: video.user.name,
+          pexelsUrl: video.url,
+        }
+      })
+      .filter((video) => video.previewUrl) // Only include videos with valid preview URLs
 
     const response: BrollSearchResponse = {
       videos: transformedVideos,
