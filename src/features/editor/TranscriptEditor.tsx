@@ -45,6 +45,7 @@ interface TranscriptEditorProps {
   onRequestBroll?: (elementIds: string[]) => void;
   onRequestAI?: (elementIds: string[], text: string) => void;
   onBrollClick?: (segment: Segment, text: string) => void;
+  onCaptionClick?: (segment: Segment, text: string) => void;
   className?: string;
 }
 
@@ -56,6 +57,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
       onDelete,
       onAnnotationClick,
       onBrollClick,
+      onCaptionClick,
       className,
     },
     ref
@@ -224,6 +226,34 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
 
     const brollElementIds = brollElementInfo.ids;
 
+    // Compute which elements have caption styles applied (from segments, like B-roll)
+    const captionElementInfo = useMemo(() => {
+      const captionSegments = segments.filter(s => s.type === 'caption' && s.properties.captionStyle);
+      const ids = new Set<string>();
+      const firstIds = new Set<string>();
+      const lastIds = new Set<string>();
+
+      if (captionSegments.length === 0) return { ids, firstIds, lastIds };
+
+      for (const caption of captionSegments) {
+        // Find all elements in this caption segment (in order) - like B-roll
+        const captionElements = elements
+          .filter(el => !el.isDeleted && el.start_ms < caption.end_ms && el.end_ms > caption.start_ms)
+          .sort((a, b) => a.start_ms - b.start_ms);
+
+        for (const el of captionElements) {
+          ids.add(el.id);
+        }
+
+        if (captionElements.length > 0) {
+          firstIds.add(captionElements[0].id);
+          lastIds.add(captionElements[captionElements.length - 1].id);
+        }
+      }
+
+      return { ids, firstIds, lastIds };
+    }, [elements, segments]);
+
     // Determine word state
     const getWordState = useCallback(
       (elementId: string): WordState => {
@@ -241,6 +271,13 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
     const handleWordMouseDown = useCallback(
       (elementId: string, event: React.MouseEvent) => {
         event.preventDefault();
+
+        // Right-click (button === 2): preserve selection if clicking within already selected text
+        if (event.button === 2 && selectedElementIds.has(elementId)) {
+          // Don't change selection - just update cursor for context
+          setCursorElementId(elementId);
+          return;
+        }
 
         if (event.shiftKey && selection.anchorElementId) {
           // Extend selection
@@ -297,18 +334,65 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
             }
           }
 
-          // Default: Just set cursor, no selection highlight for single word clicks
+          // Check if this element has caption style
+          const hasCaption = captionElementInfo.ids.has(elementId);
+
+          if (hasCaption) {
+            // Find the caption segment containing this element (like B-roll)
+            const clickedElement = elements.find(e => e.id === elementId);
+            if (clickedElement) {
+              const captionSegments = segments.filter(s => s.type === 'caption' && s.properties.captionStyle);
+              const containingCaption = captionSegments.find(
+                s => clickedElement.start_ms < s.end_ms && clickedElement.end_ms > s.start_ms
+              );
+
+              if (containingCaption) {
+                // Find all elements in this caption segment
+                const captionElements = elementsWithContext
+                  .filter(({ element }) =>
+                    !element.isDeleted &&
+                    element.start_ms < containingCaption.end_ms &&
+                    element.end_ms > containingCaption.start_ms
+                  )
+                  .map(({ element }) => element);
+
+                if (captionElements.length > 0) {
+                  // Select all elements in caption range
+                  hasDraggedRef.current = false;
+                  setSelection({
+                    anchorElementId: captionElements[0].id,
+                    focusElementId: captionElements[captionElements.length - 1].id,
+                    isSelecting: false,
+                    hasDragged: false,
+                  });
+                  setCursorElementId(elementId);
+
+                  // Get the text content
+                  const captionText = captionElements
+                    .filter(el => el.type === 'word')
+                    .map(el => el.text)
+                    .join(' ');
+
+                  // Notify parent that user clicked on caption segment
+                  onCaptionClick?.(containingCaption, captionText);
+                  return;
+                }
+              }
+            }
+          }
+
+          // Set selection to single word on click (so right-click toolbar works)
           hasDraggedRef.current = false; // Reset drag tracking
           setSelection({
-            anchorElementId: null,
-            focusElementId: null,
+            anchorElementId: elementId,
+            focusElementId: elementId,
             isSelecting: true,
             hasDragged: false,
           });
           setCursorElementId(elementId);
         }
       },
-      [selection.anchorElementId, brollElementIds, elements, segments, elementsWithContext, onBrollClick]
+      [selection.anchorElementId, selectedElementIds, brollElementIds, captionElementInfo, annotations, elements, segments, elementsWithContext, onBrollClick, onCaptionClick]
     );
 
     // Handle mouse enter while selecting
@@ -600,6 +684,11 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
               const prevHasBroll = prevElement ? brollElementIds.has(prevElement.element.id) : false;
               const separatorHasBroll = currentHasBroll && prevHasBroll && !element.isDeleted && !prevElement?.element.isDeleted;
 
+              // Check if both current and previous elements have caption styles (for continuous highlight)
+              const currentHasCaption = captionElementInfo.ids.has(element.id);
+              const prevHasCaption = prevElement ? captionElementInfo.ids.has(prevElement.element.id) : false;
+              const separatorHasCaptionStyle = currentHasCaption && prevHasCaption && !element.isDeleted && !prevElement?.element.isDeleted;
+
               return (
                 <Fragment key={element.id}>
                   {showClipBreak && (
@@ -607,7 +696,7 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
                   )}
 
                   {showSeparator && (
-                    <WordSeparator isInSelection={separatorInSelection} hasBroll={separatorHasBroll} />
+                    <WordSeparator isInSelection={separatorInSelection} hasBroll={separatorHasBroll} hasCaptionStyle={separatorHasCaptionStyle} />
                   )}
 
                   <TranscriptWord
@@ -618,6 +707,9 @@ export const TranscriptEditor = forwardRef<TranscriptEditorRef, TranscriptEditor
                     hasBroll={brollElementIds.has(element.id)}
                     isFirstInBroll={brollElementInfo.firstIds.has(element.id)}
                     isLastInBroll={brollElementInfo.lastIds.has(element.id)}
+                    hasCaptionStyle={captionElementInfo.ids.has(element.id)}
+                    isFirstInCaption={captionElementInfo.firstIds.has(element.id)}
+                    isLastInCaption={captionElementInfo.lastIds.has(element.id)}
                     onClick={handleWordClick}
                     onMouseDown={handleWordMouseDown}
                     onMouseEnter={handleWordMouseEnter}

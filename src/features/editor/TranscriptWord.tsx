@@ -15,6 +15,9 @@ interface TranscriptWordProps {
   hasBroll?: boolean;
   isFirstInBroll?: boolean;
   isLastInBroll?: boolean;
+  hasCaptionStyle?: boolean;
+  isFirstInCaption?: boolean;
+  isLastInCaption?: boolean;
   onClick: (elementId: string, event: React.MouseEvent) => void;
   onMouseDown: (elementId: string, event: React.MouseEvent) => void;
   onMouseEnter: (elementId: string, event: React.MouseEvent) => void;
@@ -28,6 +31,9 @@ export const TranscriptWord = memo(function TranscriptWord({
   hasBroll = false,
   isFirstInBroll = false,
   isLastInBroll = false,
+  hasCaptionStyle = false,
+  isFirstInCaption = false,
+  isLastInCaption = false,
   onClick,
   onMouseDown,
   onMouseEnter,
@@ -99,6 +105,22 @@ export const TranscriptWord = memo(function TranscriptWord({
           "border-r border-blue-500/50 rounded-r",
         ],
 
+        // Caption style state - green highlight (seamless across words)
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && [
+          "bg-green-500/20",
+          "rounded-none", // Remove rounded corners for seamless highlight
+          "border-y border-green-500/50", // Top and bottom border
+          "mx-0 px-0", // Prevent overlap causing vertical lines
+        ],
+        // First word in caption - add left border and rounded left corners
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isFirstInCaption && [
+          "border-l border-green-500/50 rounded-l",
+        ],
+        // Last word in caption - add right border and rounded right corners
+        hasCaptionStyle && !isDeleted && !isSelected && !hasBroll && isLastInCaption && [
+          "border-r border-green-500/50 rounded-r",
+        ],
+
         // Selected state
         isSelected && !isDeleted && [
           "bg-primary/40 text-white",
@@ -110,13 +132,13 @@ export const TranscriptWord = memo(function TranscriptWord({
           "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
         ],
 
-        // Cursor state - subtle underline for clicked word (not B-roll)
-        isCursor && !isDeleted && !isPlaying && !isSelected && !hasBroll && [
+        // Cursor state - subtle underline for clicked word (not B-roll or caption)
+        isCursor && !isDeleted && !isPlaying && !isSelected && !hasBroll && !hasCaptionStyle && [
           "border-b-2 border-primary/60",
         ],
 
         // Normal hover state (when not deleted or playing)
-        !isDeleted && !isPlaying && !isSelected && !hasBroll && [
+        !isDeleted && !isPlaying && !isSelected && !hasBroll && !hasCaptionStyle && [
           "hover:bg-muted/50",
         ]
       )}
@@ -163,16 +185,19 @@ export const TranscriptWord = memo(function TranscriptWord({
 export const WordSeparator = memo(function WordSeparator({
   isInSelection,
   hasBroll = false,
+  hasCaptionStyle = false,
 }: {
   isInSelection: boolean;
   hasBroll?: boolean;
+  hasCaptionStyle?: boolean;
 }) {
   return (
     <span
       className={cn(
         "select-none",
         isInSelection && "bg-primary/20",
-        hasBroll && !isInSelection && "bg-blue-500/20 border-y border-blue-500/50"
+        hasBroll && !isInSelection && "bg-blue-500/20 border-y border-blue-500/50",
+        hasCaptionStyle && !isInSelection && !hasBroll && "bg-green-500/20 border-y border-green-500/50"
       )}
     >
       {" "}

@@ -40,6 +40,12 @@ export interface ExtendedCaptionStyle {
   textTransform: 'none' | 'uppercase' | 'lowercase'
   shadow: TextShadow | null
   behindSubject: boolean  // KEY FEATURE: render text behind the subject
+  // Custom position offset (0-1 relative to container, optional)
+  customOffsetX?: number  // 0 = left, 0.5 = center, 1 = right
+  customOffsetY?: number  // 0 = top, 0.5 = center, 1 = bottom
+  // Custom padding (optional, for resize handles)
+  paddingX?: number  // horizontal padding in px
+  paddingY?: number  // vertical padding in px
 }
 
 // ============================================================================
