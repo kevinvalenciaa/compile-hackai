@@ -171,6 +171,186 @@ export function generateMockTranscript(clipId: string): Transcript {
   }
 }
 
+// Mock style profiles
+export const MOCK_STYLE_PROFILES = [
+  {
+    id: 'mock-style-1',
+    user_id: MOCK_USER.id,
+    name: 'Cinematic Yellow',
+    description: 'Bold yellow text with high-contrast look',
+    thumbnail_url: null,
+    source_video_url: 'https://instagram.com/reel/example1',
+    caption_style: {
+      fontFamily: 'Montserrat, sans-serif',
+      fontSize: 48,
+      fontWeight: 800,
+      color: '#FFD700',
+      strokeColor: '#000000',
+      strokeWidth: 3,
+      backgroundColor: 'transparent',
+      position: 'center' as const,
+      animation: 'pop' as const,
+      highlightColor: '#FFFFFF',
+      letterSpacing: 1,
+      textTransform: 'uppercase' as const,
+      shadow: {
+        offsetX: 2,
+        offsetY: 2,
+        blur: 4,
+        color: 'rgba(0,0,0,0.8)',
+      },
+      behindSubject: false,
+    },
+    color_grading: {
+      lutData: null,
+      brightness: 5,
+      contrast: 15,
+      saturation: 10,
+      temperature: 3,
+      dominantColors: ['#FFD700', '#1a1a1a', '#ffffff'],
+    },
+    pacing: {
+      averageCutLengthMs: 1500,
+      cutsPerMinute: 40,
+      rhythmPattern: [
+        { durationMs: 1000, frequency: 0.4 },
+        { durationMs: 1500, frequency: 0.35 },
+        { durationMs: 2500, frequency: 0.25 },
+      ],
+    },
+    text_positioning: {
+      x: 0.5,
+      y: 0.5,
+      avoidSubject: false,
+      subjectMaskEnabled: false,
+    },
+    is_public: false,
+    use_count: 5,
+    created_at: new Date(Date.now() - 172800000).toISOString(),
+    updated_at: new Date(Date.now() - 172800000).toISOString(),
+  },
+  {
+    id: 'mock-style-2',
+    user_id: MOCK_USER.id,
+    name: 'Minimal White',
+    description: 'Clean, minimalist white text',
+    thumbnail_url: null,
+    source_video_url: 'https://instagram.com/reel/example2',
+    caption_style: {
+      fontFamily: 'Inter, sans-serif',
+      fontSize: 36,
+      fontWeight: 600,
+      color: '#FFFFFF',
+      strokeColor: null,
+      strokeWidth: 0,
+      backgroundColor: 'transparent',
+      position: 'bottom' as const,
+      animation: 'fade' as const,
+      highlightColor: '#3b82f6',
+      letterSpacing: 0,
+      textTransform: 'none' as const,
+      shadow: {
+        offsetX: 1,
+        offsetY: 1,
+        blur: 3,
+        color: 'rgba(0,0,0,0.5)',
+      },
+      behindSubject: false,
+    },
+    color_grading: {
+      lutData: null,
+      brightness: 0,
+      contrast: 5,
+      saturation: -5,
+      temperature: 0,
+      dominantColors: ['#ffffff', '#888888', '#333333'],
+    },
+    pacing: {
+      averageCutLengthMs: 3000,
+      cutsPerMinute: 20,
+      rhythmPattern: [
+        { durationMs: 2500, frequency: 0.5 },
+        { durationMs: 4000, frequency: 0.3 },
+        { durationMs: 1500, frequency: 0.2 },
+      ],
+    },
+    text_positioning: {
+      x: 0.5,
+      y: 0.85,
+      avoidSubject: true,
+      subjectMaskEnabled: false,
+    },
+    is_public: true,
+    use_count: 12,
+    created_at: new Date(Date.now() - 86400000).toISOString(),
+    updated_at: new Date(Date.now() - 86400000).toISOString(),
+  },
+]
+
+// Generate mock style analysis result
+export function generateMockStyleAnalysis(videoUrl: string, name: string) {
+  return {
+    success: true,
+    profile: {
+      id: `analyzed-style-${Date.now()}`,
+      user_id: MOCK_USER.id,
+      name,
+      description: `Extracted from: ${videoUrl}`,
+      thumbnail_url: null,
+      source_video_url: videoUrl,
+      caption_style: {
+        fontFamily: 'Montserrat, sans-serif',
+        fontSize: 44,
+        fontWeight: 700,
+        color: '#FFD700',
+        strokeColor: '#000000',
+        strokeWidth: 2,
+        backgroundColor: 'transparent',
+        position: 'center' as const,
+        animation: 'pop' as const,
+        highlightColor: '#FFFFFF',
+        letterSpacing: 1,
+        textTransform: 'uppercase' as const,
+        shadow: {
+          offsetX: 2,
+          offsetY: 2,
+          blur: 4,
+          color: 'rgba(0,0,0,0.7)',
+        },
+        behindSubject: true,
+      },
+      color_grading: {
+        lutData: null,
+        brightness: 5,
+        contrast: 20,
+        saturation: 15,
+        temperature: 5,
+        dominantColors: ['#FFD700', '#1a1a1a', '#ffffff'],
+      },
+      pacing: {
+        averageCutLengthMs: 1000,
+        cutsPerMinute: 55,
+        rhythmPattern: [
+          { durationMs: 800, frequency: 0.4 },
+          { durationMs: 1200, frequency: 0.35 },
+          { durationMs: 2000, frequency: 0.25 },
+        ],
+      },
+      text_positioning: {
+        x: 0.5,
+        y: 0.5,
+        avoidSubject: false,
+        subjectMaskEnabled: true,
+      },
+      is_public: false,
+      use_count: 0,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    },
+    message: 'Style profile created successfully',
+  }
+}
+
 // Mock caption generation
 export function generateMockCaptions(transcript: Transcript, style: string) {
   return {

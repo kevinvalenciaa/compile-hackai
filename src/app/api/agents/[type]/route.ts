@@ -3,7 +3,7 @@ import { IS_MOCK_MODE, generateMockCaptions, generateMockBrollResults } from '@/
 import { executeAgent, type AgentContext } from '@/server/agents/orchestrator'
 import type { AgentType } from '@/shared/types'
 
-const VALID_AGENT_TYPES: AgentType[] = ['caption', 'broll', 'thumbnail', 'transition']
+const VALID_AGENT_TYPES: AgentType[] = ['caption', 'broll', 'thumbnail', 'transition', 'style']
 
 export async function POST(
   request: NextRequest,
@@ -81,6 +81,42 @@ export async function POST(
               },
             ],
             message: `Applied ${agentParams.type || 'fade'} transition`,
+          }
+          break
+
+        case 'style':
+          result = {
+            success: true,
+            action: 'apply_preset',
+            captionStyle: {
+              fontFamily: 'Montserrat, sans-serif',
+              fontSize: 52,
+              fontWeight: 900,
+              color: '#FFD700',
+              backgroundColor: 'transparent',
+              position: 'center',
+              animation: 'pop',
+              highlightColor: '#FFFFFF',
+            },
+            appliedStyle: {
+              captionStyle: {
+                fontFamily: 'Montserrat, sans-serif',
+                fontSize: 52,
+                fontWeight: 900,
+                color: '#FFD700',
+                backgroundColor: 'transparent',
+                position: 'center',
+                animation: 'pop',
+                highlightColor: '#FFFFFF',
+              },
+              colorGrading: {
+                brightness: 5,
+                contrast: 20,
+                saturation: 15,
+                temperature: 5,
+              },
+            },
+            message: `Applied ${agentParams.query || 'omgadrian'} style`,
           }
           break
 
