@@ -8,17 +8,8 @@ import { StreamingResponse } from "./StreamingResponse";
 import { InlineBrollGallery } from "./InlineBrollGallery";
 import { Button } from "@/shared/components/ui/button";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/shared/components/ui/tooltip";
-import {
   Sparkles,
-  Type,
   Film,
-  Image,
-  Wand2,
   FileText,
   Send,
   Loader2,
@@ -41,42 +32,6 @@ const Editor = dynamic(
     ),
   }
 );
-
-interface AgentOption {
-  id: string;
-  label: string;
-  icon: React.ReactNode;
-  description: string;
-  shortcut?: string;
-}
-
-const AGENTS: AgentOption[] = [
-  {
-    id: "caption",
-    label: "@caption",
-    icon: <Type className="h-4 w-4" />,
-    description: "Generate styled captions",
-  },
-  {
-    id: "broll",
-    label: "@broll",
-    icon: <Film className="h-4 w-4" />,
-    description: "Add B-roll footage",
-    shortcut: "⌘B",
-  },
-  {
-    id: "thumbnail",
-    label: "@thumbnail",
-    icon: <Image className="h-4 w-4" />,
-    description: "Generate thumbnail",
-  },
-  {
-    id: "transition",
-    label: "@transition",
-    icon: <Wand2 className="h-4 w-4" />,
-    description: "Add transitions",
-  },
-];
 
 export function ScriptEditor() {
   const {
@@ -135,11 +90,6 @@ export function ScriptEditor() {
     endMs: number;
   } | null>(null);
   const [promptValue, setPromptValue] = useState("");
-
-  // Find current word based on playhead position
-  const currentWordIndex = originalWords.findIndex(
-    (w) => playheadPosition >= w.start_ms && playheadPosition < w.end_ms
-  );
 
   // Cleanup on unmount
   useEffect(() => {
@@ -260,10 +210,10 @@ export function ScriptEditor() {
           { token: "clip-5", foreground: "06b6d4" },
         ],
         colors: {
-          "editor.background": "#0a0a0a",
-          "editor.foreground": "#fafafa",
-          "editor.lineHighlightBackground": "#1a1a1a",
-          "editor.selectionBackground": "#3b82f640",
+          "editor.background": "#181818",
+          "editor.foreground": "#d4d4d4",
+          "editor.lineHighlightBackground": "#222222",
+          "editor.selectionBackground": "#264f78",
         },
       });
 
@@ -393,48 +343,6 @@ export function ScriptEditor() {
     }
   }, [editedTranscript]);
 
-  // Sync playhead to editor
-  useEffect(() => {
-    if (!editorRef.current || !monacoRef.current) return;
-
-    const editor = editorRef.current;
-    const monaco = monacoRef.current;
-
-    const wordIndex = originalWords.findIndex(
-      (w) => playheadPosition >= w.start_ms && playheadPosition < w.end_ms
-    );
-
-    if (wordIndex >= 0) {
-      const text = editedTranscript;
-      const words = text.split(/\s+/);
-      let charPosition = 0;
-
-      for (let i = 0; i < wordIndex && i < words.length; i++) {
-        charPosition += words[i].length + 1;
-      }
-
-      const model = editor.getModel();
-      if (model) {
-        const position = model.getPositionAt(charPosition);
-        const decorations = editor.createDecorationsCollection([
-          {
-            range: new monaco.Range(
-              position.lineNumber,
-              position.column,
-              position.lineNumber,
-              position.column + (words[wordIndex]?.length || 0)
-            ),
-            options: {
-              className: "current-word-highlight",
-              inlineClassName: "current-word-inline",
-            },
-          },
-        ]);
-
-        setTimeout(() => decorations.clear(), 100);
-      }
-    }
-  }, [playheadPosition, originalWords, editedTranscript]);
 
   // Handle streaming chat
   const handleStreamingChat = useCallback(
@@ -592,19 +500,6 @@ export function ScriptEditor() {
     handleStreamingChat(prompt);
   }, [promptValue, selectedText, handleBrollTrigger, handleStreamingChat]);
 
-  // Handle agent chip click
-  const handleAgentChipClick = useCallback(
-    (agentId: string) => {
-      if (agentId === "broll") {
-        handleBrollTrigger(selectedText);
-      } else {
-        setPromptValue(`@${agentId} `);
-        promptInputRef.current?.focus();
-      }
-    },
-    [selectedText, handleBrollTrigger]
-  );
-
   // Handle response accept
   const handleAcceptResponse = useCallback(
     (content: string) => {
@@ -660,13 +555,15 @@ export function ScriptEditor() {
         folding: false,
         lineDecorationsWidth: 24,
         lineNumbersMinChars: 12,
-        renderLineHighlight: "line",
+        renderLineHighlight: "none",
         scrollBeyondLastLine: false,
         automaticLayout: true,
         cursorBlinking: "smooth",
         cursorSmoothCaretAnimation: "on",
         smoothScrolling: true,
         tabSize: 2,
+        occurrencesHighlight: "off",
+        selectionHighlight: false,
       }),
       []
     );
@@ -708,14 +605,6 @@ export function ScriptEditor() {
           </div>
         )}
 
-        {/* Current word indicator */}
-        {currentWordIndex >= 0 && (
-          <div className="absolute bottom-4 right-4 bg-card border rounded-lg px-3 py-1.5 shadow-lg">
-            <span className="text-xs text-muted-foreground">
-              Word {currentWordIndex + 1} of {originalWords.length}
-            </span>
-          </div>
-        )}
       </div>
 
       {/* AI Command Bar */}
@@ -784,38 +673,6 @@ export function ScriptEditor() {
         )}
 
         <div className="p-4">
-          {/* Agent Chips */}
-          {selectedText && (
-            <div className="flex items-center gap-2 mb-3">
-              <span className="text-xs text-muted-foreground">Quick actions:</span>
-              <TooltipProvider>
-                {AGENTS.map((agent) => (
-                  <Tooltip key={agent.id}>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs gap-1.5"
-                        onClick={() => handleAgentChipClick(agent.id)}
-                      >
-                        {agent.icon}
-                        {agent.label}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>{agent.description}</p>
-                      {agent.shortcut && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {agent.shortcut}
-                        </p>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                ))}
-              </TooltipProvider>
-            </div>
-          )}
-
           {/* Input */}
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -901,13 +758,6 @@ export function ScriptEditor() {
       </div>
 
       <style jsx global>{`
-        .current-word-highlight {
-          background-color: rgba(59, 130, 246, 0.3);
-          border-radius: 2px;
-        }
-        .current-word-inline {
-          font-weight: bold;
-        }
         .scene-gutter-bar {
           margin-left: 12px;
           border-left: 2px solid rgba(255, 255, 255, 0.1);
