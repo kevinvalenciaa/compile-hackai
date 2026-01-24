@@ -26,10 +26,35 @@ function ResizablePanelGroup({
   )
 }
 
+// Helper to convert number to percentage string for v4 API
+function toSizeString(value: number | string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') return value
+  return `${value}%`
+}
+
 function ResizablePanel({
+  defaultSize,
+  minSize,
+  maxSize,
+  collapsedSize,
   ...props
-}: React.ComponentProps<typeof Panel>) {
-  return <Panel data-slot="resizable-panel" {...props} />
+}: Omit<React.ComponentProps<typeof Panel>, 'defaultSize' | 'minSize' | 'maxSize' | 'collapsedSize'> & {
+  defaultSize?: number | string
+  minSize?: number | string
+  maxSize?: number | string
+  collapsedSize?: number | string
+}) {
+  return (
+    <Panel
+      data-slot="resizable-panel"
+      defaultSize={toSizeString(defaultSize)}
+      minSize={toSizeString(minSize)}
+      maxSize={toSizeString(maxSize)}
+      collapsedSize={toSizeString(collapsedSize)}
+      {...props}
+    />
+  )
 }
 
 function ResizableHandle({
