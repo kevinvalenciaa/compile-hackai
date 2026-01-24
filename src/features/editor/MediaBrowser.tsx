@@ -155,6 +155,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               height: 1920,
               thumbnail_url: null,
               order_index: clips.length,
+              transcript_path: null,
+              transcription_status: "completed",
               created_at: new Date().toISOString(),
             };
 
@@ -208,7 +210,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Create clip record
+            // Create clip record with transcription_status = 'pending'
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const { data: clip, error: clipError } = await (supabase as any)
               .from("clips")
@@ -218,6 +220,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 file_name: file.name,
                 file_size: file.size,
                 order_index: clips.length,
+                transcription_status: "pending",
               })
               .select()
               .single();
@@ -462,9 +465,24 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                     </div>
 
                     {/* Transcription status */}
-                    {!clipData.transcript && (
+                    {clipData.clip.transcription_status === "pending" && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-blue-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        Pending
+                      </div>
+                    )}
+                    {clipData.clip.transcription_status === "processing" && (
                       <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-amber-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
                         Processing
+                      </div>
+                    )}
+                    {clipData.clip.transcription_status === "failed" && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-red-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        Failed
+                      </div>
+                    )}
+                    {!clipData.transcript && !clipData.clip.transcription_status && (
+                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                        No Transcript
                       </div>
                     )}
                   </div>

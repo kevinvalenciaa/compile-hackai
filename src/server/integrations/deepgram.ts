@@ -1,4 +1,5 @@
 import { createClient } from "@deepgram/sdk";
+import { randomUUID } from "crypto";
 
 // Initialize Deepgram client
 let deepgramClient: ReturnType<typeof createClient> | null = null;
@@ -98,7 +99,7 @@ export async function transcribeFile(
     console.log(`[Deepgram] Processed ${words.length} words, full text length: ${fullText.length}`);
 
     return {
-      id: `transcript-${clipId}`,
+      id: randomUUID(), // Generate proper UUID for database
       clip_id: clipId,
       content: {
         words,
