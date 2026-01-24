@@ -141,26 +141,64 @@ export const MOCK_CLIPS: (Clip & { transcript: Transcript | null })[] = [
 
 export const MOCK_SEGMENTS: Segment[] = []
 
+// Sample sentences for generating mock transcripts
+const MOCK_SENTENCES = [
+  "Hey everyone, welcome back to my channel.",
+  "Today I want to share something really exciting with you.",
+  "So I've been working on this project for a while now.",
+  "And I think you're going to love what I've put together.",
+  "Let me show you exactly how this works.",
+  "First, we need to understand the basics.",
+  "This is actually simpler than you might think.",
+  "The key is to focus on what matters most.",
+  "I've learned so much from this experience.",
+  "And I hope you can take away something valuable too.",
+  "Now let's dive into the details.",
+  "You can see here how everything comes together.",
+  "This makes a huge difference in the final result.",
+  "Don't forget to like and subscribe if you found this helpful.",
+  "Thanks for watching, and I'll see you in the next one!",
+]
+
 // Generate a mock transcript for any uploaded video
-export function generateMockTranscript(clipId: string): Transcript {
-  const words = [
-    { text: 'This', start_ms: 0, end_ms: 300, confidence: 0.99 },
-    { text: 'is', start_ms: 300, end_ms: 500, confidence: 0.98 },
-    { text: 'a', start_ms: 500, end_ms: 600, confidence: 0.97 },
-    { text: 'sample', start_ms: 600, end_ms: 1100, confidence: 0.99 },
-    { text: 'transcript', start_ms: 1100, end_ms: 1800, confidence: 0.98 },
-    { text: 'for', start_ms: 1800, end_ms: 2100, confidence: 0.97 },
-    { text: 'your', start_ms: 2100, end_ms: 2400, confidence: 0.98 },
-    { text: 'uploaded', start_ms: 2400, end_ms: 3000, confidence: 0.99 },
-    { text: 'video.', start_ms: 3000, end_ms: 3500, confidence: 0.98 },
-    { text: 'Edit', start_ms: 3700, end_ms: 4100, confidence: 0.99 },
-    { text: 'the', start_ms: 4100, end_ms: 4300, confidence: 0.97 },
-    { text: 'text', start_ms: 4300, end_ms: 4700, confidence: 0.98 },
-    { text: 'to', start_ms: 4700, end_ms: 4900, confidence: 0.96 },
-    { text: 'change', start_ms: 4900, end_ms: 5400, confidence: 0.99 },
-    { text: 'the', start_ms: 5400, end_ms: 5600, confidence: 0.97 },
-    { text: 'video!', start_ms: 5600, end_ms: 6200, confidence: 0.99 },
-  ]
+export function generateMockTranscript(clipId: string, durationMs: number = 10000): Transcript {
+  const words: { text: string; start_ms: number; end_ms: number; confidence: number }[] = []
+  
+  // Calculate how many words we can fit (average ~300ms per word, ~200ms gap between words)
+  const avgWordDuration = 300
+  const avgGap = 150
+  const wordsPerSecond = 1000 / (avgWordDuration + avgGap)
+  const targetWordCount = Math.max(10, Math.floor((durationMs / 1000) * wordsPerSecond))
+  
+  // Generate words from sentences until we fill the duration
+  let currentTime = 200 // Start 200ms in
+  let sentenceIndex = 0
+  
+  while (words.length < targetWordCount && currentTime < durationMs - 500) {
+    const sentence = MOCK_SENTENCES[sentenceIndex % MOCK_SENTENCES.length]
+    const sentenceWords = sentence.replace(/[.,!?]/g, '').split(' ')
+    
+    for (const word of sentenceWords) {
+      if (currentTime >= durationMs - 500) break
+      if (words.length >= targetWordCount) break
+      
+      // Vary word duration based on word length
+      const wordDuration = Math.min(500, Math.max(200, word.length * 50))
+      
+      words.push({
+        text: word,
+        start_ms: currentTime,
+        end_ms: currentTime + wordDuration,
+        confidence: 0.95 + Math.random() * 0.05, // 0.95-1.0
+      })
+      
+      currentTime += wordDuration + avgGap + Math.random() * 100
+    }
+    
+    // Add a pause between sentences
+    currentTime += 300 + Math.random() * 200
+    sentenceIndex++
+  }
 
   return {
     id: `transcript-${clipId}`,
@@ -398,4 +436,4 @@ export function generateMockBrollResults(query: string) {
 
 // Flag to check if we're in mock mode
 // Set to true to use hardcoded sample transcript for testing
-export const IS_MOCK_MODE = true
+export const IS_MOCK_MODE = false

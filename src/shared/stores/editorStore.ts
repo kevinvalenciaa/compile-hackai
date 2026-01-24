@@ -18,6 +18,7 @@ interface EditorClipWithTranscript {
   transcript: Transcript | null
   words: EditorWord[]
   color: string
+  localUrl?: string // Object URL for instant playback (before Supabase URL is ready)
 }
 
 interface EditorState {
@@ -57,7 +58,7 @@ interface EditorState {
   setEditedTranscript: (text: string) => void
 
   // Clip actions
-  addClip: (clip: Clip, transcript: Transcript | null) => void
+  addClip: (clip: Clip, transcript: Transcript | null, localUrl?: string) => void
   removeClip: (clipId: string) => void
   reorderClips: (fromIndex: number, toIndex: number) => void
   updateClipTranscript: (clipId: string, transcript: Transcript) => void
@@ -162,7 +163,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setIsSaving: (saving) => set({ isSaving: saving }),
   setEditedTranscript: (text) => set({ editedTranscript: text }),
 
-  addClip: (clip, transcript) => {
+  addClip: (clip, transcript, localUrl) => {
     const { clips } = get()
     const index = clips.length
     const words: EditorWord[] = []
@@ -191,6 +192,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       transcript,
       words,
       color: CLIP_COLORS[index % CLIP_COLORS.length],
+      localUrl, // Store Object URL for instant playback
     }
 
     const allWords = [...get().originalWords, ...words]

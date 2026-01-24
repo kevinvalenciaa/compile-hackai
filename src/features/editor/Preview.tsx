@@ -6,7 +6,7 @@ import { IS_MOCK_MODE } from '@/config/data'
 import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import { Slider } from '@/shared/components/ui/slider'
-import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2 } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
 
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -29,6 +29,8 @@ export function Preview() {
   const [isMuted, setIsMuted] = useState(false)
   const [volume, setVolume] = useState(1)
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
+  const [isVideoLoading, setIsVideoLoading] = useState(false)
+  const [videoError, setVideoError] = useState<string | null>(null)
 
   const totalDuration = getTotalDuration()
   const currentWord = getWordAtTime(playheadPosition)
@@ -81,15 +83,14 @@ export function Preview() {
     }
   }, [playheadPosition, clips, clipUrls, getClipAtTime])
 
-  // Load clip URLs from Supabase storage
+  // Load clip URLs - prioritize local Object URLs for instant playback
   useEffect(() => {
     if (clips.length === 0) return
 
-    // Mock mode - use local file URLs if available
+    // Mock mode - use local file URLs (Object URLs stored in file_path)
     if (IS_MOCK_MODE) {
       const urls = new Map<string, string>()
       for (const clipData of clips) {
-        // In mock mode, clips may have localUrl from file upload
         if (clipData.clip.file_path) {
           urls.set(clipData.clip.id, clipData.clip.file_path)
         }
@@ -98,18 +99,25 @@ export function Preview() {
       return
     }
 
-    // Real mode - use Supabase
+    // Real mode - prioritize localUrl (Object URL) for instant playback
+    // Fall back to Supabase public URL for clips loaded from database
     const loadClipUrls = async () => {
       const supabase = createClient()
       const urls = new Map<string, string>()
 
       for (const clipData of clips) {
-        const { data } = supabase.storage
-          .from('videos')
-          .getPublicUrl(clipData.clip.file_path)
+        // Use local Object URL if available (newly uploaded clips)
+        if (clipData.localUrl) {
+          urls.set(clipData.clip.id, clipData.localUrl)
+        } else {
+          // Fall back to Supabase public URL (clips loaded from database)
+          const { data } = supabase.storage
+            .from('videos')
+            .getPublicUrl(clipData.clip.file_path)
 
-        if (data?.publicUrl) {
-          urls.set(clipData.clip.id, data.publicUrl)
+          if (data?.publicUrl) {
+            urls.set(clipData.clip.id, data.publicUrl)
+          }
         }
       }
 
@@ -247,9 +255,37 @@ export function Preview() {
               className="max-h-full max-w-full object-contain"
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
+              onLoadStart={() => {
+                setIsVideoLoading(true)
+                setVideoError(null)
+              }}
+              onCanPlay={() => setIsVideoLoading(false)}
+              onError={(e) => {
+                setIsVideoLoading(false)
+                const video = e.currentTarget
+                const errorMessage = video.error?.message || 'Failed to load video'
+                setVideoError(errorMessage)
+                console.error('[Preview] Video error:', errorMessage, video.error)
+              }}
               playsInline
               muted={isMuted}
             />
+
+            {/* Loading indicator */}
+            {isVideoLoading && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+                <Loader2 className="h-8 w-8 animate-spin text-white" />
+              </div>
+            )}
+
+            {/* Error message */}
+            {videoError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50 text-white">
+                <AlertCircle className="h-8 w-8 mb-2 text-red-400" />
+                <p className="text-sm">Failed to load video</p>
+                <p className="text-xs text-gray-400 mt-1 max-w-[200px] text-center">{videoError}</p>
+              </div>
+            )}
 
             {/* Caption overlay with phrase context */}
             {captionsEnabled && captionPhrase && (

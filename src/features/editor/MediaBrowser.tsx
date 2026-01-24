@@ -142,15 +142,30 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Create mock clip
+            // Create a playable Object URL from the uploaded file
+            const objectUrl = URL.createObjectURL(file);
+
+            // Get video duration from the file
+            const videoDuration = await new Promise<number>((resolve) => {
+              const video = document.createElement("video");
+              video.preload = "metadata";
+              video.onloadedmetadata = () => {
+                resolve(Math.round(video.duration * 1000));
+                URL.revokeObjectURL(video.src); // Clean up temp URL
+              };
+              video.onerror = () => resolve(10000); // Fallback to 10s
+              video.src = URL.createObjectURL(file);
+            });
+
+            // Create mock clip with playable Object URL
             const clipId = nanoid();
             const mockClip: Clip = {
               id: clipId,
               project_id: projectId,
-              file_path: `mock/${file.name}`,
+              file_path: objectUrl, // Use Object URL so video can actually play
               file_name: file.name,
               file_size: file.size,
-              duration_ms: 10000, // 10 seconds mock duration
+              duration_ms: videoDuration,
               width: 1080,
               height: 1920,
               thumbnail_url: null,
@@ -160,8 +175,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               created_at: new Date().toISOString(),
             };
 
-            // Generate mock transcript
-            const mockTranscript = generateMockTranscript(clipId);
+            // Generate mock transcript with proper duration
+            const mockTranscript = generateMockTranscript(clipId, videoDuration);
 
             // Add clip to store
             addClip(mockClip, mockTranscript);
@@ -189,6 +204,30 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             if (!project) {
               throw new Error("Project not found");
             }
+
+            // Create Object URL immediately for instant playback
+            const localObjectUrl = URL.createObjectURL(file);
+
+            // Extract video metadata (duration, dimensions)
+            const videoMetadata = await new Promise<{
+              duration_ms: number;
+              width: number;
+              height: number;
+            }>((resolve) => {
+              const video = document.createElement("video");
+              video.preload = "metadata";
+              video.onloadedmetadata = () => {
+                resolve({
+                  duration_ms: Math.round(video.duration * 1000),
+                  width: video.videoWidth,
+                  height: video.videoHeight,
+                });
+              };
+              video.onerror = () => {
+                resolve({ duration_ms: 10000, width: 1080, height: 1920 });
+              };
+              video.src = localObjectUrl;
+            });
 
             // Security: Generate safe file path with sanitized extension
             const fileExt = getFileExtension(file.name);
@@ -219,6 +258,9 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 file_path: filePath,
                 file_name: file.name,
                 file_size: file.size,
+                duration_ms: videoMetadata.duration_ms,
+                width: videoMetadata.width,
+                height: videoMetadata.height,
                 order_index: clips.length,
                 transcription_status: "pending",
               })
@@ -236,8 +278,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               ),
             );
 
-            // Add clip to store immediately (Optimistic UI)
-            addClip(clip, null);
+            // Add clip to store immediately with local URL for instant playback
+            addClip(clip, null, localObjectUrl);
 
             // Trigger transcription via API
             console.log("[MediaBrowser] Calling transcription API for clip:", clip.id);
