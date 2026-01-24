@@ -95,6 +95,9 @@ export interface SegmentProperties {
   // For broll segments
   brollUrl?: string
   brollSource?: 'pexels' | 'upload' | 'generated'
+  thumbnailUrl?: string
+  pexelsId?: number
+  photographer?: string
 
   // For transition segments
   transitionType?: TransitionType

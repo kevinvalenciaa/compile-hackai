@@ -33,7 +33,9 @@ const PEXELS_API_URL = 'https://api.pexels.com/videos'
 
 export async function searchPexelsVideos(
   query: string,
-  perPage = 5
+  perPage = 9,
+  page = 1,
+  orientation: 'portrait' | 'landscape' | 'square' = 'portrait'
 ): Promise<PexelsVideo[]> {
   const apiKey = process.env.PEXELS_API_KEY
 
@@ -46,7 +48,8 @@ export async function searchPexelsVideos(
     const params = new URLSearchParams({
       query,
       per_page: perPage.toString(),
-      orientation: 'portrait', // For vertical video format
+      page: page.toString(),
+      orientation,
       size: 'medium',
     })
 

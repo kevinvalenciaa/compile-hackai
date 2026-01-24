@@ -236,9 +236,9 @@ export function Preview() {
   const hasClips = clips.length > 0
 
   return (
-    <div className="h-full flex flex-col border-l bg-black" ref={containerRef}>
+    <div className="h-full flex flex-col border-l bg-background" ref={containerRef}>
       {/* Video container */}
-      <div className="flex-1 relative flex items-center justify-center bg-black overflow-hidden">
+      <div className="flex-1 relative flex items-center justify-center bg-sidebar overflow-hidden">
         {hasClips && currentClipInfo?.url ? (
           <>
             <video

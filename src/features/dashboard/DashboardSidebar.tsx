@@ -68,9 +68,9 @@ export function DashboardSidebar() {
         <Link
           href="/dashboard"
           className={cn(
-            "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-all duration-200 group",
+            "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors group",
             pathname === "/dashboard"
-              ? "bg-sidebar-accent text-sidebar-primary-foreground font-medium shadow-sm ring-1 ring-sidebar-border/50"
+              ? "bg-sidebar-accent text-sidebar-foreground"
               : "text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent/50",
             isCollapsed && "justify-center px-2",
           )}
@@ -80,7 +80,7 @@ export function DashboardSidebar() {
             className={cn(
               "h-4 w-4 shrink-0 transition-colors",
               pathname === "/dashboard"
-                ? "text-sidebar-primary-foreground"
+                ? "text-sidebar-foreground"
                 : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground",
             )}
           />
