@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { generateMockTranscript, IS_MOCK_MODE } from '@/lib/mock/data'
+import { generateMockTranscript, IS_MOCK_MODE } from '@/config/data'
 
 // Lazy initialization to avoid build-time errors
 let openai: any = null
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Real mode - use Supabase and OpenAI
-    const { createClient, createServiceClient } = await import('@/lib/supabase/server')
+    const { createClient, createServiceClient } = await import('@/database/server')
     const supabase = await createClient()
     const serviceSupabase = await createServiceClient()
 

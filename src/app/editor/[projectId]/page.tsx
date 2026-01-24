@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
-import { EditorLayout } from '@/components/editor/EditorLayout'
-import { MOCK_PROJECTS, MOCK_CLIPS, MOCK_SEGMENTS, IS_MOCK_MODE } from '@/lib/mock/data'
-import type { Project, Clip, Transcript, Segment } from '@/types'
+import { EditorLayout } from '@/features/editor/EditorLayout'
+import { MOCK_PROJECTS, MOCK_CLIPS, MOCK_SEGMENTS, IS_MOCK_MODE } from '@/config/data'
+import type { Project, Clip, Transcript, Segment } from '@/shared/types'
 
 interface EditorPageProps {
   params: Promise<{ projectId: string }>
@@ -42,7 +42,7 @@ export default async function EditorPage({ params }: EditorPageProps) {
 
   // Real mode - use Supabase
   // TODO: Re-enable when integrations are ready
-  const { createClient } = await import('@/lib/supabase/server')
+  const { createClient } = await import('@/database/server')
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()

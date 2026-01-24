@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { IS_MOCK_MODE } from '@/lib/mock/data'
-import { Button } from '@/components/ui/button'
+import { IS_MOCK_MODE } from '@/config/data'
+import { Button } from '@/shared/components/ui/button'
 import { ArrowRight, Film, Sparkles, Zap } from 'lucide-react'
 
 export default async function HomePage() {
@@ -11,7 +11,7 @@ export default async function HomePage() {
   }
 
   // Real mode - check auth status
-  const { createClient } = await import('@/lib/supabase/server')
+  const { createClient } = await import('@/database/server')
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
 

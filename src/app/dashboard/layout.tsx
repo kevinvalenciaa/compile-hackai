@@ -1,37 +1,27 @@
 import { redirect } from 'next/navigation'
-import { DashboardHeader } from '@/components/dashboard/DashboardHeader'
-import { IS_MOCK_MODE, MOCK_USER } from '@/lib/mock/data'
+import { DashboardSidebar } from '@/features/dashboard/DashboardSidebar'
+import { IS_MOCK_MODE } from '@/config/data'
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
-  if (IS_MOCK_MODE) {
-    // Use mock user data
-    return (
-      <div className="min-h-screen bg-background">
-        <DashboardHeader user={MOCK_USER} />
-        <main className="container mx-auto py-6 px-4">
-          {children}
-        </main>
-      </div>
-    )
-  }
+  if (!IS_MOCK_MODE) {
+    // Real mode - check auth with Supabase
+    const { createClient } = await import('@/database/server')
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
 
-  // Real mode - use Supabase
-  const { createClient } = await import('@/lib/supabase/server')
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-
-  if (!user) {
-    redirect('/login')
+    if (!user) {
+      redirect('/login')
+    }
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <DashboardHeader user={user} />
-      <main className="container mx-auto py-6 px-4">
+    <div className="flex min-h-screen bg-muted/30">
+      <DashboardSidebar />
+      <main className="flex-1 overflow-auto">
         {children}
       </main>
     </div>

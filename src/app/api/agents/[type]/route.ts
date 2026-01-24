@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { IS_MOCK_MODE, generateMockCaptions, generateMockBrollResults } from '@/lib/mock/data'
-import { executeAgent, type AgentContext } from '@/lib/agents/orchestrator'
-import type { AgentType } from '@/types'
+import { IS_MOCK_MODE, generateMockCaptions, generateMockBrollResults } from '@/config/data'
+import { executeAgent, type AgentContext } from '@/server/agents/orchestrator'
+import type { AgentType } from '@/shared/types'
 
 const VALID_AGENT_TYPES: AgentType[] = ['caption', 'broll', 'thumbnail', 'transition']
 
@@ -92,7 +92,7 @@ export async function POST(
     }
 
     // Real mode - use Supabase
-    const { createClient, createServiceClient } = await import('@/lib/supabase/server')
+    const { createClient, createServiceClient } = await import('@/database/server')
     const supabase = await createClient()
 
     // Verify user is authenticated
