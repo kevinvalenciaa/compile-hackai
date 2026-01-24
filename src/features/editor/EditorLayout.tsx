@@ -53,114 +53,130 @@ export function EditorLayout({
       <EditorHeader project={project} />
 
       <div className="flex-1 overflow-hidden flex">
-        {/* Center Panel - Editor Tabs */}
-        <div className="flex-1 min-w-0">
-          <Tabs
-            value={activeTab}
-            onValueChange={(v) =>
-              setActiveTab(v as "script" | "timeline" | "preview")
-            }
-            className="h-full flex flex-col gap-0"
-          >
-            <div className="flex items-stretch justify-between bg-background border-b">
-              <TabsList
-                variant="line"
-                className="h-auto p-0 bg-transparent gap-0"
+        <ResizablePanelGroup direction="horizontal" className="flex-1">
+          {/* Center Panel - Editor Tabs */}
+          <ResizablePanel defaultSize={65} minSize={30}>
+            <div className="h-full flex flex-col">
+              <Tabs
+                value={activeTab}
+                onValueChange={(v) =>
+                  setActiveTab(v as "script" | "timeline" | "preview")
+                }
+                className="h-full flex flex-col gap-0"
               >
-                <TabsTrigger
+                <div className="flex items-stretch justify-between bg-background border-b">
+                  <TabsList
+                    variant="line"
+                    className="h-auto p-0 bg-transparent gap-0"
+                  >
+                    <TabsTrigger
+                      value="script"
+                      className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                    >
+                      Script
+                    </TabsTrigger>
+                    <div className="w-px bg-border self-stretch my-1.5" />
+                    <TabsTrigger
+                      value="timeline"
+                      className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                    >
+                      Timeline
+                    </TabsTrigger>
+                  </TabsList>
+                  {isPreviewCollapsed && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 mr-2 text-muted-foreground hover:text-foreground"
+                      onClick={() => setIsPreviewCollapsed(false)}
+                      title="Show Preview Panel"
+                    >
+                      <PanelRight className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+
+                <TabsContent
                   value="script"
-                  className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                  className="flex-1 m-0 overflow-hidden bg-background"
                 >
-                  Script
-                </TabsTrigger>
-                <div className="w-px bg-border self-stretch my-1.5" />
-                <TabsTrigger
+                  <ScriptEditor />
+                </TabsContent>
+
+                <TabsContent
                   value="timeline"
-                  className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
+                  className="flex-1 m-0 overflow-hidden bg-background"
                 >
-                  Timeline
-                </TabsTrigger>
-              </TabsList>
-              {isPreviewCollapsed && (
+                  <Timeline />
+                </TabsContent>
+              </Tabs>
+            </div>
+          </ResizablePanel>
+
+          {/* Resizable Handle */}
+          {!isPreviewCollapsed && (
+            <ResizableHandle className="w-1 bg-border/40 hover:bg-border transition-colors" />
+          )}
+
+          {/* Right Panel - Preview & Media Tabs */}
+          <ResizablePanel 
+            defaultSize={35} 
+            minSize={20} 
+            maxSize={50}
+            collapsible
+            collapsedSize={0}
+            onCollapse={() => setIsPreviewCollapsed(true)}
+            onExpand={() => setIsPreviewCollapsed(false)}
+            className={cn(
+              "transition-opacity duration-200",
+              isPreviewCollapsed && "opacity-0"
+            )}
+          >
+            <div className="h-full flex flex-col bg-background overflow-hidden">
+              <div className="flex items-center justify-between border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 shrink-0">
+                <div className="flex">
+                  <button
+                    onClick={() => setRightPanelTab("preview")}
+                    className={cn(
+                      "px-4 py-2 text-sm font-medium transition-colors",
+                      rightPanelTab === "preview"
+                        ? "text-foreground border-b-2 border-primary"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    onClick={() => setRightPanelTab("media")}
+                    className={cn(
+                      "px-4 py-2 text-sm font-medium transition-colors",
+                      rightPanelTab === "media"
+                        ? "text-foreground border-b-2 border-primary"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Media
+                  </button>
+                </div>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-8 w-8 mr-2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setIsPreviewCollapsed(false)}
-                  title="Show Preview Panel"
+                  className="h-6 w-6 mr-2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setIsPreviewCollapsed(true)}
                 >
-                  <PanelRight className="h-4 w-4" />
+                  <PanelRightClose className="h-3.5 w-3.5" />
                 </Button>
-              )}
-            </div>
-
-            <TabsContent
-              value="script"
-              className="flex-1 m-0 overflow-hidden bg-background"
-            >
-              <ScriptEditor />
-            </TabsContent>
-
-            <TabsContent
-              value="timeline"
-              className="flex-1 m-0 overflow-hidden bg-background"
-            >
-              <Timeline />
-            </TabsContent>
-          </Tabs>
-        </div>
-
-        {/* Right Panel - Preview & Media Tabs (Animated) */}
-        <div
-          className={cn(
-            "h-full flex flex-col border-l border-border/40 bg-background overflow-hidden transition-[width,opacity] duration-200 ease-out will-change-[width,opacity]",
-            isPreviewCollapsed
-              ? "w-0 border-l-0 opacity-0 pointer-events-none"
-              : "w-[350px] opacity-100"
-          )}
-        >
-          <div className="flex items-center justify-between border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 shrink-0 min-w-[350px]">
-            <div className="flex">
-              <button
-                onClick={() => setRightPanelTab("preview")}
-                className={cn(
-                  "px-4 py-2 text-sm font-medium transition-colors",
-                  rightPanelTab === "preview"
-                    ? "text-foreground border-b-2 border-primary"
-                    : "text-muted-foreground hover:text-foreground"
+              </div>
+              <div className="flex-1 overflow-hidden">
+                {rightPanelTab === "preview" ? (
+                  <Preview />
+                ) : (
+                  <MediaBrowser projectId={project.id} />
                 )}
-              >
-                Preview
-              </button>
-              <button
-                onClick={() => setRightPanelTab("media")}
-                className={cn(
-                  "px-4 py-2 text-sm font-medium transition-colors",
-                  rightPanelTab === "media"
-                    ? "text-foreground border-b-2 border-primary"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                Media
-              </button>
+              </div>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 mr-2 text-muted-foreground hover:text-foreground"
-              onClick={() => setIsPreviewCollapsed(true)}
-            >
-              <PanelRightClose className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <div className="flex-1 overflow-hidden min-w-[350px]">
-            {rightPanelTab === "preview" ? (
-              <Preview />
-            ) : (
-              <MediaBrowser projectId={project.id} />
-            )}
-          </div>
-        </div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
 
         {/* B-Roll Gallery Panel - Slides in from right */}
         <div
