@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Project, Clip, Segment, Transcript, EditorWord, CaptionStyle } from '@/shared/types'
+import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction } from '@/shared/types'
 
 // Clip colors for visual distinction
 const CLIP_COLORS = [
@@ -13,10 +13,150 @@ const CLIP_COLORS = [
   '#ec4899', // pink
 ]
 
+// Silence detection threshold in milliseconds
+const SILENCE_THRESHOLD_MS = 300
+
+// Generate unique ID for elements
+let elementIdCounter = 0
+function generateElementId(): string {
+  return `el_${Date.now()}_${++elementIdCounter}`
+}
+
+// Format duration for silence display
+function formatSilenceDuration(ms: number): string {
+  const seconds = ms / 1000
+  if (seconds < 1) {
+    return `[${Math.round(ms)}ms]`
+  }
+  return `[${seconds.toFixed(1)}s]`
+}
+
+// Build elements array from transcript words, detecting silence gaps
+function buildElementsFromWords(
+  words: { text: string; start_ms: number; end_ms: number; confidence?: number }[],
+  clipId: string,
+  clipIndex: number,
+  cumulativeOffset: number,
+  clipDuration: number
+): EditorElement[] {
+  const elements: EditorElement[] = []
+  
+  if (words.length === 0) {
+    // Entire clip is silence
+    if (clipDuration > 0) {
+      elements.push({
+        id: generateElementId(),
+        type: 'silence',
+        text: formatSilenceDuration(clipDuration),
+        start_ms: cumulativeOffset,
+        end_ms: cumulativeOffset + clipDuration,
+        clipId,
+        clipIndex,
+        isDeleted: false,
+      })
+    }
+    return elements
+  }
+  
+  // Check for leading silence
+  const firstWord = words[0]
+  if (firstWord.start_ms > SILENCE_THRESHOLD_MS) {
+    elements.push({
+      id: generateElementId(),
+      type: 'silence',
+      text: formatSilenceDuration(firstWord.start_ms),
+      start_ms: cumulativeOffset,
+      end_ms: cumulativeOffset + firstWord.start_ms,
+      clipId,
+      clipIndex,
+      isDeleted: false,
+    })
+  }
+  
+  // Process words and detect inter-word gaps
+  words.forEach((word, wordIndex) => {
+    // Add the word
+    elements.push({
+      id: generateElementId(),
+      type: 'word',
+      text: word.text,
+      start_ms: word.start_ms + cumulativeOffset,
+      end_ms: word.end_ms + cumulativeOffset,
+      clipId,
+      clipIndex,
+      isDeleted: false,
+      originalIndex: wordIndex,
+      confidence: word.confidence,
+    })
+    
+    // Check for gap after this word (before next word)
+    if (wordIndex < words.length - 1) {
+      const nextWord = words[wordIndex + 1]
+      const gap = nextWord.start_ms - word.end_ms
+      if (gap > SILENCE_THRESHOLD_MS) {
+        elements.push({
+          id: generateElementId(),
+          type: 'silence',
+          text: formatSilenceDuration(gap),
+          start_ms: word.end_ms + cumulativeOffset,
+          end_ms: nextWord.start_ms + cumulativeOffset,
+          clipId,
+          clipIndex,
+          isDeleted: false,
+        })
+      }
+    }
+  })
+  
+  // Check for trailing silence
+  const lastWord = words[words.length - 1]
+  const trailingGap = clipDuration - lastWord.end_ms
+  if (trailingGap > SILENCE_THRESHOLD_MS) {
+    elements.push({
+      id: generateElementId(),
+      type: 'silence',
+      text: formatSilenceDuration(trailingGap),
+      start_ms: lastWord.end_ms + cumulativeOffset,
+      end_ms: cumulativeOffset + clipDuration,
+      clipId,
+      clipIndex,
+      isDeleted: false,
+    })
+  }
+  
+  return elements
+}
+
+// Build transcript text from elements (for display in editor)
+function buildTranscriptText(clipElements: EditorElement[][]): string {
+  return clipElements
+    .map(elements => 
+      elements
+        .filter(el => !el.isDeleted)
+        .map(el => el.text)
+        .join(' ')
+    )
+    .join('\n')
+}
+
+// Convert EditorElement to EditorWord (for backward compatibility)
+function elementToWord(el: EditorElement): EditorWord {
+  return {
+    text: el.text,
+    start_ms: el.start_ms,
+    end_ms: el.end_ms,
+    clipId: el.clipId,
+    clipIndex: el.clipIndex,
+    originalIndex: el.originalIndex ?? 0,
+    isDeleted: el.isDeleted,
+  }
+}
+
 interface EditorClipWithTranscript {
   clip: Clip
   transcript: Transcript | null
   words: EditorWord[]
+  elements: EditorElement[]
   color: string
   localUrl?: string // Object URL for instant playback (before Supabase URL is ready)
 }
@@ -38,10 +178,18 @@ interface EditorState {
   // Transcript state
   editedTranscript: string
   originalWords: EditorWord[]
+  elements: EditorElement[]
 
   // Caption settings
   captionsEnabled: boolean
   captionStyle: CaptionStyle
+
+  // Annotations (inline markers for B-roll, transitions, etc.)
+  annotations: InlineAnnotation[]
+
+  // Edit history for undo/redo
+  editHistory: EditAction[]
+  historyIndex: number  // Current position in history (-1 means at latest)
 
   // Actions
   initializeEditor: (
@@ -72,9 +220,27 @@ interface EditorState {
   setCaptionsEnabled: (enabled: boolean) => void
   setCaptionStyle: (style: Partial<CaptionStyle>) => void
 
+  // Element actions (for transcript-driven editing)
+  markElementsDeleted: (elementIds: string[]) => void
+  restoreElements: (elementIds: string[]) => void
+
+  // Annotation actions
+  addAnnotation: (annotation: InlineAnnotation) => void
+  removeAnnotation: (annotationId: string) => void
+  updateAnnotation: (annotationId: string, updates: Partial<InlineAnnotation>) => void
+
+  // Edit history actions (undo/redo)
+  pushEditAction: (action: EditAction) => void
+  undo: () => void
+  redo: () => void
+  clearHistory: () => void
+
   // Utility
   getClipAtTime: (ms: number) => EditorClipWithTranscript | null
   getWordAtTime: (ms: number) => EditorWord | null
+  getElementAtTime: (ms: number) => EditorElement | null
+  getElementsInRange: (startMs: number, endMs: number) => EditorElement[]
+  getEffectiveTimeRanges: () => EffectiveTimeRange[]
   getTotalDuration: () => number
 }
 
@@ -102,13 +268,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isSaving: false,
   editedTranscript: '',
   originalWords: [],
+  elements: [],
   captionsEnabled: true,
   captionStyle: defaultCaptionStyle,
+  annotations: [],
+  editHistory: [],
+  historyIndex: -1,
 
   // Initialize editor with project data
   initializeEditor: (project, clips, segments) => {
     const editorClips: EditorClipWithTranscript[] = clips.map((clipData, index) => {
-      const words: EditorWord[] = []
       let cumulativeOffset = 0
 
       // Calculate cumulative offset from previous clips
@@ -116,38 +285,44 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         cumulativeOffset += clips[i].duration_ms || 0
       }
 
-      if (clipData.transcript?.content?.words) {
-        clipData.transcript.content.words.forEach((word, wordIndex) => {
-          words.push({
-            text: word.text,
-            start_ms: word.start_ms + cumulativeOffset,
-            end_ms: word.end_ms + cumulativeOffset,
-            clipId: clipData.id,
-            clipIndex: index,
-            originalIndex: wordIndex,
-            isDeleted: false,
-          })
-        })
-      }
+      // Build elements with silence detection
+      const transcriptWords = clipData.transcript?.content?.words || []
+      const clipDuration = clipData.duration_ms || 0
+      const elements = buildElementsFromWords(
+        transcriptWords,
+        clipData.id,
+        index,
+        cumulativeOffset,
+        clipDuration
+      )
+
+      // Also build legacy words array for backward compatibility
+      const words = elements
+        .filter(el => el.type === 'word')
+        .map(elementToWord)
 
       return {
         clip: clipData,
         transcript: clipData.transcript,
         words,
+        elements,
         color: CLIP_COLORS[index % CLIP_COLORS.length],
       }
     })
 
-    // Build combined transcript text and all words
+    // Build combined elements and words
+    const allElements = editorClips.flatMap(c => c.elements)
     const allWords = editorClips.flatMap(c => c.words)
-    const transcriptText = editorClips
-      .map(c => c.words.map(w => w.text).join(' '))
-      .join('\n')
+    
+    // Build transcript text including silence tokens
+    const clipElements = editorClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
 
     set({
       project,
       clips: editorClips,
       segments,
+      elements: allElements,
       originalWords: allWords,
       editedTranscript: transcriptText,
       playheadPosition: 0,
@@ -164,61 +339,69 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setEditedTranscript: (text) => set({ editedTranscript: text }),
 
   addClip: (clip, transcript, localUrl) => {
-    const { clips } = get()
+    const { clips, elements: existingElements } = get()
     const index = clips.length
-    const words: EditorWord[] = []
 
     let cumulativeOffset = 0
     clips.forEach(c => {
       cumulativeOffset += c.clip.duration_ms || 0
     })
 
-    if (transcript?.content?.words) {
-      transcript.content.words.forEach((word, wordIndex) => {
-        words.push({
-          text: word.text,
-          start_ms: word.start_ms + cumulativeOffset,
-          end_ms: word.end_ms + cumulativeOffset,
-          clipId: clip.id,
-          clipIndex: index,
-          originalIndex: wordIndex,
-          isDeleted: false,
-        })
-      })
-    }
+    // Build elements with silence detection
+    const transcriptWords = transcript?.content?.words || []
+    const clipDuration = clip.duration_ms || 0
+    const elements = buildElementsFromWords(
+      transcriptWords,
+      clip.id,
+      index,
+      cumulativeOffset,
+      clipDuration
+    )
+
+    // Also build legacy words array for backward compatibility
+    const words = elements
+      .filter(el => el.type === 'word')
+      .map(elementToWord)
 
     const newClip: EditorClipWithTranscript = {
       clip,
       transcript,
       words,
+      elements,
       color: CLIP_COLORS[index % CLIP_COLORS.length],
       localUrl, // Store Object URL for instant playback
     }
 
+    const allElements = [...existingElements, ...elements]
     const allWords = [...get().originalWords, ...words]
     const updatedClips = [...clips, newClip]
-    const transcriptText = updatedClips
-      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
-      .join('\n')
+    
+    // Build transcript text including silence tokens
+    const clipElements = updatedClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
 
     set({
       clips: updatedClips,
+      elements: allElements,
       originalWords: allWords,
       editedTranscript: transcriptText,
     })
   },
 
   removeClip: (clipId) => {
-    const { clips, originalWords } = get()
+    const { clips, originalWords, elements } = get()
     const newClips = clips.filter(c => c.clip.id !== clipId)
     const newWords = originalWords.filter(w => w.clipId !== clipId)
-    const transcriptText = newClips
-      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
-      .join('\n')
+    const newElements = elements.filter(el => el.clipId !== clipId)
+    
+    // Build transcript text including silence tokens
+    const clipElements = newClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
 
     set({
       clips: newClips,
       originalWords: newWords,
+      elements: newElements,
       editedTranscript: transcriptText,
     })
   },
@@ -240,34 +423,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   updateClipTranscript: (clipId, transcript) => {
     const { clips } = get()
-    const updatedClips = clips.map(c => {
+    
+    // Find the clip index and calculate cumulative offset
+    const clipIndex = clips.findIndex(c => c.clip.id === clipId)
+    let cumulativeOffset = 0
+    for (let i = 0; i < clipIndex; i++) {
+      cumulativeOffset += clips[i].clip.duration_ms || 0
+    }
+    
+    const updatedClips = clips.map((c, idx) => {
       if (c.clip.id === clipId) {
-        const words: EditorWord[] = []
-        if (transcript.content?.words) {
-          transcript.content.words.forEach((word, wordIndex) => {
-            words.push({
-              text: word.text,
-              start_ms: word.start_ms,
-              end_ms: word.end_ms,
-              clipId,
-              clipIndex: c.clip.order_index,
-              originalIndex: wordIndex,
-              isDeleted: false,
-            })
-          })
-        }
-        return { ...c, transcript, words }
+        const transcriptWords = transcript.content?.words || []
+        const clipDuration = c.clip.duration_ms || 0
+        
+        // Build elements with silence detection
+        const elements = buildElementsFromWords(
+          transcriptWords,
+          clipId,
+          idx,
+          cumulativeOffset,
+          clipDuration
+        )
+
+        // Also build legacy words array for backward compatibility
+        const words = elements
+          .filter(el => el.type === 'word')
+          .map(elementToWord)
+
+        return { ...c, transcript, words, elements }
       }
       return c
     })
 
+    const allElements = updatedClips.flatMap(c => c.elements)
     const allWords = updatedClips.flatMap(c => c.words)
-    const transcriptText = updatedClips
-      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
-      .join('\n')
+    
+    // Build transcript text including silence tokens
+    const clipElements = updatedClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
 
     set({
       clips: updatedClips,
+      elements: allElements,
       originalWords: allWords,
       editedTranscript: transcriptText,
     })
@@ -299,6 +496,218 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ captionStyle: { ...captionStyle, ...style } })
   },
 
+  // Element actions for transcript-driven editing
+  markElementsDeleted: (elementIds) => {
+    const { clips, elements } = get()
+    const idSet = new Set(elementIds)
+    
+    // Update elements in the flat array
+    const updatedElements = elements.map(el => 
+      idSet.has(el.id) ? { ...el, isDeleted: true } : el
+    )
+    
+    // Update elements in each clip
+    const updatedClips = clips.map(c => ({
+      ...c,
+      elements: c.elements.map(el => 
+        idSet.has(el.id) ? { ...el, isDeleted: true } : el
+      ),
+      words: c.words.map(w => {
+        // Find the corresponding element
+        const matchingElement = c.elements.find(
+          el => el.type === 'word' && el.originalIndex === w.originalIndex
+        )
+        if (matchingElement && idSet.has(matchingElement.id)) {
+          return { ...w, isDeleted: true }
+        }
+        return w
+      }),
+    }))
+    
+    // Rebuild transcript text
+    const clipElements = updatedClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
+    
+    set({
+      clips: updatedClips,
+      elements: updatedElements,
+      originalWords: updatedClips.flatMap(c => c.words),
+      editedTranscript: transcriptText,
+    })
+  },
+
+  restoreElements: (elementIds) => {
+    const { clips, elements } = get()
+    const idSet = new Set(elementIds)
+    
+    // Update elements in the flat array
+    const updatedElements = elements.map(el => 
+      idSet.has(el.id) ? { ...el, isDeleted: false } : el
+    )
+    
+    // Update elements in each clip
+    const updatedClips = clips.map(c => ({
+      ...c,
+      elements: c.elements.map(el => 
+        idSet.has(el.id) ? { ...el, isDeleted: false } : el
+      ),
+      words: c.words.map(w => {
+        // Find the corresponding element
+        const matchingElement = c.elements.find(
+          el => el.type === 'word' && el.originalIndex === w.originalIndex
+        )
+        if (matchingElement && idSet.has(matchingElement.id)) {
+          return { ...w, isDeleted: false }
+        }
+        return w
+      }),
+    }))
+    
+    // Rebuild transcript text
+    const clipElements = updatedClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
+    
+    set({
+      clips: updatedClips,
+      elements: updatedElements,
+      originalWords: updatedClips.flatMap(c => c.words),
+      editedTranscript: transcriptText,
+    })
+  },
+
+  // Annotation actions
+  addAnnotation: (annotation) => {
+    const { annotations, editHistory, historyIndex } = get()
+    
+    // Add the annotation
+    set({ annotations: [...annotations, annotation] })
+    
+    // Record in history (truncate any redo history)
+    const newHistory = historyIndex === -1 
+      ? editHistory 
+      : editHistory.slice(0, historyIndex + 1)
+    
+    set({
+      editHistory: [...newHistory, {
+        id: `hist_${Date.now()}`,
+        type: 'add_annotation',
+        timestamp: Date.now(),
+        annotation,
+      }],
+      historyIndex: -1,
+    })
+  },
+
+  removeAnnotation: (annotationId) => {
+    const { annotations, editHistory, historyIndex } = get()
+    const annotation = annotations.find(a => a.id === annotationId)
+    
+    if (!annotation) return
+    
+    set({ annotations: annotations.filter(a => a.id !== annotationId) })
+    
+    // Record in history
+    const newHistory = historyIndex === -1 
+      ? editHistory 
+      : editHistory.slice(0, historyIndex + 1)
+    
+    set({
+      editHistory: [...newHistory, {
+        id: `hist_${Date.now()}`,
+        type: 'remove_annotation',
+        timestamp: Date.now(),
+        annotation,
+      }],
+      historyIndex: -1,
+    })
+  },
+
+  updateAnnotation: (annotationId, updates) => {
+    const { annotations } = get()
+    set({
+      annotations: annotations.map(a =>
+        a.id === annotationId ? { ...a, ...updates } : a
+      ),
+    })
+  },
+
+  // Edit history actions
+  pushEditAction: (action) => {
+    const { editHistory, historyIndex } = get()
+    
+    // Truncate any redo history
+    const newHistory = historyIndex === -1 
+      ? editHistory 
+      : editHistory.slice(0, historyIndex + 1)
+    
+    // Limit history size to prevent memory issues
+    const MAX_HISTORY = 100
+    const trimmedHistory = newHistory.length >= MAX_HISTORY
+      ? newHistory.slice(-MAX_HISTORY + 1)
+      : newHistory
+    
+    set({
+      editHistory: [...trimmedHistory, action],
+      historyIndex: -1,
+    })
+  },
+
+  undo: () => {
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations } = get()
+    
+    // Calculate current position
+    const currentIndex = historyIndex === -1 ? editHistory.length - 1 : historyIndex
+    
+    if (currentIndex < 0) return // Nothing to undo
+    
+    const action = editHistory[currentIndex]
+    
+    // Reverse the action
+    if (action.type === 'delete' && action.elementIds) {
+      // Restore deleted elements
+      restoreElements(action.elementIds)
+    } else if (action.type === 'restore' && action.elementIds) {
+      // Re-delete restored elements
+      markElementsDeleted(action.elementIds)
+    } else if (action.type === 'add_annotation' && action.annotation) {
+      // Remove added annotation
+      set({ annotations: annotations.filter(a => a.id !== action.annotation!.id) })
+    } else if (action.type === 'remove_annotation' && action.annotation) {
+      // Re-add removed annotation
+      set({ annotations: [...annotations, action.annotation] })
+    }
+    
+    set({ historyIndex: currentIndex - 1 })
+  },
+
+  redo: () => {
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations } = get()
+    
+    // Calculate next position
+    const nextIndex = historyIndex + 1
+    
+    if (nextIndex >= editHistory.length) return // Nothing to redo
+    
+    const action = editHistory[nextIndex]
+    
+    // Re-apply the action
+    if (action.type === 'delete' && action.elementIds) {
+      markElementsDeleted(action.elementIds)
+    } else if (action.type === 'restore' && action.elementIds) {
+      restoreElements(action.elementIds)
+    } else if (action.type === 'add_annotation' && action.annotation) {
+      set({ annotations: [...annotations, action.annotation] })
+    } else if (action.type === 'remove_annotation' && action.annotation) {
+      set({ annotations: annotations.filter(a => a.id !== action.annotation!.id) })
+    }
+    
+    set({ historyIndex: nextIndex === editHistory.length - 1 ? -1 : nextIndex })
+  },
+
+  clearHistory: () => {
+    set({ editHistory: [], historyIndex: -1 })
+  },
+
   getClipAtTime: (ms) => {
     const { clips } = get()
     let cumulativeTime = 0
@@ -317,6 +726,76 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   getWordAtTime: (ms) => {
     const { originalWords } = get()
     return originalWords.find(w => ms >= w.start_ms && ms < w.end_ms) || null
+  },
+
+  getElementAtTime: (ms) => {
+    const { elements } = get()
+    return elements.find(el => !el.isDeleted && ms >= el.start_ms && ms < el.end_ms) || null
+  },
+
+  getElementsInRange: (startMs, endMs) => {
+    const { elements } = get()
+    return elements.filter(el => 
+      !el.isDeleted && 
+      ((el.start_ms >= startMs && el.start_ms < endMs) ||
+       (el.end_ms > startMs && el.end_ms <= endMs) ||
+       (el.start_ms <= startMs && el.end_ms >= endMs))
+    )
+  },
+
+  getEffectiveTimeRanges: () => {
+    const { clips } = get()
+    const ranges: EffectiveTimeRange[] = []
+    
+    for (const clipData of clips) {
+      // Get non-deleted elements for this clip, sorted by time
+      const activeElements = clipData.elements
+        .filter(el => !el.isDeleted)
+        .sort((a, b) => a.start_ms - b.start_ms)
+      
+      if (activeElements.length === 0) continue
+      
+      // Calculate cumulative offset to convert global time back to clip-local time
+      let cumulativeOffset = 0
+      for (const c of clips) {
+        if (c.clip.id === clipData.clip.id) break
+        cumulativeOffset += c.clip.duration_ms || 0
+      }
+      
+      // Group consecutive elements into ranges
+      let currentRange: { startMs: number; endMs: number } | null = null
+      
+      for (const el of activeElements) {
+        const localStartMs = el.start_ms - cumulativeOffset
+        const localEndMs = el.end_ms - cumulativeOffset
+        
+        if (currentRange === null) {
+          currentRange = { startMs: localStartMs, endMs: localEndMs }
+        } else if (localStartMs <= currentRange.endMs + 50) {
+          // Extend current range (50ms tolerance for small gaps)
+          currentRange.endMs = localEndMs
+        } else {
+          // Start a new range
+          ranges.push({
+            clipId: clipData.clip.id,
+            startMs: currentRange.startMs,
+            endMs: currentRange.endMs,
+          })
+          currentRange = { startMs: localStartMs, endMs: localEndMs }
+        }
+      }
+      
+      // Don't forget the last range
+      if (currentRange !== null) {
+        ranges.push({
+          clipId: clipData.clip.id,
+          startMs: currentRange.startMs,
+          endMs: currentRange.endMs,
+        })
+      }
+    }
+    
+    return ranges
   },
 
   getTotalDuration: () => {

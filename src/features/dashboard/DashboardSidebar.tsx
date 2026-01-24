@@ -26,14 +26,14 @@ export function DashboardSidebar() {
   return (
     <aside
       className={cn(
-        "h-screen flex flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300",
+        "h-screen flex flex-col border-r border-sidebar-border bg-sidebar transition-all duration-300 overflow-hidden",
         isCollapsed ? "w-16" : "w-64",
       )}
     >
       {/* Logo & Toggle */}
       <div
         className={cn(
-          "flex items-center px-4 py-6 mb-2",
+          "flex items-center px-4 py-6 mb-2 shrink-0",
           isCollapsed ? "justify-center" : "justify-between",
         )}
       >
@@ -64,7 +64,7 @@ export function DashboardSidebar() {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 space-y-1">
+      <nav className="flex-1 px-3 space-y-1 overflow-auto min-h-0">
         <Link
           href="/dashboard"
           className={cn(
@@ -89,7 +89,7 @@ export function DashboardSidebar() {
       </nav>
 
       {/* Bottom section */}
-      <div className="p-4 space-y-2">
+      <div className="p-4 space-y-2 shrink-0 mt-auto">
         <Link
           href="/dashboard/settings"
           className={cn(

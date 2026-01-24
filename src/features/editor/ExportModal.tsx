@@ -31,7 +31,7 @@ interface ExportModalProps {
 }
 
 export function ExportModal({ open, onOpenChange }: ExportModalProps) {
-  const { project, clips, segments, captionStyle, captionsEnabled } = useEditorStore()
+  const { project, clips, segments, captionStyle, captionsEnabled, getEffectiveTimeRanges } = useEditorStore()
 
   const [options, setOptions] = useState<ExportOptions>({
     quality: 'standard',
@@ -82,37 +82,59 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       const { exportVideo } = await import('@/server/video/ffmpeg')
       const supabase = createClient()
 
-      // Prepare clips with signed URLs for secure access
-      const clipData = await Promise.all(
-        clips.map(async (c, index) => {
-          // Use local URL if available, otherwise get signed URL
-          let url = c.localUrl
-          
-          if (!url) {
-            const { data, error } = await supabase.storage
-              .from('videos')
-              .createSignedUrl(c.clip.file_path, 3600) // 1 hour expiry
-            
-            if (error) {
-              console.error('[Export] Failed to create signed URL:', error)
-              // Fall back to public URL
-              const { data: publicData } = supabase.storage
-                .from('videos')
-                .getPublicUrl(c.clip.file_path)
-              url = publicData.publicUrl
-            } else {
-              url = data.signedUrl
-            }
-          }
+      // Get effective time ranges (accounts for deleted elements)
+      const effectiveRanges = getEffectiveTimeRanges()
+      
+      // Group ranges by clipId to prepare clip data
+      const rangesByClip = new Map<string, Array<{ startMs: number; endMs: number }>>()
+      for (const range of effectiveRanges) {
+        const existing = rangesByClip.get(range.clipId) || []
+        existing.push({ startMs: range.startMs, endMs: range.endMs })
+        rangesByClip.set(range.clipId, existing)
+      }
 
-          return {
-            url,
-            startMs: 0,
-            endMs: c.clip.duration_ms || 0,
-            filename: `clip_${index}.mp4`,
+      // Prepare clips with signed URLs for secure access
+      // Each effective range becomes a separate clip segment for export
+      let segmentIndex = 0
+      const clipData: Array<{ url: string; startMs: number; endMs: number; filename: string }> = []
+      
+      for (const c of clips) {
+        const ranges = rangesByClip.get(c.clip.id) || []
+        
+        // Skip clips with no active ranges (all content deleted)
+        if (ranges.length === 0) continue
+        
+        // Use local URL if available, otherwise get signed URL
+        let url = c.localUrl
+        
+        if (!url) {
+          const { data, error } = await supabase.storage
+            .from('videos')
+            .createSignedUrl(c.clip.file_path, 3600) // 1 hour expiry
+          
+          if (error) {
+            console.error('[Export] Failed to create signed URL:', error)
+            // Fall back to public URL
+            const { data: publicData } = supabase.storage
+              .from('videos')
+              .getPublicUrl(c.clip.file_path)
+            url = publicData.publicUrl
+          } else {
+            url = data.signedUrl
           }
-        })
-      )
+        }
+
+        // Add a segment for each effective range in this clip
+        for (const range of ranges) {
+          clipData.push({
+            url,
+            startMs: range.startMs,
+            endMs: range.endMs,
+            filename: `segment_${segmentIndex}.mp4`,
+          })
+          segmentIndex++
+        }
+      }
 
       // Export video
       const blob = await exportVideo(
