@@ -46,7 +46,9 @@ export default async function HomePage() {
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 text-primary mb-4">
               <Film className="h-6 w-6" />
             </div>
-            <h3 className="text-lg font-semibold mb-2">Script-Driven Editing</h3>
+            <h3 className="text-lg font-semibold mb-2">
+              Script-Driven Editing
+            </h3>
             <p className="text-muted-foreground">
               Edit your video by editing the transcript. Delete text to remove
               footage, rearrange to reorder clips.
@@ -66,7 +68,9 @@ export default async function HomePage() {
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-primary/10 text-primary mb-4">
               <Zap className="h-6 w-6" />
             </div>
-            <h3 className="text-lg font-semibold mb-2">4+ Hours to 30 Minutes</h3>
+            <h3 className="text-lg font-semibold mb-2">
+              4+ Hours to 30 Minutes
+            </h3>
             <p className="text-muted-foreground">
               Reduce the editing bottleneck that prevents creators from posting
               consistently.
@@ -82,5 +86,5 @@ export default async function HomePage() {
         </div>
       </footer>
     </div>
-  )
+  );
 }

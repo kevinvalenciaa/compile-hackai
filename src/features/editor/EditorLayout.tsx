@@ -1,26 +1,31 @@
-'use client'
+"use client";
 
-import { useEffect, useState } from 'react'
-import { useEditorStore } from '@/shared/stores/editorStore'
-import { EditorHeader } from './EditorHeader'
-import { MediaBrowser } from './MediaBrowser'
-import { ScriptEditor } from './ScriptEditor'
-import { Timeline } from './Timeline'
-import { Preview } from './Preview'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/components/ui/tabs'
+import { useEffect, useState } from "react";
+import { useEditorStore } from "@/shared/stores/editorStore";
+import { EditorHeader } from "./EditorHeader";
+import { MediaBrowser } from "./MediaBrowser";
+import { ScriptEditor } from "./ScriptEditor";
+import { Timeline } from "./Timeline";
+import { Preview } from "./Preview";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/shared/components/ui/tabs";
 import {
   ResizablePanelGroup,
   ResizablePanel,
   ResizableHandle,
-} from '@/shared/components/ui/resizable'
-import { Button } from '@/shared/components/ui/button'
-import { PanelLeftClose, PanelLeft } from 'lucide-react'
-import type { Project, Clip, Segment, Transcript } from '@/shared/types'
+} from "@/shared/components/ui/resizable";
+import { Button } from "@/shared/components/ui/button";
+import { PanelLeftClose, PanelLeft } from "lucide-react";
+import type { Project, Clip, Segment, Transcript } from "@/shared/types";
 
 interface EditorLayoutProps {
-  project: Project
-  initialClips: (Clip & { transcript: Transcript | null })[]
-  initialSegments: Segment[]
+  project: Project;
+  initialClips: (Clip & { transcript: Transcript | null })[];
+  initialSegments: Segment[];
 }
 
 export function EditorLayout({
@@ -28,12 +33,12 @@ export function EditorLayout({
   initialClips,
   initialSegments,
 }: EditorLayoutProps) {
-  const { initializeEditor, activeTab, setActiveTab } = useEditorStore()
-  const [isMediaCollapsed, setIsMediaCollapsed] = useState(false)
+  const { initializeEditor, activeTab, setActiveTab } = useEditorStore();
+  const [isMediaCollapsed, setIsMediaCollapsed] = useState(false);
 
   useEffect(() => {
-    initializeEditor(project, initialClips, initialSegments)
-  }, [project, initialClips, initialSegments, initializeEditor])
+    initializeEditor(project, initialClips, initialSegments);
+  }, [project, initialClips, initialSegments, initializeEditor]);
 
   return (
     <div className="h-screen flex flex-col bg-background">
@@ -46,15 +51,17 @@ export function EditorLayout({
             <>
               <ResizablePanel defaultSize={15} minSize={10} maxSize={25}>
                 <div className="h-full flex flex-col">
-                  <div className="flex items-center justify-between p-2 border-b">
-                    <span className="text-sm font-medium px-2">Media</span>
+                  <div className="flex items-center justify-between px-3 py-2 border-b border-border/40 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+                    <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-1">
+                      Media Assets
+                    </span>
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7"
+                      className="h-6 w-6 text-muted-foreground hover:text-foreground"
                       onClick={() => setIsMediaCollapsed(true)}
                     >
-                      <PanelLeftClose className="h-4 w-4" />
+                      <PanelLeftClose className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                   <div className="flex-1 overflow-hidden">
@@ -84,11 +91,16 @@ export function EditorLayout({
           <ResizablePanel defaultSize={55} minSize={40}>
             <Tabs
               value={activeTab}
-              onValueChange={(v) => setActiveTab(v as 'script' | 'timeline' | 'preview')}
+              onValueChange={(v) =>
+                setActiveTab(v as "script" | "timeline" | "preview")
+              }
               className="h-full flex flex-col gap-0"
             >
               <div className="flex items-stretch bg-background border-b">
-                <TabsList variant="line" className="h-auto p-0 bg-transparent gap-0">
+                <TabsList
+                  variant="line"
+                  className="h-auto p-0 bg-transparent gap-0"
+                >
                   <TabsTrigger
                     value="script"
                     className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
@@ -105,11 +117,17 @@ export function EditorLayout({
                 </TabsList>
               </div>
 
-              <TabsContent value="script" className="flex-1 m-0 overflow-hidden bg-background">
+              <TabsContent
+                value="script"
+                className="flex-1 m-0 overflow-hidden bg-background"
+              >
                 <ScriptEditor />
               </TabsContent>
 
-              <TabsContent value="timeline" className="flex-1 m-0 overflow-hidden bg-background">
+              <TabsContent
+                value="timeline"
+                className="flex-1 m-0 overflow-hidden bg-background"
+              >
                 <Timeline />
               </TabsContent>
             </Tabs>
@@ -124,5 +142,5 @@ export function EditorLayout({
         </ResizablePanelGroup>
       </div>
     </div>
-  )
+  );
 }

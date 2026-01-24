@@ -1,17 +1,17 @@
-import { ProjectGrid } from '@/features/dashboard/ProjectGrid'
-import { NewProjectDialog } from '@/features/dashboard/NewProjectDialog'
-import { MOCK_PROJECTS, IS_MOCK_MODE } from '@/config/data'
-import type { Project } from '@/shared/types'
+import { ProjectGrid } from "@/features/dashboard/ProjectGrid";
+import { NewProjectDialog } from "@/features/dashboard/NewProjectDialog";
+import { MOCK_PROJECTS, IS_MOCK_MODE } from "@/config/data";
+import type { Project } from "@/shared/types";
 
 // For real mode, import and use Supabase
 // import { createClient } from '@/database/server'
 
 export default async function DashboardPage() {
-  let projects: Project[] = []
+  let projects: Project[] = [];
 
   if (IS_MOCK_MODE) {
     // Use mock data
-    projects = MOCK_PROJECTS
+    projects = MOCK_PROJECTS;
   } else {
     // TODO: Uncomment when integrations are ready
     // const supabase = await createClient()
@@ -23,23 +23,23 @@ export default async function DashboardPage() {
   }
 
   return (
-    <div className="h-full p-4">
-      <div className="h-full bg-background rounded-2xl shadow-sm border">
-        {/* Content */}
-        <div className="p-8">
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <h2 className="text-3xl font-bold tracking-tight">Projects</h2>
-              <p className="text-muted-foreground mt-1">
-                Create and manage your YouTube video projects
-              </p>
-            </div>
-            <NewProjectDialog />
+    <div className="h-full w-full">
+      {/* Content */}
+      <div className="p-8 max-w-[1600px] mx-auto">
+        <div className="flex items-center justify-between mb-10">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight text-foreground">
+              Projects
+            </h2>
+            <p className="text-muted-foreground text-sm mt-1">
+              Create and manage your video projects
+            </p>
           </div>
-
-          <ProjectGrid projects={projects} />
+          <NewProjectDialog />
         </div>
+
+        <ProjectGrid projects={projects} />
       </div>
     </div>
-  )
+  );
 }
