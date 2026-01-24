@@ -102,6 +102,10 @@ export interface SegmentProperties {
   // For transition segments
   transitionType?: TransitionType
   duration?: number
+
+  // For style-applied segments
+  styleProfileId?: string
+  behindSubjectMask?: boolean
 }
 
 export interface CaptionStyle {
@@ -127,7 +131,7 @@ export interface AgentLog {
   created_at: string
 }
 
-export type AgentType = 'caption' | 'broll' | 'thumbnail' | 'transition' | 'clone'
+export type AgentType = 'caption' | 'broll' | 'thumbnail' | 'transition' | 'style'
 
 export type AgentStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
@@ -190,3 +194,6 @@ export interface UploadResponse {
 export interface TranscriptionResponse {
   transcript: Transcript
 }
+
+// Style types (for video style cloning feature)
+export * from './style'

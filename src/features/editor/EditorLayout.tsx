@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { useBrollStore } from "@/shared/stores/brollStore";
+import { useStyleStore } from "@/shared/stores/styleStore";
 import { EditorHeader } from "./EditorHeader";
 import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
 import { Timeline } from "./Timeline";
 import { Preview } from "./Preview";
 import { BrollGalleryPanel } from "./BrollGalleryPanel";
+import { StylePanel } from "./StylePanel";
 import {
   Tabs,
   TabsContent,
@@ -38,6 +40,7 @@ export function EditorLayout({
 }: EditorLayoutProps) {
   const { initializeEditor, activeTab, setActiveTab } = useEditorStore();
   const { isPanelOpen: isBrollPanelOpen } = useBrollStore();
+  const { isPanelOpen: isStylePanelOpen } = useStyleStore();
   const [isMediaCollapsed, setIsMediaCollapsed] = useState(false);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
 
@@ -190,6 +193,18 @@ export function EditorLayout({
           )}
         >
           {isBrollPanelOpen && <BrollGalleryPanel />}
+        </div>
+
+        {/* Style Cloning Panel - Slides in from right */}
+        <div
+          className={cn(
+            "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
+            isStylePanelOpen
+              ? "translate-x-0 opacity-100"
+              : "translate-x-full opacity-0 w-0 border-0"
+          )}
+        >
+          {isStylePanelOpen && <StylePanel />}
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { useCallback, useRef, useEffect, useState, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { useAIChatStore } from "@/shared/stores/aiChatStore";
+import { useStyleStore } from "@/shared/stores/styleStore";
 import { StreamingResponse } from "./StreamingResponse";
 import { InlineBrollGallery } from "./InlineBrollGallery";
 import { Button } from "@/shared/components/ui/button";
@@ -15,6 +16,7 @@ import {
   Loader2,
   X,
   StopCircle,
+  Palette,
 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
@@ -26,6 +28,7 @@ const AGENTS = [
   { id: "caption", label: "@caption", description: "Generate or style captions" },
   { id: "thumbnail", label: "@thumbnail", description: "Generate video thumbnails" },
   { id: "transition", label: "@transition", description: "Add transitions between clips" },
+  { id: "style", label: "@style", description: "Apply style presets (e.g., @style omgadrian)", icon: Palette },
 ];
 
 // Dynamic import for Monaco to avoid SSR issues
@@ -68,6 +71,8 @@ export function ScriptEditor() {
     abortStream,
     setAgentExecuting,
   } = useAIChatStore();
+
+  const { openPanel: openStylePanel } = useStyleStore();
 
   // B-roll inline gallery state
   const [showBrollGallery, setShowBrollGallery] = useState(false);
@@ -417,6 +422,16 @@ export function ScriptEditor() {
     }
   }, [playheadPosition, originalWords, editedTranscript]);
 
+  // Handle style trigger - opens the style panel
+  const handleStyleTrigger = useCallback(
+    (query?: string) => {
+      // If query contains a preset name like "omgadrian", we could pre-select it
+      // For now, just open the panel
+      openStylePanel("library");
+    },
+    [openStylePanel]
+  );
+
   // Handle streaming chat
   const handleStreamingChat = useCallback(
     async (prompt: string) => {
@@ -465,6 +480,9 @@ export function ScriptEditor() {
             if (data.agentType === "b_roll") {
               // Always use selected text as the search query
               handleBrollTrigger(selectedText);
+            } else if (data.agentType === "style") {
+              // Open the style panel
+              handleStyleTrigger(data.query);
             } else {
               setAgentExecuting(true, data.agentType);
               // Execute other agents via the agent API
@@ -547,6 +565,7 @@ export function ScriptEditor() {
       appendStreamContent,
       setError,
       handleBrollTrigger,
+      handleStyleTrigger,
       setAgentExecuting,
     ]
   );
@@ -559,19 +578,26 @@ export function ScriptEditor() {
     setPromptValue("");
 
     // Check for direct agent commands
-    const agentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition)\s*(.*)?$/i);
+    const agentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition|style)\s*(.*)?$/i);
     if (agentMatch) {
-      const [, agentType] = agentMatch;
-      if (agentType.toLowerCase() === "b_roll") {
+      const [, agentType, query] = agentMatch;
+      const normalizedType = agentType.toLowerCase();
+
+      if (normalizedType === "b_roll") {
         // Always use the selected text as the search query for @b_roll
         handleBrollTrigger(selectedText);
+        return;
+      }
+
+      if (normalizedType === "style") {
+        handleStyleTrigger(query);
         return;
       }
     }
 
     // Otherwise, use streaming chat
     handleStreamingChat(prompt);
-  }, [promptValue, selectedText, handleBrollTrigger, handleStreamingChat]);
+  }, [promptValue, selectedText, handleBrollTrigger, handleStyleTrigger, handleStreamingChat]);
 
   // Handle response accept
   const handleAcceptResponse = useCallback(

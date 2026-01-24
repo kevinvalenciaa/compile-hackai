@@ -1,0 +1,321 @@
+import { create } from 'zustand'
+import type {
+  StyleProfile,
+  StyleAnalysisProgress,
+  StyleApplicationOptions,
+  DEFAULT_APPLICATION_OPTIONS,
+} from '@/shared/types/style'
+
+type PanelTab = 'library' | 'analyze' | 'preview'
+
+interface StyleState {
+  // Panel state
+  isPanelOpen: boolean
+  activeTab: PanelTab
+
+  // Profiles
+  profiles: StyleProfile[]
+  presets: StyleProfile[]
+  selectedProfileId: string | null
+  hoveredProfileId: string | null
+  isLoading: boolean
+  error: string | null
+
+  // Analysis state
+  isAnalyzing: boolean
+  analysisProgress: StyleAnalysisProgress | null
+  analysisVideoUrl: string
+
+  // Application state
+  isApplying: boolean
+  applicationOptions: StyleApplicationOptions
+
+  // Actions
+  openPanel: (tab?: PanelTab) => void
+  closePanel: () => void
+  setActiveTab: (tab: PanelTab) => void
+  fetchProfiles: () => Promise<void>
+  selectProfile: (id: string | null) => void
+  hoverProfile: (id: string | null) => void
+  getSelectedProfile: () => StyleProfile | null
+  setAnalysisVideoUrl: (url: string) => void
+  analyzeVideo: (videoUrl: string, name: string) => Promise<StyleProfile | null>
+  applyProfile: (profileId: string, projectId: string) => Promise<boolean>
+  setApplicationOption: <K extends keyof StyleApplicationOptions>(
+    key: K,
+    value: StyleApplicationOptions[K]
+  ) => void
+  deleteProfile: (id: string) => Promise<boolean>
+  reset: () => void
+}
+
+const defaultApplicationOptions: StyleApplicationOptions = {
+  applyCaptions: true,
+  applyColorGrading: true,
+  applyPacing: false,
+  applyTextBehindSubject: true,
+  intensity: 1.0,
+}
+
+export const useStyleStore = create<StyleState>((set, get) => ({
+  // Initial state
+  isPanelOpen: false,
+  activeTab: 'library',
+  profiles: [],
+  presets: [],
+  selectedProfileId: null,
+  hoveredProfileId: null,
+  isLoading: false,
+  error: null,
+  isAnalyzing: false,
+  analysisProgress: null,
+  analysisVideoUrl: '',
+  isApplying: false,
+  applicationOptions: defaultApplicationOptions,
+
+  // Actions
+  openPanel: (tab = 'library') => {
+    set({
+      isPanelOpen: true,
+      activeTab: tab,
+      error: null,
+    })
+
+    // Auto-fetch profiles when panel opens
+    get().fetchProfiles()
+  },
+
+  closePanel: () => {
+    set({
+      isPanelOpen: false,
+      selectedProfileId: null,
+      hoveredProfileId: null,
+      error: null,
+      analysisProgress: null,
+      analysisVideoUrl: '',
+    })
+  },
+
+  setActiveTab: (tab) => {
+    set({ activeTab: tab, error: null })
+  },
+
+  fetchProfiles: async () => {
+    set({ isLoading: true, error: null })
+
+    try {
+      const response = await fetch('/api/style')
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to fetch style profiles')
+      }
+
+      const data = await response.json()
+
+      set({
+        profiles: data.profiles || [],
+        presets: data.presets || [],
+        isLoading: false,
+      })
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to fetch profiles',
+        isLoading: false,
+      })
+    }
+  },
+
+  selectProfile: (id) => {
+    set({ selectedProfileId: id })
+  },
+
+  hoverProfile: (id) => {
+    set({ hoveredProfileId: id })
+  },
+
+  getSelectedProfile: () => {
+    const { profiles, presets, selectedProfileId } = get()
+    if (!selectedProfileId) return null
+
+    // Search in both presets and user profiles
+    const allProfiles = [...presets, ...profiles]
+    return allProfiles.find((p) => p.id === selectedProfileId) || null
+  },
+
+  setAnalysisVideoUrl: (url) => {
+    set({ analysisVideoUrl: url })
+  },
+
+  analyzeVideo: async (videoUrl, name) => {
+    set({
+      isAnalyzing: true,
+      analysisProgress: {
+        stage: 'uploading',
+        progress: 0,
+        message: 'Starting analysis...',
+      },
+      error: null,
+    })
+
+    try {
+      const response = await fetch('/api/style/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoUrl, name }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to analyze video')
+      }
+
+      const data = await response.json()
+
+      if (data.success && data.profile) {
+        set((state) => ({
+          isAnalyzing: false,
+          analysisProgress: {
+            stage: 'complete',
+            progress: 100,
+            message: 'Style profile created!',
+          },
+          profiles: [data.profile, ...state.profiles],
+          selectedProfileId: data.profile.id,
+          activeTab: 'preview',
+        }))
+
+        return data.profile
+      } else {
+        throw new Error(data.error || 'Analysis failed')
+      }
+    } catch (error) {
+      set({
+        isAnalyzing: false,
+        analysisProgress: {
+          stage: 'error',
+          progress: 0,
+          message: error instanceof Error ? error.message : 'Analysis failed',
+        },
+        error: error instanceof Error ? error.message : 'Failed to analyze video',
+      })
+      return null
+    }
+  },
+
+  applyProfile: async (profileId, projectId) => {
+    const { applicationOptions } = get()
+
+    set({ isApplying: true, error: null })
+
+    try {
+      const response = await fetch('/api/agents/style', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          params: {
+            action: 'apply',
+            profileId,
+          },
+          options: applicationOptions,
+        }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to apply style')
+      }
+
+      const data = await response.json()
+
+      set({ isApplying: false })
+
+      return data.success || false
+    } catch (error) {
+      set({
+        isApplying: false,
+        error: error instanceof Error ? error.message : 'Failed to apply style',
+      })
+      return false
+    }
+  },
+
+  setApplicationOption: (key, value) => {
+    set((state) => ({
+      applicationOptions: {
+        ...state.applicationOptions,
+        [key]: value,
+      },
+    }))
+  },
+
+  deleteProfile: async (id) => {
+    set({ error: null })
+
+    try {
+      const response = await fetch(`/api/style/${id}`, {
+        method: 'DELETE',
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to delete profile')
+      }
+
+      set((state) => ({
+        profiles: state.profiles.filter((p) => p.id !== id),
+        selectedProfileId:
+          state.selectedProfileId === id ? null : state.selectedProfileId,
+      }))
+
+      return true
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to delete profile',
+      })
+      return false
+    }
+  },
+
+  reset: () => {
+    set({
+      isPanelOpen: false,
+      activeTab: 'library',
+      profiles: [],
+      presets: [],
+      selectedProfileId: null,
+      hoveredProfileId: null,
+      isLoading: false,
+      error: null,
+      isAnalyzing: false,
+      analysisProgress: null,
+      analysisVideoUrl: '',
+      isApplying: false,
+      applicationOptions: defaultApplicationOptions,
+    })
+  },
+}))
+
+// Helper to get analysis stage description
+export function getAnalysisStageLabel(stage: string): string {
+  const labels: Record<string, string> = {
+    uploading: 'Preparing video...',
+    extracting_frames: 'Extracting frames...',
+    analyzing_captions: 'Analyzing captions...',
+    analyzing_colors: 'Analyzing colors...',
+    detecting_cuts: 'Detecting cuts...',
+    generating_masks: 'Generating masks...',
+    complete: 'Complete!',
+    error: 'Analysis failed',
+  }
+  return labels[stage] || stage
+}
+
+// Helper to get pacing description
+export function getPacingDescription(cutsPerMinute: number): string {
+  if (cutsPerMinute >= 50) return 'High-energy'
+  if (cutsPerMinute >= 30) return 'Dynamic'
+  if (cutsPerMinute >= 15) return 'Moderate'
+  return 'Cinematic'
+}
