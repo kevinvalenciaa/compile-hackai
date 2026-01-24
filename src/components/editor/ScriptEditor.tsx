@@ -242,49 +242,6 @@ export function ScriptEditor() {
 
   return (
     <div className="h-full flex flex-col">
-      {/* Toolbar */}
-      <div className="flex items-center gap-2 px-4 py-2 border-b">
-        <DropdownMenu open={showAgentMenu} onOpenChange={setShowAgentMenu}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-2">
-              <Sparkles className="h-4 w-4" />
-              AI Agents
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {AGENTS.map((agent) => (
-              <DropdownMenuItem
-                key={agent.id}
-                onClick={() => handleAgentClick(agent.id)}
-                className="gap-2"
-              >
-                {agent.icon}
-                <span className="font-mono text-sm">{agent.label}</span>
-                <span className="text-muted-foreground text-xs ml-2">
-                  {agent.description}
-                </span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="flex-1" />
-
-        {/* Clip legend */}
-        <div className="flex items-center gap-2">
-          {clips.map((clipData, index) => (
-            <Badge
-              key={clipData.clip.id}
-              variant="outline"
-              className="text-xs"
-              style={{ borderColor: clipData.color, color: clipData.color }}
-            >
-              Clip {index + 1}
-            </Badge>
-          ))}
-        </div>
-      </div>
-
       {/* Editor */}
       <div className="flex-1 relative">
         <Editor
@@ -298,12 +255,12 @@ export function ScriptEditor() {
             lineHeight: 28,
             padding: { top: 16, bottom: 16 },
             wordWrap: 'on',
-            lineNumbers: 'off',
+            lineNumbers: (lineNumber) => `Clip ${lineNumber}`,
             glyphMargin: false,
             folding: false,
-            lineDecorationsWidth: 0,
-            lineNumbersMinChars: 0,
-            renderLineHighlight: 'none',
+            lineDecorationsWidth: 10,
+            lineNumbersMinChars: 9,
+            renderLineHighlight: 'line',
             scrollBeyondLastLine: false,
             automaticLayout: true,
             cursorBlinking: 'smooth',

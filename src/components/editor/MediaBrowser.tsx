@@ -230,9 +230,8 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
   }
 
   return (
-    <div className="h-full flex flex-col border-r bg-muted/30">
-      <div className="p-3 border-b">
-        <h3 className="text-sm font-medium mb-2">Media</h3>
+    <div className="h-full flex flex-col">
+      <div className="p-3">
         <label
           className={`
             flex flex-col items-center justify-center w-full h-24 border-2 border-dashed rounded-lg cursor-pointer

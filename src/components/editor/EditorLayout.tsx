@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useEditorStore } from '@/stores/editorStore'
 import { EditorHeader } from './EditorHeader'
 import { MediaBrowser } from './MediaBrowser'
@@ -13,6 +13,8 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from '@/components/ui/resizable'
+import { Button } from '@/components/ui/button'
+import { PanelLeftClose, PanelLeft } from 'lucide-react'
 import type { Project, Clip, Segment, Transcript } from '@/types'
 
 interface EditorLayoutProps {
@@ -27,6 +29,7 @@ export function EditorLayout({
   initialSegments,
 }: EditorLayoutProps) {
   const { initializeEditor, activeTab, setActiveTab } = useEditorStore()
+  const [isMediaCollapsed, setIsMediaCollapsed] = useState(false)
 
   useEffect(() => {
     initializeEditor(project, initialClips, initialSegments)
@@ -39,11 +42,43 @@ export function EditorLayout({
       <div className="flex-1 overflow-hidden">
         <ResizablePanelGroup direction="horizontal">
           {/* Left Panel - Media Browser */}
-          <ResizablePanel defaultSize={15} minSize={10} maxSize={25}>
-            <MediaBrowser projectId={project.id} />
-          </ResizablePanel>
+          {!isMediaCollapsed && (
+            <>
+              <ResizablePanel defaultSize={15} minSize={10} maxSize={25}>
+                <div className="h-full flex flex-col">
+                  <div className="flex items-center justify-between p-2 border-b">
+                    <span className="text-sm font-medium px-2">Media</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => setIsMediaCollapsed(true)}
+                    >
+                      <PanelLeftClose className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <div className="flex-1 overflow-hidden">
+                    <MediaBrowser projectId={project.id} />
+                  </div>
+                </div>
+              </ResizablePanel>
 
-          <ResizableHandle withHandle />
+              <ResizableHandle withHandle />
+            </>
+          )}
+
+          {isMediaCollapsed && (
+            <div className="flex items-start border-r bg-muted/30">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 m-1"
+                onClick={() => setIsMediaCollapsed(false)}
+              >
+                <PanelLeft className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
 
           {/* Center Panel - Editor Tabs */}
           <ResizablePanel defaultSize={55} minSize={40}>

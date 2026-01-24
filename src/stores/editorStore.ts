@@ -137,9 +137,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     })
 
-    // Build combined transcript text
+    // Build combined transcript text and all words
     const allWords = editorClips.flatMap(c => c.words)
-    const transcriptText = allWords.map(w => w.text).join(' ')
+    const transcriptText = editorClips
+      .map(c => c.words.map(w => w.text).join(' '))
+      .join('\n')
 
     set({
       project,
@@ -192,10 +194,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     const allWords = [...get().originalWords, ...words]
-    const transcriptText = allWords.filter(w => !w.isDeleted).map(w => w.text).join(' ')
+    const updatedClips = [...clips, newClip]
+    const transcriptText = updatedClips
+      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
+      .join('\n')
 
     set({
-      clips: [...clips, newClip],
+      clips: updatedClips,
       originalWords: allWords,
       editedTranscript: transcriptText,
     })
@@ -205,7 +210,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { clips, originalWords } = get()
     const newClips = clips.filter(c => c.clip.id !== clipId)
     const newWords = originalWords.filter(w => w.clipId !== clipId)
-    const transcriptText = newWords.filter(w => !w.isDeleted).map(w => w.text).join(' ')
+    const transcriptText = newClips
+      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
+      .join('\n')
 
     set({
       clips: newClips,
@@ -253,7 +260,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })
 
     const allWords = updatedClips.flatMap(c => c.words)
-    const transcriptText = allWords.filter(w => !w.isDeleted).map(w => w.text).join(' ')
+    const transcriptText = updatedClips
+      .map(c => c.words.filter(w => !w.isDeleted).map(w => w.text).join(' '))
+      .join('\n')
 
     set({
       clips: updatedClips,
