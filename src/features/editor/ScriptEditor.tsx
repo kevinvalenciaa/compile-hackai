@@ -1,44 +1,76 @@
-'use client'
+"use client";
 
-import { useCallback, useRef, useEffect, useState } from 'react'
-import dynamic from 'next/dynamic'
-import { useEditorStore } from '@/shared/stores/editorStore'
-import { Button } from '@/shared/components/ui/button'
-import { Badge } from '@/shared/components/ui/badge'
-import { ScrollArea } from '@/shared/components/ui/scroll-area'
+import { useCallback, useRef, useEffect, useState, useMemo } from "react";
+import dynamic from "next/dynamic";
+import { useEditorStore } from "@/shared/stores/editorStore";
+import { Button } from "@/shared/components/ui/button";
+import { Badge } from "@/shared/components/ui/badge";
+import { ScrollArea } from "@/shared/components/ui/scroll-area";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/shared/components/ui/dropdown-menu'
-import { Sparkles, Type, Film, Image, Wand2, FileText, Send } from 'lucide-react'
-import { Input } from '@/shared/components/ui/input'
-import type * as MonacoEditor from 'monaco-editor'
+} from "@/shared/components/ui/dropdown-menu";
+import {
+  Sparkles,
+  Type,
+  Film,
+  Image,
+  Wand2,
+  FileText,
+  Send,
+} from "lucide-react";
+import { Input } from "@/shared/components/ui/input";
+import { cn } from "@/shared/lib/utils";
+import type * as MonacoEditor from "monaco-editor";
 
 // Dynamic import for Monaco to avoid SSR issues
-const Editor = dynamic(() => import('@monaco-editor/react').then(mod => mod.default), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-full">
-      <div className="text-muted-foreground">Loading editor...</div>
-    </div>
-  ),
-})
+const Editor = dynamic(
+  () => import("@monaco-editor/react").then((mod) => mod.default),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-muted-foreground">Loading editor...</div>
+      </div>
+    ),
+  },
+);
 
 interface AgentOption {
-  id: string
-  label: string
-  icon: React.ReactNode
-  description: string
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  description: string;
 }
 
 const AGENTS: AgentOption[] = [
-  { id: 'caption', label: '@caption', icon: <Type className="h-4 w-4" />, description: 'Generate styled captions' },
-  { id: 'broll', label: '@broll', icon: <Film className="h-4 w-4" />, description: 'Add B-roll footage' },
-  { id: 'thumbnail', label: '@thumbnail', icon: <Image className="h-4 w-4" />, description: 'Generate thumbnail' },
-  { id: 'transition', label: '@transition', icon: <Wand2 className="h-4 w-4" />, description: 'Add transitions' },
-]
+  {
+    id: "caption",
+    label: "@caption",
+    icon: <Type className="h-4 w-4" />,
+    description: "Generate styled captions",
+  },
+  {
+    id: "broll",
+    label: "@broll",
+    icon: <Film className="h-4 w-4" />,
+    description: "Add B-roll footage",
+  },
+  {
+    id: "thumbnail",
+    label: "@thumbnail",
+    icon: <Image className="h-4 w-4" />,
+    description: "Generate thumbnail",
+  },
+  {
+    id: "transition",
+    label: "@transition",
+    icon: <Wand2 className="h-4 w-4" />,
+    description: "Add transitions",
+  },
+];
 
 export function ScriptEditor() {
   const {
@@ -48,100 +80,108 @@ export function ScriptEditor() {
     setPlayheadPosition,
     originalWords,
     playheadPosition,
-  } = useEditorStore()
+  } = useEditorStore();
 
-  const editorRef = useRef<MonacoEditor.editor.IStandaloneCodeEditor | null>(null)
-  const monacoRef = useRef<typeof MonacoEditor | null>(null)
-  const completionProviderRef = useRef<MonacoEditor.IDisposable | null>(null)
-  const containerRef = useRef<HTMLDivElement | null>(null)
-  const [showAgentMenu, setShowAgentMenu] = useState(false)
-  const [cursorPosition, setCursorPosition] = useState<{ line: number; column: number } | null>(null)
-  const [selectionPopup, setSelectionPopup] = useState<{
-    show: boolean
-    x: number
-    y: number
-    selectedText: string
-  }>({ show: false, x: 0, y: 0, selectedText: '' })
-  const [promptValue, setPromptValue] = useState('')
+  const editorRef = useRef<MonacoEditor.editor.IStandaloneCodeEditor | null>(
+    null,
+  );
+  const monacoRef = useRef<typeof MonacoEditor | null>(null);
+  const completionProviderRef = useRef<MonacoEditor.IDisposable | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const selectionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [showAgentMenu, setShowAgentMenu] = useState(false);
+  const [cursorPosition, setCursorPosition] = useState<{
+    line: number;
+    column: number;
+  } | null>(null);
+  const [selectedText, setSelectedText] = useState("");
+  const [promptValue, setPromptValue] = useState("");
 
   // Find current word based on playhead position
   const currentWordIndex = originalWords.findIndex(
-    w => playheadPosition >= w.start_ms && playheadPosition < w.end_ms
-  )
+    (w) => playheadPosition >= w.start_ms && playheadPosition < w.end_ms,
+  );
 
   // Cleanup completion provider on unmount
   useEffect(() => {
     return () => {
       if (completionProviderRef.current) {
-        completionProviderRef.current.dispose()
-        completionProviderRef.current = null
+        completionProviderRef.current.dispose();
+        completionProviderRef.current = null;
       }
-    }
-  }, [])
+      if (selectionTimeoutRef.current) {
+        clearTimeout(selectionTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Handle editor mount
   const handleEditorDidMount = useCallback(
-    (editor: MonacoEditor.editor.IStandaloneCodeEditor, monaco: typeof MonacoEditor) => {
-      editorRef.current = editor
-      monacoRef.current = monaco
+    (
+      editor: MonacoEditor.editor.IStandaloneCodeEditor,
+      monaco: typeof MonacoEditor,
+    ) => {
+      editorRef.current = editor;
+      monacoRef.current = monaco;
 
       // Configure editor theme for dark mode
-      monaco.editor.defineTheme('compile-dark', {
-        base: 'vs-dark',
+      monaco.editor.defineTheme("compile-dark", {
+        base: "vs-dark",
         inherit: true,
         rules: [
-          { token: 'agent', foreground: '3b82f6', fontStyle: 'bold' },
-          { token: 'clip-1', foreground: 'ef4444' },
-          { token: 'clip-2', foreground: 'f97316' },
-          { token: 'clip-3', foreground: 'eab308' },
-          { token: 'clip-4', foreground: '22c55e' },
-          { token: 'clip-5', foreground: '06b6d4' },
+          { token: "agent", foreground: "3b82f6", fontStyle: "bold" },
+          { token: "clip-1", foreground: "ef4444" },
+          { token: "clip-2", foreground: "f97316" },
+          { token: "clip-3", foreground: "eab308" },
+          { token: "clip-4", foreground: "22c55e" },
+          { token: "clip-5", foreground: "06b6d4" },
         ],
         colors: {
-          'editor.background': '#0a0a0a',
-          'editor.foreground': '#fafafa',
-          'editor.lineHighlightBackground': '#1a1a1a',
-          'editor.selectionBackground': '#3b82f640',
+          "editor.background": "#0a0a0a",
+          "editor.foreground": "#fafafa",
+          "editor.lineHighlightBackground": "#1a1a1a",
+          "editor.selectionBackground": "#3b82f640",
         },
-      })
+      });
 
-      monaco.editor.setTheme('compile-dark')
+      monaco.editor.setTheme("compile-dark");
 
       // Dispose existing completion provider before registering a new one
       if (completionProviderRef.current) {
-        completionProviderRef.current.dispose()
+        completionProviderRef.current.dispose();
       }
 
       // Add completion provider for @agents
-      completionProviderRef.current = monaco.languages.registerCompletionItemProvider('plaintext', {
-        triggerCharacters: ['@'],
-        provideCompletionItems: (model, position) => {
-          const word = model.getWordUntilPosition(position)
-          const range = {
-            startLineNumber: position.lineNumber,
-            endLineNumber: position.lineNumber,
-            startColumn: word.startColumn - 1,
-            endColumn: word.endColumn,
-          }
+      completionProviderRef.current =
+        monaco.languages.registerCompletionItemProvider("plaintext", {
+          triggerCharacters: ["@"],
+          provideCompletionItems: (model, position) => {
+            const word = model.getWordUntilPosition(position);
+            const range = {
+              startLineNumber: position.lineNumber,
+              endLineNumber: position.lineNumber,
+              startColumn: word.startColumn - 1,
+              endColumn: word.endColumn,
+            };
 
-          const suggestions = AGENTS.map(agent => ({
-            label: agent.label,
-            kind: monaco.languages.CompletionItemKind.Function,
-            insertText: `${agent.label} `,
-            range,
-            detail: agent.description,
-          }))
+            const suggestions = AGENTS.map((agent) => ({
+              label: agent.label,
+              kind: monaco.languages.CompletionItemKind.Function,
+              insertText: `${agent.label} `,
+              range,
+              detail: agent.description,
+            }));
 
-          return { suggestions }
-        },
-      })
+            return { suggestions };
+          },
+        });
 
       // Handle cursor position changes
       editor.onDidChangeCursorPosition((e) => {
         setCursorPosition({
           line: e.position.lineNumber,
           column: e.position.column,
-        })
+        });
 
         // Map cursor position to video timestamp
         const textBeforeCursor = model?.getValueInRange({
@@ -149,97 +189,78 @@ export function ScriptEditor() {
           startColumn: 1,
           endLineNumber: e.position.lineNumber,
           endColumn: e.position.column,
-        })
+        });
 
         if (textBeforeCursor) {
-          const wordCount = textBeforeCursor.trim().split(/\s+/).filter(Boolean).length
+          const wordCount = textBeforeCursor
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean).length;
           if (wordCount > 0 && wordCount <= originalWords.length) {
-            const word = originalWords[wordCount - 1]
+            const word = originalWords[wordCount - 1];
             if (word) {
-              setPlayheadPosition(word.start_ms)
+              setPlayheadPosition(word.start_ms);
             }
           }
         }
-      })
+      });
 
-      // Handle selection changes for popup
+      // Handle selection changes for context
       editor.onDidChangeCursorSelection((e) => {
-        const selection = e.selection
-        const model = editor.getModel()
-
-        if (model && !selection.isEmpty()) {
-          const selectedText = model.getValueInRange(selection)
-
-          if (selectedText.trim().length > 0) {
-            // Get the position of the selection start
-            const startPosition = selection.getStartPosition()
-            const coords = editor.getScrolledVisiblePosition(startPosition)
-
-            if (coords && containerRef.current) {
-              const containerRect = containerRef.current.getBoundingClientRect()
-              const editorDomNode = editor.getDomNode()
-              const editorRect = editorDomNode?.getBoundingClientRect()
-
-              if (editorRect) {
-                setSelectionPopup({
-                  show: true,
-                  x: coords.left + (editorRect.left - containerRect.left),
-                  y: coords.top + (editorRect.top - containerRect.top) - 8,
-                  selectedText: selectedText.trim(),
-                })
-                setPromptValue('')
-              }
-            }
-          }
-        } else {
-          // Delay hiding to allow clicking on the popup
-          setTimeout(() => {
-            const activeElement = document.activeElement
-            const popupElement = document.getElementById('selection-popup')
-            if (!popupElement?.contains(activeElement)) {
-              setSelectionPopup(prev => ({ ...prev, show: false }))
-            }
-          }, 150)
+        if (selectionTimeoutRef.current) {
+          clearTimeout(selectionTimeoutRef.current);
         }
-      })
 
-      const model = editor.getModel()
+        selectionTimeoutRef.current = setTimeout(() => {
+          const selections = editor.getSelections();
+          const model = editor.getModel();
+
+          if (model && selections) {
+            const texts = selections
+              .map((s) => model.getValueInRange(s).trim())
+              .filter((t) => t.length > 0);
+            setSelectedText(texts.join(" ... "));
+          }
+        }, 200); // 200ms debounce
+      });
+
+      const model = editor.getModel();
       if (model) {
         // Listen for changes
         model.onDidChangeContent(() => {
-          const newValue = model.getValue()
-          setEditedTranscript(newValue)
-        })
+          const newValue = model.getValue();
+          setEditedTranscript(newValue);
+        });
       }
     },
-    [originalWords, setPlayheadPosition, setEditedTranscript]
-  )
+    [originalWords, setPlayheadPosition, setEditedTranscript],
+  );
 
   // Sync external playhead changes to editor
   useEffect(() => {
-    if (!editorRef.current || !monacoRef.current) return
+    if (!editorRef.current || !monacoRef.current) return;
 
-    const editor = editorRef.current
-    const monaco = monacoRef.current
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
 
     // Find word at current playhead position
     const wordIndex = originalWords.findIndex(
-      w => playheadPosition >= w.start_ms && playheadPosition < w.end_ms
-    )
+      (w) => playheadPosition >= w.start_ms && playheadPosition < w.end_ms,
+    );
 
     if (wordIndex >= 0) {
       // Calculate text position from word index
-      const text = editedTranscript
-      const words = text.split(/\s+/)
-      let charPosition = 0
+      const text = editedTranscript;
+      const words = text.split(/\s+/);
+      let charPosition = 0;
 
       for (let i = 0; i < wordIndex && i < words.length; i++) {
-        charPosition += words[i].length + 1 // +1 for space
+        charPosition += words[i].length + 1; // +1 for space
       }
 
-      const model = editor.getModel()
+      const model = editor.getModel();
       if (model) {
-        const position = model.getPositionAt(charPosition)
+        const position = model.getPositionAt(charPosition);
 
         // Clear existing decorations and add new highlight
         const decorations = editor.createDecorationsCollection([
@@ -248,75 +269,123 @@ export function ScriptEditor() {
               position.lineNumber,
               position.column,
               position.lineNumber,
-              position.column + (words[wordIndex]?.length || 0)
+              position.column + (words[wordIndex]?.length || 0),
             ),
             options: {
-              className: 'current-word-highlight',
-              inlineClassName: 'current-word-inline',
+              className: "current-word-highlight",
+              inlineClassName: "current-word-inline",
             },
           },
-        ])
+        ]);
 
         // Clear after short delay
-        setTimeout(() => decorations.clear(), 100)
+        setTimeout(() => decorations.clear(), 100);
       }
     }
-  }, [playheadPosition, originalWords, editedTranscript])
+  }, [playheadPosition, originalWords, editedTranscript]);
 
-  const handlePromptSubmit = useCallback((prompt: string) => {
-    if (!editorRef.current || !selectionPopup.selectedText) return
+  const handlePromptSubmit = useCallback(() => {
+    if (!editorRef.current || !promptValue.trim()) return;
 
-    const editor = editorRef.current
-    const selection = editor.getSelection()
+    const editor = editorRef.current;
+    const selections = editor.getSelections();
+    const prompt = promptValue.trim();
+    const model = editor.getModel();
 
-    if (selection && prompt.trim()) {
-      const model = editor.getModel()
-      if (model) {
-        // Insert the prompt as an agent command with the selected text
-        const command = `@edit[${prompt.trim()}] ${selectionPopup.selectedText}`
+    if (model && selections) {
+      const textSelections = selections.filter((s) => !s.isEmpty());
 
-        editor.executeEdits('prompt-insert', [
-          {
+      if (textSelections.length > 0) {
+        // Handle multiple selections
+        const edits = textSelections.map((selection) => {
+          const text = model.getValueInRange(selection).trim();
+          const command = `@edit[${prompt}] ${text}`;
+          return {
             range: selection,
             text: command,
-          },
-        ])
+          };
+        });
+
+        editor.executeEdits("prompt-insert", edits);
+      } else {
+        // Insert at cursor position if no selection
+        const position = editor.getPosition();
+        if (position) {
+          const command = `@edit[${prompt}] `;
+          editor.executeEdits("prompt-insert", [
+            {
+              range: new monacoRef.current!.Range(
+                position.lineNumber,
+                position.column,
+                position.lineNumber,
+                position.column,
+              ),
+              text: command,
+            },
+          ]);
+        }
       }
     }
 
-    setSelectionPopup(prev => ({ ...prev, show: false }))
-    setPromptValue('')
-  }, [selectionPopup.selectedText])
+    setPromptValue("");
+    setSelectedText("");
+    // Clear selection in editor
+    editor.setSelection(new monacoRef.current!.Range(0, 0, 0, 0));
+  }, [promptValue]);
 
   const handleAgentClick = (agentId: string) => {
-    if (!editorRef.current) return
+    if (!editorRef.current) return;
 
-    const editor = editorRef.current
-    const selection = editor.getSelection()
+    const editor = editorRef.current;
+    const selection = editor.getSelection();
 
     if (selection) {
-      const model = editor.getModel()
+      const model = editor.getModel();
       if (model) {
-        const selectedText = model.getValueInRange(selection)
-        const agentCommand = `@${agentId} ${selectedText}`
+        const selectedText = model.getValueInRange(selection);
+        const agentCommand = `@${agentId} ${selectedText}`;
 
         // Replace selection with agent command
-        editor.executeEdits('agent-insert', [
+        editor.executeEdits("agent-insert", [
           {
             range: selection,
             text: agentCommand,
           },
-        ])
+        ]);
       }
     } else {
       // Insert at cursor
-      editor.trigger('keyboard', 'type', { text: `@${agentId} ` })
+      editor.trigger("keyboard", "type", { text: `@${agentId} ` });
     }
 
-    setShowAgentMenu(false)
-  }
+    setShowAgentMenu(false);
+  };
 
-  const hasTranscript = clips.some(c => c.transcript !== null)
+  const hasTranscript = clips.some((c) => c.transcript !== null);
+
+  const editorOptions =
+    useMemo<MonacoEditor.editor.IStandaloneEditorConstructionOptions>(
+      () => ({
+        minimap: { enabled: false },
+        fontSize: 16,
+        lineHeight: 28,
+        padding: { top: 16, bottom: 16 },
+        wordWrap: "on",
+        lineNumbers: (lineNumber) => `Clip ${lineNumber}`,
+        glyphMargin: false,
+        folding: false,
+        lineDecorationsWidth: 10,
+        lineNumbersMinChars: 9,
+        renderLineHighlight: "line",
+        scrollBeyondLastLine: false,
+        automaticLayout: true,
+        cursorBlinking: "smooth",
+        cursorSmoothCaretAnimation: "on",
+        smoothScrolling: true,
+        tabSize: 2,
+      }),
+      [],
+    );
 
   if (!hasTranscript) {
     return (
@@ -324,82 +393,24 @@ export function ScriptEditor() {
         <FileText className="h-16 w-16 text-muted-foreground mb-4 opacity-50" />
         <h3 className="text-lg font-semibold mb-2">No transcript yet</h3>
         <p className="text-muted-foreground text-sm max-w-md">
-          Upload video clips in the Media Browser to generate transcripts.
-          Once transcribed, you can edit the text here to modify your video.
+          Upload video clips in the Media Browser to generate transcripts. Once
+          transcribed, you can edit the text here to modify your video.
         </p>
       </div>
-    )
+    );
   }
 
   return (
     <div className="h-full flex flex-col">
       {/* Editor */}
-      <div className="flex-1 relative" ref={containerRef}>
+      <div className="flex-1 relative min-h-0" ref={containerRef}>
         <Editor
           height="100%"
           defaultLanguage="plaintext"
           value={editedTranscript}
           onMount={handleEditorDidMount}
-          options={{
-            minimap: { enabled: false },
-            fontSize: 16,
-            lineHeight: 28,
-            padding: { top: 16, bottom: 16 },
-            wordWrap: 'on',
-            lineNumbers: (lineNumber) => `Clip ${lineNumber}`,
-            glyphMargin: false,
-            folding: false,
-            lineDecorationsWidth: 10,
-            lineNumbersMinChars: 9,
-            renderLineHighlight: 'line',
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            cursorBlinking: 'smooth',
-            cursorSmoothCaretAnimation: 'on',
-            smoothScrolling: true,
-            tabSize: 2,
-          }}
+          options={editorOptions}
         />
-
-        {/* Selection prompt popup */}
-        {selectionPopup.show && (
-          <div
-            id="selection-popup"
-            className="absolute z-50 transform -translate-y-full"
-            style={{
-              left: selectionPopup.x,
-              top: selectionPopup.y,
-            }}
-          >
-            <div className="bg-popover border rounded-lg shadow-lg p-1.5 min-w-[280px]">
-              <div className="flex items-center gap-1.5">
-                <Input
-                  autoFocus
-                  placeholder="Ask AI to edit..."
-                  value={promptValue}
-                  onChange={(e) => setPromptValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && promptValue.trim()) {
-                      handlePromptSubmit(promptValue)
-                    }
-                    if (e.key === 'Escape') {
-                      setSelectionPopup(prev => ({ ...prev, show: false }))
-                    }
-                  }}
-                  className="h-8 text-sm"
-                />
-                <Button
-                  size="icon"
-                  className="h-8 w-8 shrink-0"
-                  disabled={!promptValue.trim()}
-                  onClick={() => handlePromptSubmit(promptValue)}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Current word indicator */}
         {currentWordIndex >= 0 && (
@@ -409,6 +420,76 @@ export function ScriptEditor() {
             </span>
           </div>
         )}
+      </div>
+
+      {/* AI Command Bar */}
+      <div className="p-4 border-t bg-card">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <div
+              className={cn(
+                "flex flex-col gap-1 rounded-md border border-input bg-transparent px-3 py-2 shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+                selectedText && "pt-2",
+              )}
+            >
+              {selectedText && (
+                <div className="flex items-start gap-2 bg-muted/50 rounded-sm px-2 py-1.5 text-xs text-muted-foreground relative group">
+                  <div className="w-0.5 self-stretch bg-primary/50 rounded-full shrink-0 min-h-[12px]" />
+                  <span className="italic line-clamp-3 break-words flex-1 pr-6">
+                    "{selectedText}"
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-1 top-1 h-5 w-5 hover:bg-background/80 rounded-full opacity-70 group-hover:opacity-100 transition-opacity"
+                    onClick={() => {
+                      setSelectedText("");
+                      editorRef.current?.setSelection(
+                        new monacoRef.current!.Range(0, 0, 0, 0),
+                      );
+                    }}
+                  >
+                    <div className="h-3 w-3 i-lucide-x text-muted-foreground" />
+                    <span className="sr-only">Clear selection</span>
+                  </Button>
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <Sparkles
+                  className={cn(
+                    "h-4 w-4 text-muted-foreground shrink-0",
+                    selectedText && "mt-0.5",
+                  )}
+                />
+                <input
+                  placeholder={
+                    selectedText
+                      ? "Ask AI to edit this selection..."
+                      : "Ask AI to generate or edit..."
+                  }
+                  value={promptValue}
+                  onChange={(e) => setPromptValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handlePromptSubmit();
+                    }
+                  }}
+                  className="flex-1 bg-transparent border-0 p-0 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-0 h-9"
+                />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-7 w-7 shrink-0 -mr-1"
+                  disabled={!promptValue.trim()}
+                  onClick={handlePromptSubmit}
+                >
+                  <Send className="h-3.5 w-3.5 text-primary" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <style jsx global>{`
@@ -421,5 +502,5 @@ export function ScriptEditor() {
         }
       `}</style>
     </div>
-  )
+  );
 }
