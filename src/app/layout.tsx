@@ -43,7 +43,7 @@ export default function RootLayout({
           {children}
           <AuthModal />
         </AuthProvider>
-        <Toaster position="bottom-right" richColors />
+        <Toaster position="top-center" richColors />
       </body>
     </html>
   );

@@ -32,11 +32,33 @@ import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 // Available AI agents/skills
 const AGENTS = [
-  { id: "b_roll", label: "@b_roll", description: "Search and insert B-roll footage", icon: Film },
-  { id: "caption", label: "@caption", description: "Generate or style captions" },
-  { id: "thumbnail", label: "@thumbnail", description: "Generate video thumbnails" },
-  { id: "transition", label: "@transition", description: "Add transitions between clips" },
-  { id: "style", label: "@style", description: "Apply style presets (e.g., @style omgadrian)", icon: Palette },
+  {
+    id: "b_roll",
+    label: "@b_roll",
+    description: "Search and insert B-roll footage",
+    icon: Film,
+  },
+  {
+    id: "caption",
+    label: "@caption",
+    description: "Generate or style captions",
+  },
+  {
+    id: "thumbnail",
+    label: "@thumbnail",
+    description: "Generate video thumbnails",
+  },
+  {
+    id: "transition",
+    label: "@transition",
+    description: "Add transitions between clips",
+  },
+  {
+    id: "style",
+    label: "@style",
+    description: "Apply style presets (e.g., @style omgadrian)",
+    icon: Palette,
+  },
 ];
 
 export function ScriptEditor() {
@@ -81,7 +103,10 @@ export function ScriptEditor() {
   // Selection state
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [selectedText, setSelectedText] = useState("");
-  const [selectionRange, setSelectionRange] = useState<{ startMs: number; endMs: number } | null>(null);
+  const [selectionRange, setSelectionRange] = useState<{
+    startMs: number;
+    endMs: number;
+  } | null>(null);
   const [showToolbar, setShowToolbar] = useState(false);
 
   // B-roll inline gallery state
@@ -95,7 +120,9 @@ export function ScriptEditor() {
     success: boolean;
     message: string;
   } | null>(null);
-  const [currentBrollPexelsId, setCurrentBrollPexelsId] = useState<number | null>(null);
+  const [currentBrollPexelsId, setCurrentBrollPexelsId] = useState<
+    number | null
+  >(null);
 
   // Command bar state
   const [promptValue, setPromptValue] = useState("");
@@ -117,29 +144,35 @@ export function ScriptEditor() {
   const [editingCaptionSegment, setEditingCaptionSegment] = useState<Segment | null>(null);
 
   // Handle selection changes from TranscriptEditor
-  const handleSelectionChange = useCallback((elementIds: string[], text: string) => {
-    setSelectedElementIds(elementIds);
-    setSelectedText(text);
+  const handleSelectionChange = useCallback(
+    (elementIds: string[], text: string) => {
+      setSelectedElementIds(elementIds);
+      setSelectedText(text);
 
-    // Get time range from editor
-    const timeRange = editorRef.current?.getSelectedTimeRange();
-    setSelectionRange(timeRange || null);
+      // Get time range from editor
+      const timeRange = editorRef.current?.getSelectedTimeRange();
+      setSelectionRange(timeRange || null);
 
-    // Don't auto-show toolbar here - only show on right-click or drag selection complete
-    // Hide toolbar when selection is cleared
-    if (elementIds.length === 0) {
-      setShowToolbar(false);
-    }
-  }, []);
+      // Don't auto-show toolbar here - only show on right-click or drag selection complete
+      // Hide toolbar when selection is cleared
+      if (elementIds.length === 0) {
+        setShowToolbar(false);
+      }
+    },
+    [],
+  );
 
   // Handle right click to show toolbar
-  const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    // Only show toolbar on right-click if there's a selection
-    if (selectedElementIds.length > 0) {
-      e.preventDefault();
-      setShowToolbar(true);
-    }
-  }, [selectedElementIds]);
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      // Only show toolbar on right-click if there's a selection
+      if (selectedElementIds.length > 0) {
+        e.preventDefault();
+        setShowToolbar(true);
+      }
+    },
+    [selectedElementIds],
+  );
 
   // Hide toolbar when clicking outside
   const handleContainerClick = useCallback(() => {
@@ -161,7 +194,10 @@ export function ScriptEditor() {
         return;
       }
 
-      const position = selectionRange || { startMs: playheadPosition, endMs: playheadPosition + 3000 };
+      const position = selectionRange || {
+        startMs: playheadPosition,
+        endMs: playheadPosition + 3000,
+      };
 
       // Clear any existing AI response and show inline B-roll gallery
       resetStream();
@@ -170,7 +206,7 @@ export function ScriptEditor() {
       setBrollInsertPosition(position);
       setShowBrollGallery(true);
     },
-    [selectionRange, playheadPosition, resetStream]
+    [selectionRange, playheadPosition, resetStream],
   );
 
   // Handle delete from toolbar
@@ -207,19 +243,22 @@ export function ScriptEditor() {
   }, [selectedText, handleBrollTrigger]);
 
   // Handle click on existing B-roll in transcript - opens gallery with current selection
-  const handleBrollClick = useCallback((segment: Segment, text: string) => {
-    // Open the B-roll gallery with the segment's position and highlight the current video
-    const position = { startMs: segment.start_ms, endMs: segment.end_ms };
+  const handleBrollClick = useCallback(
+    (segment: Segment, text: string) => {
+      // Open the B-roll gallery with the segment's position and highlight the current video
+      const position = { startMs: segment.start_ms, endMs: segment.end_ms };
 
-    // Clear any existing AI response and show inline B-roll gallery
-    resetStream();
-    setBrollResultMessage(null);
-    // Use the highlighted text as the search query
-    setBrollSearchQuery(text || "video");
-    setBrollInsertPosition(position);
-    setCurrentBrollPexelsId(segment.properties.pexelsId || null);
-    setShowBrollGallery(true);
-  }, [resetStream]);
+      // Clear any existing AI response and show inline B-roll gallery
+      resetStream();
+      setBrollResultMessage(null);
+      // Use the highlighted text as the search query
+      setBrollSearchQuery(text || "video");
+      setBrollInsertPosition(position);
+      setCurrentBrollPexelsId(segment.properties.pexelsId || null);
+      setShowBrollGallery(true);
+    },
+    [resetStream],
+  );
 
   // Handle click on existing caption style in transcript - opens caption editor
   const handleCaptionClick = useCallback((segment: Segment, text: string) => {
@@ -334,11 +373,11 @@ export function ScriptEditor() {
   // Handle add transition from toolbar
   const handleAddTransition = useCallback(() => {
     if (selectedElementIds.length === 0) return;
-    
+
     // Get the last selected element to insert transition after it
     const lastElementId = selectedElementIds[selectedElementIds.length - 1];
-    const element = elements.find(e => e.id === lastElementId);
-    
+    const element = elements.find((e) => e.id === lastElementId);
+
     if (element) {
       const annotation: InlineAnnotation = {
         id: `ann_${Date.now()}`,
@@ -389,7 +428,7 @@ export function ScriptEditor() {
         toast.success(
           presetName
             ? `Caption style "${presetName}" applied`
-            : "Caption style applied"
+            : "Caption style applied",
         );
       }
     },
@@ -402,7 +441,7 @@ export function ScriptEditor() {
       saveCustomPreset(name, style);
       toast.success(`Preset "${name}" saved`);
     },
-    [saveCustomPreset]
+    [saveCustomPreset],
   );
 
   // Handle AI suggestions from toolbar
@@ -420,12 +459,14 @@ export function ScriptEditor() {
   // Handle annotation click
   const handleAnnotationClick = useCallback((annotation: InlineAnnotation) => {
     // For now, just show a toast - could open a detail panel
-    toast.info(`${annotation.type}: ${JSON.stringify(annotation.data).slice(0, 50)}...`);
+    toast.info(
+      `${annotation.type}: ${JSON.stringify(annotation.data).slice(0, 50)}...`,
+    );
   }, []);
 
   // Check if selection contains deleted elements
-  const hasDeletedInSelection = selectedElementIds.some(id => {
-    const element = elements.find(e => e.id === id);
+  const hasDeletedInSelection = selectedElementIds.some((id) => {
+    const element = elements.find((e) => e.id === id);
     return element?.isDeleted;
   });
 
@@ -488,7 +529,7 @@ export function ScriptEditor() {
     (query?: string) => {
       openStylePanel("library");
     },
-    [openStylePanel]
+    [openStylePanel],
   );
 
   // Handle streaming chat
@@ -516,7 +557,12 @@ export function ScriptEditor() {
               projectName: project.name,
               totalDuration: getTotalDuration(),
               clipCount: clips.length,
-              transcriptContext: selectedText || elements.slice(0, 50).map(e => e.text).join(" "),
+              transcriptContext:
+                selectedText ||
+                elements
+                  .slice(0, 50)
+                  .map((e) => e.text)
+                  .join(" "),
             },
           }),
           signal: controller.signal,
@@ -539,16 +585,19 @@ export function ScriptEditor() {
               handleStyleTrigger(data.query);
             } else {
               setAgentExecuting(true, data.agentType);
-              const agentResponse = await fetch(`/api/agents/${data.agentType}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  projectId: project.id,
-                  params: { query: data.query },
-                  selection: selectionRange,
-                  transcript: selectedText,
-                }),
-              });
+              const agentResponse = await fetch(
+                `/api/agents/${data.agentType}`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    projectId: project.id,
+                    params: { query: data.query },
+                    selection: selectionRange,
+                    transcript: selectedText,
+                  }),
+                },
+              );
               const agentResult = await agentResponse.json();
               setAgentExecuting(false);
 
@@ -619,7 +668,7 @@ export function ScriptEditor() {
       handleBrollTrigger,
       handleStyleTrigger,
       setAgentExecuting,
-    ]
+    ],
   );
 
   // Handle prompt submit
@@ -634,8 +683,12 @@ export function ScriptEditor() {
     setStreaming(true);
 
     // Check for direct agent commands
-    const directAgentMatch = prompt.match(/^@(b_roll|caption|thumbnail|transition|style)\s*(.*)?$/i);
-    const inlineAgentMatch = prompt.match(/@(b_roll|caption|thumbnail|transition|style)(?:\s+(\S+))?/i);
+    const directAgentMatch = prompt.match(
+      /^@(b_roll|caption|thumbnail|transition|style)\s*(.*)?$/i,
+    );
+    const inlineAgentMatch = prompt.match(
+      /@(b_roll|caption|thumbnail|transition|style)(?:\s+(\S+))?/i,
+    );
     const agentMatch = directAgentMatch || inlineAgentMatch;
 
     if (agentMatch) {
@@ -647,7 +700,9 @@ export function ScriptEditor() {
 
         if (!searchQuery) {
           setStreaming(false);
-          toast.error("Please select text or add a search term (e.g., @b_roll ocean)");
+          toast.error(
+            "Please select text or add a search term (e.g., @b_roll ocean)",
+          );
           return;
         }
 
@@ -666,7 +721,16 @@ export function ScriptEditor() {
     }
 
     handleStreamingChat(prompt);
-  }, [promptValue, selectedText, handleBrollTrigger, handleStyleTrigger, handleStreamingChat, setStreaming, clearError, resetStream]);
+  }, [
+    promptValue,
+    selectedText,
+    handleBrollTrigger,
+    handleStyleTrigger,
+    handleStreamingChat,
+    setStreaming,
+    clearError,
+    resetStream,
+  ]);
 
   // Handle response accept
   const handleAcceptResponse = useCallback(
@@ -677,7 +741,7 @@ export function ScriptEditor() {
       }
       resetStream();
     },
-    [handleBrollTrigger, resetStream]
+    [handleBrollTrigger, resetStream],
   );
 
   // Handle B-roll gallery completion
@@ -693,7 +757,7 @@ export function ScriptEditor() {
         toast.error(message);
       }
     },
-    []
+    [],
   );
 
   // Handle B-roll gallery cancel
@@ -713,13 +777,13 @@ export function ScriptEditor() {
   const isProcessing = clips.some(
     (c) =>
       c.clip.transcription_status === "processing" ||
-      c.clip.transcription_status === "pending"
+      c.clip.transcription_status === "pending",
   );
   const hasFailed = clips.some(
-    (c) => c.clip.transcription_status === "failed" && !c.transcript
+    (c) => c.clip.transcription_status === "failed" && !c.transcript,
   );
   const clipsWithoutTranscript = clips.filter(
-    (c) => !c.transcript && c.clip.transcription_status !== "processing"
+    (c) => !c.transcript && c.clip.transcription_status !== "processing",
   );
 
   const [isRetrying, setIsRetrying] = useState(false);
@@ -728,24 +792,33 @@ export function ScriptEditor() {
   const retryAllTranscriptions = async () => {
     if (isRetrying) return;
     setIsRetrying(true);
-    
+
     try {
       for (const c of clipsWithoutTranscript) {
         try {
           const response = await fetch("/api/transcribe", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ clipId: c.clip.id, forceRetranscribe: true }),
+            body: JSON.stringify({
+              clipId: c.clip.id,
+              forceRetranscribe: true,
+            }),
           });
 
           if (response.ok) {
             const data = await response.json();
             if (data.transcript) {
-              useEditorStore.getState().updateClipTranscript(c.clip.id, data.transcript);
+              useEditorStore
+                .getState()
+                .updateClipTranscript(c.clip.id, data.transcript);
             }
           }
         } catch (error) {
-          console.error("Failed to retry transcription for clip:", c.clip.id, error);
+          console.error(
+            "Failed to retry transcription for clip:",
+            c.clip.id,
+            error,
+          );
         }
       }
     } finally {
@@ -809,10 +882,10 @@ export function ScriptEditor() {
           ) : (
             <Sparkles className="h-4 w-4" />
           )}
-          {isRetrying 
-            ? "Transcribing..." 
-            : hasFailed 
-              ? "Retry Transcription" 
+          {isRetrying
+            ? "Transcribing..."
+            : hasFailed
+              ? "Retry Transcription"
               : "Generate Transcripts"}
         </Button>
       </div>
@@ -822,7 +895,11 @@ export function ScriptEditor() {
   return (
     <div className="h-full flex flex-col relative" ref={containerRef}>
       {/* Word-based Transcript Editor */}
-      <div className="flex-1 relative min-h-0 pb-20" onContextMenu={handleContextMenu} onClick={handleContainerClick}>
+      <div
+        className="flex-1 relative min-h-0 pb-20"
+        onContextMenu={handleContextMenu}
+        onClick={handleContainerClick}
+      >
         <TranscriptEditor
           ref={editorRef}
           onSelectionChange={handleSelectionChange}
@@ -837,6 +914,7 @@ export function ScriptEditor() {
         {showToolbar && selectedElementIds.length > 0 && containerRef.current && (
           <SelectionToolbar
             selectedElementIds={selectedElementIds}
+            selectedText={selectedText}
             hasDeletedInSelection={hasDeletedInSelection}
             containerRef={containerRef as React.RefObject<HTMLElement>}
             onDelete={handleDelete}
@@ -845,6 +923,9 @@ export function ScriptEditor() {
             onAddTransition={handleAddTransition}
             onRequestAI={handleRequestAI}
             onAddCaption={handleCaptionTrigger}
+            onApplyCaptionStyle={handleApplyCaptionStyle}
+            onSavePreset={handleSavePreset}
+            customPresets={customCaptionPresets}
           />
         )}
 
@@ -915,19 +996,23 @@ export function ScriptEditor() {
                 "flex items-center gap-3 p-3 rounded-2xl border shadow-lg backdrop-blur-sm",
                 brollResultMessage.success
                   ? "bg-green-500/10 border-green-500/20"
-                  : "bg-destructive/10 border-destructive/20"
+                  : "bg-destructive/10 border-destructive/20",
               )}
             >
               <Film
                 className={cn(
                   "h-4 w-4",
-                  brollResultMessage.success ? "text-green-500" : "text-destructive"
+                  brollResultMessage.success
+                    ? "text-green-500"
+                    : "text-destructive",
                 )}
               />
               <span
                 className={cn(
                   "text-sm flex-1",
-                  brollResultMessage.success ? "text-green-500" : "text-destructive"
+                  brollResultMessage.success
+                    ? "text-green-500"
+                    : "text-destructive",
                 )}
               >
                 {brollResultMessage.message}
@@ -964,13 +1049,13 @@ export function ScriptEditor() {
             <div
               className={cn(
                 "relative flex flex-col gap-1 rounded-full border border-border/50 bg-card/95 backdrop-blur-sm px-4 py-2 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
-                selectedText && "rounded-2xl pt-3"
+                selectedText && "rounded-2xl pt-3",
               )}
             >
               {selectedText && (
                 <div className="flex items-start gap-2 bg-muted/50 rounded-sm px-2 py-1.5 text-xs text-muted-foreground relative group">
                   <div className="w-0.5 self-stretch bg-primary/50 rounded-full shrink-0 min-h-[12px]" />
-                    <span className="italic line-clamp-2 wrap-break-word flex-1 pr-6">
+                  <span className="italic line-clamp-2 wrap-break-word flex-1 pr-6">
                     &ldquo;{selectedText}&rdquo;
                   </span>
                   <Button
@@ -986,7 +1071,7 @@ export function ScriptEditor() {
                   </Button>
                 </div>
               )}
-              
+
               {/* Agent Dropdown */}
               {showAgentDropdown && (
                 <div className="absolute bottom-full left-0 right-0 mb-1 bg-popover border border-border rounded-lg shadow-lg overflow-hidden z-50">
@@ -997,20 +1082,25 @@ export function ScriptEditor() {
                         "w-full flex items-center gap-3 px-3 py-2 text-left text-sm transition-colors",
                         index === selectedAgentIndex
                           ? "bg-accent text-accent-foreground"
-                          : "hover:bg-muted"
+                          : "hover:bg-muted",
                       )}
                       onMouseEnter={() => setSelectedAgentIndex(index)}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         const atIndex = promptValue.lastIndexOf("@");
-                        const newValue = promptValue.slice(0, atIndex) + agent.label + " ";
+                        const newValue =
+                          promptValue.slice(0, atIndex) + agent.label + " ";
                         setPromptValue(newValue);
                         setShowAgentDropdown(false);
                         promptInputRef.current?.focus();
                       }}
                     >
-                      <span className="font-medium text-primary">{agent.label}</span>
-                      <span className="text-muted-foreground">{agent.description}</span>
+                      <span className="font-medium text-primary">
+                        {agent.label}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {agent.description}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -1024,7 +1114,7 @@ export function ScriptEditor() {
                   height={16}
                   className={cn(
                     "shrink-0 opacity-70",
-                    selectedText && "mt-0.5"
+                    selectedText && "mt-0.5",
                   )}
                 />
                 <input
@@ -1043,7 +1133,14 @@ export function ScriptEditor() {
                     const atIndex = value.lastIndexOf("@");
                     if (atIndex !== -1) {
                       const textAfterAt = value.slice(atIndex + 1);
-                      if (textAfterAt === "" || AGENTS.some(a => a.id.toLowerCase().startsWith(textAfterAt.toLowerCase()))) {
+                      if (
+                        textAfterAt === "" ||
+                        AGENTS.some((a) =>
+                          a.id
+                            .toLowerCase()
+                            .startsWith(textAfterAt.toLowerCase()),
+                        )
+                      ) {
                         setShowAgentDropdown(true);
                         setSelectedAgentIndex(0);
                       } else {
@@ -1057,15 +1154,20 @@ export function ScriptEditor() {
                     if (showAgentDropdown) {
                       if (e.key === "ArrowDown") {
                         e.preventDefault();
-                        setSelectedAgentIndex((prev) => (prev + 1) % AGENTS.length);
+                        setSelectedAgentIndex(
+                          (prev) => (prev + 1) % AGENTS.length,
+                        );
                       } else if (e.key === "ArrowUp") {
                         e.preventDefault();
-                        setSelectedAgentIndex((prev) => (prev - 1 + AGENTS.length) % AGENTS.length);
+                        setSelectedAgentIndex(
+                          (prev) => (prev - 1 + AGENTS.length) % AGENTS.length,
+                        );
                       } else if (e.key === "Enter" || e.key === "Tab") {
                         e.preventDefault();
                         const agent = AGENTS[selectedAgentIndex];
                         const atIndex = promptValue.lastIndexOf("@");
-                        const newValue = promptValue.slice(0, atIndex) + agent.label + " ";
+                        const newValue =
+                          promptValue.slice(0, atIndex) + agent.label + " ";
                         setPromptValue(newValue);
                         setShowAgentDropdown(false);
                       } else if (e.key === "Escape") {
@@ -1121,8 +1223,12 @@ export function ScriptEditor() {
           }
         }
         @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
+          from {
+            opacity: 0;
+          }
+          to {
+            opacity: 1;
+          }
         }
         @keyframes slideDown {
           from {

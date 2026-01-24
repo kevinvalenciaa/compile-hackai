@@ -806,57 +806,68 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   getEffectiveTimeRanges: () => {
-    const { clips } = get()
+    const { clips, elements } = get()
     const ranges: EffectiveTimeRange[] = []
-    
+
+    let clipOffset = 0
     for (const clipData of clips) {
-      // Get non-deleted elements for this clip, sorted by time
-      const activeElements = clipData.elements
-        .filter(el => !el.isDeleted)
-        .sort((a, b) => a.start_ms - b.start_ms)
-      
-      if (activeElements.length === 0) continue
-      
-      // Calculate cumulative offset to convert global time back to clip-local time
-      let cumulativeOffset = 0
-      for (const c of clips) {
-        if (c.clip.id === clipData.clip.id) break
-        cumulativeOffset += c.clip.duration_ms || 0
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      if (clipDuration <= 0) {
+        clipOffset += clipDuration
+        continue
       }
-      
-      // Group consecutive elements into ranges
-      let currentRange: { startMs: number; endMs: number } | null = null
-      
-      for (const el of activeElements) {
-        const localStartMs = el.start_ms - cumulativeOffset
-        const localEndMs = el.end_ms - cumulativeOffset
-        
-        if (currentRange === null) {
-          currentRange = { startMs: localStartMs, endMs: localEndMs }
-        } else if (localStartMs <= currentRange.endMs + 50) {
-          // Extend current range (50ms tolerance for small gaps)
-          currentRange.endMs = localEndMs
+
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      const MERGE_GAP_MS = 10
+
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+          continue
+        }
+        if (range.startMs <= last.endMs + MERGE_GAP_MS) {
+          last.endMs = Math.max(last.endMs, range.endMs)
         } else {
-          // Start a new range
-          ranges.push({
-            clipId: clipData.clip.id,
-            startMs: currentRange.startMs,
-            endMs: currentRange.endMs,
-          })
-          currentRange = { startMs: localStartMs, endMs: localEndMs }
+          mergedDeleted.push({ ...range })
         }
       }
-      
-      // Don't forget the last range
-      if (currentRange !== null) {
+
+      let cursor = clipStart
+      for (const range of mergedDeleted) {
+        if (range.startMs > cursor) {
+          ranges.push({
+            clipId: clipData.clip.id,
+            startMs: cursor - clipStart,
+            endMs: range.startMs - clipStart,
+          })
+        }
+        cursor = Math.max(cursor, range.endMs)
+      }
+
+      if (cursor < clipEnd) {
         ranges.push({
           clipId: clipData.clip.id,
-          startMs: currentRange.startMs,
-          endMs: currentRange.endMs,
+          startMs: cursor - clipStart,
+          endMs: clipEnd - clipStart,
         })
       }
+
+      clipOffset += clipDuration
     }
-    
+
     return ranges
   },
 
