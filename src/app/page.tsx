@@ -1,22 +1,15 @@
-import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import { IS_MOCK_MODE } from '@/config/data'
-import { Button } from '@/shared/components/ui/button'
-import { ArrowRight, Film, Sparkles, Zap } from 'lucide-react'
+import { AuthButtons } from '@/features/auth'
+import { Film, Sparkles, Zap } from 'lucide-react'
+import { GetStartedButton } from './GetStartedButton'
 
 export default async function HomePage() {
-  // In mock mode, redirect directly to dashboard
-  if (IS_MOCK_MODE) {
-    redirect('/dashboard')
-  }
-
-  // Real mode - check auth status
-  const { createClient } = await import('@/database/server')
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-
-  if (user) {
-    redirect('/dashboard')
+  // In non-mock mode, we don't auto-redirect authenticated users
+  // The landing page is accessible to everyone, and AuthButtons will
+  // show the appropriate state (dashboard link vs login/signup)
+  if (!IS_MOCK_MODE) {
+    // We could check auth here, but we let the client-side handle it
+    // This keeps the page fast and allows the auth modal to work
   }
 
   return (
@@ -25,14 +18,7 @@ export default async function HomePage() {
       <header className="border-b">
         <div className="container mx-auto flex h-16 items-center justify-between px-4">
           <h1 className="text-xl font-bold tracking-tight">compile.</h1>
-          <div className="flex items-center gap-4">
-            <Link href="/login">
-              <Button variant="ghost">Log in</Button>
-            </Link>
-            <Link href="/signup">
-              <Button>Get started</Button>
-            </Link>
-          </div>
+          <AuthButtons />
         </div>
       </header>
 
@@ -50,11 +36,7 @@ export default async function HomePage() {
             those changes automatically reflect in your video.
           </p>
           <div className="flex items-center justify-center gap-4">
-            <Link href="/signup">
-              <Button size="lg" className="gap-2">
-                Start editing <ArrowRight className="h-4 w-4" />
-              </Button>
-            </Link>
+            <GetStartedButton />
           </div>
         </div>
 

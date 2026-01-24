@@ -165,4 +165,5 @@ export function generateMockBrollResults(query: string) {
 }
 
 // Flag to check if we're in mock mode
-export const IS_MOCK_MODE = true
+// Set to false to enable real Supabase authentication
+export const IS_MOCK_MODE = false
