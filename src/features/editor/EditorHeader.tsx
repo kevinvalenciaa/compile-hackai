@@ -24,7 +24,7 @@ interface EditorHeaderProps {
 
 export function EditorHeader({ project }: EditorHeaderProps) {
   const router = useRouter()
-  const { isSaving, setIsSaving } = useEditorStore()
+  const { isSaving, setIsSaving, segments } = useEditorStore()
   const [name, setName] = useState(project.name)
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
@@ -46,8 +46,9 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     const supabase = createClient()
 
     try {
+      // Save project metadata
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any)
+      const { error: projectError } = await (supabase as any)
         .from('projects')
         .update({
           name,
@@ -55,11 +56,24 @@ export function EditorHeader({ project }: EditorHeaderProps) {
         })
         .eq('id', project.id)
 
-      if (error) throw error
+      if (projectError) throw projectError
+
+      // Save segments (including B-roll)
+      const segmentsResponse = await fetch(`/api/segments/${project.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ segments }),
+      })
+
+      if (!segmentsResponse.ok) {
+        const errorData = await segmentsResponse.json()
+        throw new Error(errorData.error || 'Failed to save segments')
+      }
 
       setLastSaved(new Date())
       toast.success('Project saved')
     } catch (error) {
+      console.error('Save error:', error)
       toast.error('Failed to save project')
     } finally {
       setIsSaving(false)

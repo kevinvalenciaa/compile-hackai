@@ -23,7 +23,7 @@ import {
 import Image from "next/image";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
-import type { InlineAnnotation } from "@/shared/types";
+import type { InlineAnnotation, Segment } from "@/shared/types";
 
 // Available AI agents/skills
 const AGENTS = [
@@ -73,6 +73,7 @@ export function ScriptEditor() {
   const [selectedElementIds, setSelectedElementIds] = useState<string[]>([]);
   const [selectedText, setSelectedText] = useState("");
   const [selectionRange, setSelectionRange] = useState<{ startMs: number; endMs: number } | null>(null);
+  const [showToolbar, setShowToolbar] = useState(false);
 
   // B-roll inline gallery state
   const [showBrollGallery, setShowBrollGallery] = useState(false);
@@ -85,6 +86,7 @@ export function ScriptEditor() {
     success: boolean;
     message: string;
   } | null>(null);
+  const [currentBrollPexelsId, setCurrentBrollPexelsId] = useState<number | null>(null);
 
   // Command bar state
   const [promptValue, setPromptValue] = useState("");
@@ -98,10 +100,37 @@ export function ScriptEditor() {
   const handleSelectionChange = useCallback((elementIds: string[], text: string) => {
     setSelectedElementIds(elementIds);
     setSelectedText(text);
-    
+
     // Get time range from editor
     const timeRange = editorRef.current?.getSelectedTimeRange();
     setSelectionRange(timeRange || null);
+
+    // Don't auto-show toolbar here - only show on right-click or drag selection complete
+    // Hide toolbar when selection is cleared
+    if (elementIds.length === 0) {
+      setShowToolbar(false);
+    }
+  }, []);
+
+  // Handle right click to show toolbar
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    // Only show toolbar on right-click if there's a selection
+    if (selectedElementIds.length > 0) {
+      e.preventDefault();
+      setShowToolbar(true);
+    }
+  }, [selectedElementIds]);
+
+  // Hide toolbar when clicking outside
+  const handleContainerClick = useCallback(() => {
+    setShowToolbar(false);
+  }, []);
+
+  // Handle drag selection complete - show toolbar when user drags to select multiple words
+  const handleDragSelectComplete = useCallback((elementIds: string[]) => {
+    if (elementIds.length > 1) {
+      setShowToolbar(true);
+    }
   }, []);
 
   // Handle B-roll trigger - shows inline gallery
@@ -156,6 +185,21 @@ export function ScriptEditor() {
   const handleAddBroll = useCallback(() => {
     handleBrollTrigger(selectedText || "background");
   }, [selectedText, handleBrollTrigger]);
+
+  // Handle click on existing B-roll in transcript - opens gallery with current selection
+  const handleBrollClick = useCallback((segment: Segment, text: string) => {
+    // Open the B-roll gallery with the segment's position and highlight the current video
+    const position = { startMs: segment.start_ms, endMs: segment.end_ms };
+
+    // Clear any existing AI response and show inline B-roll gallery
+    resetStream();
+    setBrollResultMessage(null);
+    // Use the highlighted text as the search query
+    setBrollSearchQuery(text || "video");
+    setBrollInsertPosition(position);
+    setCurrentBrollPexelsId(segment.properties.pexelsId || null);
+    setShowBrollGallery(true);
+  }, [resetStream]);
 
   // Handle add transition from toolbar
   const handleAddTransition = useCallback(() => {
@@ -470,6 +514,7 @@ export function ScriptEditor() {
   const handleBrollComplete = useCallback(
     (success: boolean, message: string) => {
       setShowBrollGallery(false);
+      setCurrentBrollPexelsId(null);
       setBrollResultMessage({ success, message });
 
       if (success) {
@@ -486,6 +531,7 @@ export function ScriptEditor() {
     setShowBrollGallery(false);
     setBrollSearchQuery("");
     setBrollInsertPosition(null);
+    setCurrentBrollPexelsId(null);
   }, []);
 
   // Clear B-roll result message
@@ -606,16 +652,18 @@ export function ScriptEditor() {
   return (
     <div className="h-full flex flex-col relative" ref={containerRef}>
       {/* Word-based Transcript Editor */}
-      <div className="flex-1 relative min-h-0 pb-20">
+      <div className="flex-1 relative min-h-0 pb-20" onContextMenu={handleContextMenu} onClick={handleContainerClick}>
         <TranscriptEditor
           ref={editorRef}
           onSelectionChange={handleSelectionChange}
+          onDragSelectComplete={handleDragSelectComplete}
           onAnnotationClick={handleAnnotationClick}
+          onBrollClick={handleBrollClick}
           className="h-full"
         />
 
-        {/* Selection Toolbar - floating above selection */}
-        {selectedElementIds.length > 0 && containerRef.current && (
+        {/* Selection Toolbar - floating above selection (on right-click or multi-word selection) */}
+        {showToolbar && selectedElementIds.length > 0 && containerRef.current && (
           <SelectionToolbar
             selectedElementIds={selectedElementIds}
             selectedText={selectedText}
@@ -666,6 +714,7 @@ export function ScriptEditor() {
             <InlineBrollGallery
               initialQuery={brollSearchQuery}
               insertPosition={brollInsertPosition}
+              currentBrollPexelsId={currentBrollPexelsId}
               onComplete={handleBrollComplete}
               onCancel={handleBrollCancel}
             />
