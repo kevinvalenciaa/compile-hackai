@@ -37,18 +37,16 @@ export function EditorLayout({
       <EditorHeader project={project} />
 
       <div className="flex-1 overflow-hidden">
-        <ResizablePanelGroup direction="horizontal" className="h-full">
+        <ResizablePanelGroup direction="horizontal">
           {/* Left Panel - Media Browser */}
-          <ResizablePanel defaultSize={18} minSize={15} maxSize={30}>
-            <div className="h-full overflow-hidden" style={{ minWidth: '200px' }}>
-              <MediaBrowser projectId={project.id} />
-            </div>
+          <ResizablePanel defaultSize={15} minSize={10} maxSize={25}>
+            <MediaBrowser projectId={project.id} />
           </ResizablePanel>
 
           <ResizableHandle withHandle />
 
           {/* Center Panel - Editor Tabs */}
-          <ResizablePanel defaultSize={52} minSize={30}>
+          <ResizablePanel defaultSize={55} minSize={40}>
             <Tabs
               value={activeTab}
               onValueChange={(v) => setActiveTab(v as 'script' | 'timeline' | 'preview')}
@@ -74,10 +72,8 @@ export function EditorLayout({
           <ResizableHandle withHandle />
 
           {/* Right Panel - Preview */}
-          <ResizablePanel defaultSize={30} minSize={20} maxSize={45}>
-            <div className="h-full overflow-hidden" style={{ minWidth: '280px' }}>
-              <Preview />
-            </div>
+          <ResizablePanel defaultSize={30} minSize={20} maxSize={40}>
+            <Preview />
           </ResizablePanel>
         </ResizablePanelGroup>
       </div>

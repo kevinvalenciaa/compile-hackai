@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import { useEditorStore } from '@/stores/editorStore'
+import { IS_MOCK_MODE } from '@/lib/mock/data'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
@@ -55,6 +56,22 @@ export function Preview() {
 
   // Load clip URLs from Supabase storage
   useEffect(() => {
+    if (clips.length === 0) return
+
+    // Mock mode - use local file URLs if available
+    if (IS_MOCK_MODE) {
+      const urls = new Map<string, string>()
+      for (const clipData of clips) {
+        // In mock mode, clips may have localUrl from file upload
+        if (clipData.clip.file_path) {
+          urls.set(clipData.clip.id, clipData.clip.file_path)
+        }
+      }
+      setClipUrls(urls)
+      return
+    }
+
+    // Real mode - use Supabase
     const loadClipUrls = async () => {
       const supabase = createClient()
       const urls = new Map<string, string>()
@@ -72,9 +89,7 @@ export function Preview() {
       setClipUrls(urls)
     }
 
-    if (clips.length > 0) {
-      loadClipUrls()
-    }
+    loadClipUrls()
   }, [clips])
 
   // Sync video time with playhead
