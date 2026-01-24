@@ -19,7 +19,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/shared/components/ui/tooltip'
-import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type } from 'lucide-react'
+import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type, Scissors } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/database/client'
 import { ExportModal } from './ExportModal'
@@ -37,6 +37,9 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     isSaving,
     setIsSaving,
     segments,
+    elements,
+    markElementsDeleted,
+    pushEditAction,
     globalCaptionStyle,
     setGlobalCaptionStyle,
     customCaptionPresets,
@@ -47,6 +50,34 @@ export function EditorHeader({ project }: EditorHeaderProps) {
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
   const [showCaptionSettings, setShowCaptionSettings] = useState(false)
+
+  const hasSilentGaps = elements.some(
+    (element) => element.type === 'silence' && !element.isDeleted
+  )
+
+  const handleAutoCut = useCallback(() => {
+    const silentElementIds = elements
+      .filter((element) => element.type === 'silence' && !element.isDeleted)
+      .map((element) => element.id)
+
+    if (silentElementIds.length === 0) {
+      toast.info('No silent gaps to remove')
+      return
+    }
+
+    pushEditAction({
+      id: `edit_${Date.now()}`,
+      type: 'delete',
+      timestamp: Date.now(),
+      elementIds: silentElementIds,
+    })
+    markElementsDeleted(silentElementIds)
+    toast.success(
+      `Auto-cut removed ${silentElementIds.length} silent ${
+        silentElementIds.length === 1 ? 'gap' : 'gaps'
+      }`
+    )
+  }, [elements, markElementsDeleted, pushEditAction])
 
   // Handle global caption style application
   const handleApplyGlobalStyle = useCallback(
@@ -201,6 +232,16 @@ export function EditorHeader({ project }: EditorHeaderProps) {
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleAutoCut}
+          disabled={!hasSilentGaps}
+        >
+          <Scissors className="h-4 w-4" />
+          <span className="ml-2">Auto-cut</span>
+        </Button>
 
         <Button
           variant="outline"
