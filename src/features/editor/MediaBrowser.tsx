@@ -39,6 +39,47 @@ const ALLOWED_MIME_TYPES = [
   "video/x-m4v",
 ];
 
+// File extensions that need server-side conversion for browser playback
+const NEEDS_CONVERSION = ["mov", "mkv", "avi", "wmv", "flv", "m4v", "hevc", "h265"];
+
+/**
+ * Check if a file needs conversion for browser playback
+ */
+function needsConversion(filename: string): boolean {
+  const extension = filename.toLowerCase().split(".").pop() || "";
+  return NEEDS_CONVERSION.includes(extension);
+}
+
+/**
+ * Convert a video file to MP4 using server-side FFmpeg
+ */
+async function convertToMp4(
+  file: File,
+  onProgress?: (message: string) => void
+): Promise<Blob> {
+  onProgress?.("Uploading to server for conversion...");
+  
+  // Send raw binary with filename in header (avoids FormData body size limits)
+  const response = await fetch("/api/convert", {
+    method: "POST",
+    headers: {
+      "Content-Type": file.type || "video/quicktime",
+      "X-File-Name": file.name,
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ error: "Unknown error" }));
+    throw new Error(errorData.error || `Conversion failed: ${response.status}`);
+  }
+
+  onProgress?.("Conversion complete!");
+  
+  const blob = await response.blob();
+  return blob;
+}
+
 interface MediaBrowserProps {
   projectId: string;
 }
@@ -47,7 +88,8 @@ interface UploadingFile {
   id: string;
   name: string;
   progress: number;
-  status: "uploading" | "transcribing" | "complete" | "error";
+  status: "uploading" | "transcoding" | "transcribing" | "complete" | "error";
+  statusMessage?: string;
 }
 
 // Validate file extension
@@ -133,17 +175,51 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               );
             }
 
+            // Check if file needs conversion for browser playback
+            let playableFile: File | Blob = file;
+            
+            if (needsConversion(file.name)) {
+              // Update status to converting
+              setUploadingFiles((prev) =>
+                prev.map((f) =>
+                  f.id === uploadId
+                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    : f,
+                ),
+              );
+
+              try {
+                playableFile = await convertToMp4(file, (message) => {
+                  setUploadingFiles((prev) =>
+                    prev.map((f) =>
+                      f.id === uploadId
+                        ? { ...f, statusMessage: message }
+                        : f,
+                    ),
+                  );
+                });
+                toast.success(`Converted ${file.name} to MP4`);
+              } catch (convertError) {
+                console.error("[MediaBrowser] Conversion failed:", convertError);
+                toast.error(`Failed to convert ${file.name}`, {
+                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  duration: 5000,
+                });
+                // Continue with original file, it might still work on Safari
+              }
+            }
+
             // Update status to transcribing
             setUploadingFiles((prev) =>
               prev.map((f) =>
                 f.id === uploadId
-                  ? { ...f, status: "transcribing", progress: 100 }
+                  ? { ...f, status: "transcribing", progress: 100, statusMessage: undefined }
                   : f,
               ),
             );
 
-            // Create a playable Object URL from the uploaded file
-            const objectUrl = URL.createObjectURL(file);
+            // Create a playable Object URL from the (possibly converted) file
+            const objectUrl = URL.createObjectURL(playableFile);
 
             // Get video duration from the file
             const videoDuration = await new Promise<number>((resolve) => {
@@ -154,7 +230,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 URL.revokeObjectURL(video.src); // Clean up temp URL
               };
               video.onerror = () => resolve(10000); // Fallback to 10s
-              video.src = URL.createObjectURL(file);
+              video.src = URL.createObjectURL(playableFile);
             });
 
             // Create mock clip with playable Object URL
@@ -205,8 +281,51 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               throw new Error("Project not found");
             }
 
-            // Create Object URL immediately for instant playback
-            const localObjectUrl = URL.createObjectURL(file);
+            // Check if file needs conversion for browser playback
+            let playableFile: File | Blob = file;
+            
+            if (needsConversion(file.name)) {
+              // Update status to converting
+              setUploadingFiles((prev) =>
+                prev.map((f) =>
+                  f.id === uploadId
+                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    : f,
+                ),
+              );
+
+              try {
+                playableFile = await convertToMp4(file, (message) => {
+                  setUploadingFiles((prev) =>
+                    prev.map((f) =>
+                      f.id === uploadId
+                        ? { ...f, statusMessage: message }
+                        : f,
+                    ),
+                  );
+                });
+                toast.success(`Converted ${file.name} to MP4`);
+              } catch (convertError) {
+                console.error("[MediaBrowser] Conversion failed:", convertError);
+                toast.error(`Failed to convert ${file.name}`, {
+                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  duration: 5000,
+                });
+                // Continue with original file, it might still work on Safari
+              }
+            }
+
+            // Reset progress for upload phase
+            setUploadingFiles((prev) =>
+              prev.map((f) =>
+                f.id === uploadId
+                  ? { ...f, status: "uploading", progress: 0, statusMessage: undefined }
+                  : f,
+              ),
+            );
+
+            // Create Object URL from the (possibly transcoded) file for instant playback
+            const localObjectUrl = URL.createObjectURL(playableFile);
 
             // Extract video metadata (duration, dimensions)
             const videoMetadata = await new Promise<{
@@ -450,6 +569,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               <div className="flex justify-between items-center mt-2">
                 <span className="text-[10px] text-muted-foreground">
                   {file.status === "uploading" && "Uploading media..."}
+                  {file.status === "transcoding" && (file.statusMessage || "Converting for playback...")}
                   {file.status === "transcribing" && "Generating transcript..."}
                   {file.status === "complete" && "Ready"}
                   {file.status === "error" && "Upload failed"}

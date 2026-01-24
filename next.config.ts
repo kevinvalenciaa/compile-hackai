@@ -32,7 +32,30 @@ const securityHeaders = [
   },
 ]
 
+// Headers required for FFmpeg.wasm to use SharedArrayBuffer
+// Using 'credentialless' allows loading cross-origin resources without requiring CORP headers
+const ffmpegHeaders = [
+  {
+    key: 'Cross-Origin-Embedder-Policy',
+    value: 'credentialless'
+  },
+  {
+    key: 'Cross-Origin-Opener-Policy',
+    value: 'same-origin'
+  },
+]
+
 const nextConfig: NextConfig = {
+  // Allow large file uploads for video conversion (500MB)
+  serverExternalPackages: ['child_process'],
+  
+  experimental: {
+    // Increase middleware body size limit for video uploads (default is 10MB)
+    middlewareClientMaxBodySize: '500mb',
+    serverActions: {
+      bodySizeLimit: '500mb',
+    },
+  },
   // Apply security headers to all routes
   async headers() {
     return [
@@ -40,6 +63,12 @@ const nextConfig: NextConfig = {
         // Apply to all routes
         source: '/:path*',
         headers: securityHeaders,
+      },
+      {
+        // Apply COOP/COEP headers for FFmpeg.wasm SharedArrayBuffer support
+        // Only on editor pages where transcoding happens
+        source: '/editor/:path*',
+        headers: ffmpegHeaders,
       },
     ]
   },

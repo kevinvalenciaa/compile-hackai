@@ -4,6 +4,17 @@ import type { ExportOptions, ExportProgress, Segment, CaptionStyle } from '@/sha
 
 let ffmpeg: FFmpeg | null = null
 
+// File extensions that need transcoding for browser playback
+const NEEDS_TRANSCODING_EXTENSIONS = ['mov', 'mkv', 'avi', 'wmv', 'flv', 'm4v', 'hevc', 'h265']
+
+/**
+ * Check if a file needs transcoding for browser playback
+ */
+export function needsTranscoding(filename: string): boolean {
+  const extension = filename.toLowerCase().split('.').pop() || ''
+  return NEEDS_TRANSCODING_EXTENSIONS.includes(extension)
+}
+
 export async function initFFmpeg(
   onProgress?: (progress: ExportProgress) => void
 ): Promise<FFmpeg> {
@@ -17,7 +28,7 @@ export async function initFFmpeg(
     console.log('[FFmpeg]', message)
   })
 
-  ffmpeg.on('progress', ({ progress, time }) => {
+  ffmpeg.on('progress', ({ progress }) => {
     onProgress?.({
       stage: 'processing',
       progress: Math.round(progress * 100),
@@ -49,6 +60,96 @@ export async function initFFmpeg(
   } catch (error) {
     console.error('Failed to load FFmpeg:', error)
     throw new Error('Failed to initialize video processor')
+  }
+}
+
+/**
+ * Transcode a video file to MP4 (H.264) for browser playback
+ * This is used for formats like .mov that browsers don't support natively
+ */
+export async function transcodeForPlayback(
+  file: File,
+  onProgress?: (progress: number, message: string) => void
+): Promise<Blob> {
+  console.log('[FFmpeg] Starting transcode for:', file.name, 'size:', file.size)
+  
+  // Check if SharedArrayBuffer is available (required for FFmpeg.wasm)
+  if (typeof SharedArrayBuffer === 'undefined') {
+    console.error('[FFmpeg] SharedArrayBuffer is not available. COOP/COEP headers may be missing.')
+    throw new Error('Browser does not support video conversion. SharedArrayBuffer is required.')
+  }
+  
+  let ff: FFmpeg
+  try {
+    onProgress?.(0, 'Loading video processor...')
+    ff = await initFFmpeg()
+    console.log('[FFmpeg] FFmpeg loaded successfully')
+  } catch (loadError) {
+    console.error('[FFmpeg] Failed to load FFmpeg:', loadError)
+    throw new Error('Failed to load video processor')
+  }
+  
+  const inputExt = file.name.toLowerCase().split('.').pop() || 'mov'
+  const inputFilename = `input.${inputExt}`
+  const outputFilename = 'output.mp4'
+
+  try {
+    onProgress?.(5, 'Preparing video for playback...')
+
+    // Write input file to FFmpeg virtual filesystem
+    console.log('[FFmpeg] Writing input file to virtual filesystem...')
+    const fileData = await fetchFile(file)
+    await ff.writeFile(inputFilename, fileData)
+    console.log('[FFmpeg] Input file written, size:', fileData.byteLength)
+
+    onProgress?.(20, 'Transcoding video...')
+
+    // Set up progress listener for this specific transcode
+    const progressHandler = ({ progress }: { progress: number }) => {
+      const percent = Math.round(20 + progress * 60) // 20-80% range
+      onProgress?.(percent, `Transcoding: ${Math.round(progress * 100)}%`)
+    }
+    ff.on('progress', progressHandler)
+
+    console.log('[FFmpeg] Starting transcode...')
+    
+    // Transcode to H.264/AAC MP4 with web-optimized settings
+    await ff.exec([
+      '-i', inputFilename,
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',  // Fast encoding for preview
+      '-crf', '28',            // Slightly lower quality for speed
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-movflags', '+faststart', // Optimize for web streaming
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', // Ensure even dimensions
+      outputFilename
+    ])
+
+    ff.off('progress', progressHandler)
+    console.log('[FFmpeg] Transcode command completed')
+
+    onProgress?.(90, 'Finalizing...')
+
+    // Read the transcoded output
+    const data = await ff.readFile(outputFilename)
+    const blob = new Blob([new Uint8Array(data as Uint8Array)], { type: 'video/mp4' })
+
+    // Cleanup
+    await ff.deleteFile(inputFilename).catch(() => {})
+    await ff.deleteFile(outputFilename).catch(() => {})
+
+    onProgress?.(100, 'Ready for playback')
+
+    console.log('[FFmpeg] Transcoded file size:', blob.size, 'bytes')
+    return blob
+  } catch (error) {
+    // Cleanup on error
+    await ff.deleteFile(inputFilename).catch(() => {})
+    await ff.deleteFile(outputFilename).catch(() => {})
+    
+    console.error('[FFmpeg] Transcode error:', error)
+    throw new Error(`Failed to transcode video: ${error instanceof Error ? error.message : 'Unknown error'}`)
   }
 }
 
