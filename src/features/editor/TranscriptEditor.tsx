@@ -600,6 +600,7 @@ export const TranscriptEditor = forwardRef<
         "h-full overflow-y-auto p-4 focus:outline-none",
         "select-none cursor-text",
         "bg-[#181818] text-foreground",
+        "transcript-editor-scroll",
         className,
       )}
       tabIndex={0}
