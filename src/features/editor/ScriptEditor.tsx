@@ -20,6 +20,7 @@ import {
   Wand2,
   FileText,
   Send,
+  Loader2,
 } from "lucide-react";
 import { Input } from "@/shared/components/ui/input";
 import { cn } from "@/shared/lib/utils";
@@ -419,6 +420,24 @@ export function ScriptEditor() {
     );
 
   if (!hasTranscript) {
+    if (clips.length > 0) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-4">
+          <div className="relative">
+            <div className="absolute inset-0 bg-primary/20 blur-xl rounded-full" />
+            <Loader2 className="h-12 w-12 text-primary animate-spin relative z-10" />
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-lg font-semibold">Generating transcript...</h3>
+            <p className="text-muted-foreground text-sm max-w-sm">
+              We&apos;re analyzing your video with AI to generate a transcript.
+              This usually takes about 30 seconds per minute of video.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="h-full flex flex-col items-center justify-center text-center p-8">
         <FileText className="h-16 w-16 text-muted-foreground mb-4 opacity-50" />

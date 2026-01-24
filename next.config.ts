@@ -60,6 +60,18 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+
+  // Use Turbopack (default in Next.js 16)
+  // The @huggingface/transformers library works with Turbopack's WASM support
+  turbopack: {
+    // Turbopack config for WASM support
+    resolveAlias: {
+      // Ensure node-specific modules are not bundled for browser
+      fs: { browser: './src/shared/lib/empty-module.ts' },
+      path: { browser: './src/shared/lib/empty-module.ts' },
+      crypto: { browser: './src/shared/lib/empty-module.ts' },
+    },
+  },
 };
 
 export default nextConfig;
