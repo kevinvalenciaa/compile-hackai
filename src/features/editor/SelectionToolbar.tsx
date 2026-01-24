@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState, useRef } from "react";
+import { memo, useEffect, useState, useRef, useCallback } from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -17,6 +17,8 @@ import {
   Type,
   RotateCcw,
 } from "lucide-react";
+import { CaptionStylePopover } from "./CaptionStylePopover";
+import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
   selectedElementIds: string[];
@@ -28,7 +30,9 @@ interface SelectionToolbarProps {
   onAddBroll: () => void;
   onAddTransition: () => void;
   onRequestAI: () => void;
-  onEmphasize: () => void;
+  onApplyCaptionStyle: (style: ExtendedCaptionStyle, presetName?: string) => void;
+  onSavePreset?: (name: string, style: ExtendedCaptionStyle) => void;
+  customPresets?: { id: string; name: string; style: ExtendedCaptionStyle; isSystem: boolean }[];
 }
 
 export const SelectionToolbar = memo(function SelectionToolbar({
@@ -41,11 +45,23 @@ export const SelectionToolbar = memo(function SelectionToolbar({
   onAddBroll,
   onAddTransition,
   onRequestAI,
-  onEmphasize,
+  onApplyCaptionStyle,
+  onSavePreset,
+  customPresets = [],
 }: SelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const [isVisible, setIsVisible] = useState(false);
+  const [captionPopoverOpen, setCaptionPopoverOpen] = useState(false);
+
+  // Handle caption style application
+  const handleApplyCaptionStyle = useCallback(
+    (style: ExtendedCaptionStyle, presetName?: string) => {
+      onApplyCaptionStyle(style, presetName);
+      setCaptionPopoverOpen(false);
+    },
+    [onApplyCaptionStyle]
+  );
 
   // Calculate position based on selection
   useEffect(() => {
@@ -191,22 +207,32 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           </TooltipContent>
         </Tooltip>
 
-        {/* Emphasize/Caption style button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
-              onClick={onEmphasize}
-            >
-              <Type className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Emphasize (larger caption)
-          </TooltipContent>
-        </Tooltip>
+        {/* Caption style button with popover */}
+        <CaptionStylePopover
+          open={captionPopoverOpen}
+          onOpenChange={setCaptionPopoverOpen}
+          onApply={handleApplyCaptionStyle}
+          onSavePreset={onSavePreset}
+          customPresets={customPresets}
+          selectedText={selectedText}
+          trigger={
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
+                >
+                  <Type className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-xs">
+                Caption style
+                <span className="ml-2 text-muted-foreground">⌘⇧C</span>
+              </TooltipContent>
+            </Tooltip>
+          }
+        />
 
         <div className="w-px h-5 bg-border mx-0.5" />
 

@@ -1,5 +1,8 @@
 import { create } from 'zustand'
-import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction } from '@/shared/types'
+import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset } from '@/shared/types'
+import type { ExtendedCaptionStyle } from '@/shared/types/style'
+import { DEFAULT_EXTENDED_CAPTION_STYLE } from '@/shared/types/style'
+import { SYSTEM_CAPTION_PRESETS, generatePresetId } from '@/features/editor/captionPresets'
 
 // Clip colors for visual distinction
 const CLIP_COLORS = [
@@ -183,6 +186,10 @@ interface EditorState {
   // Caption settings
   captionsEnabled: boolean
   captionStyle: CaptionStyle
+  
+  // Extended caption state (for Caption Customization System)
+  globalCaptionStyle: ExtendedCaptionStyle
+  customCaptionPresets: CaptionPreset[]
 
   // Annotations (inline markers for B-roll, transitions, etc.)
   annotations: InlineAnnotation[]
@@ -219,6 +226,12 @@ interface EditorState {
   // Caption actions
   setCaptionsEnabled: (enabled: boolean) => void
   setCaptionStyle: (style: Partial<CaptionStyle>) => void
+  
+  // Extended caption actions (for Caption Customization System)
+  setGlobalCaptionStyle: (style: ExtendedCaptionStyle) => void
+  saveCustomPreset: (name: string, style: ExtendedCaptionStyle) => void
+  deleteCustomPreset: (id: string) => void
+  getStyleForAnnotation: (annotationId: string) => ExtendedCaptionStyle | null
 
   // Element actions (for transcript-driven editing)
   markElementsDeleted: (elementIds: string[]) => void
@@ -271,6 +284,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   elements: [],
   captionsEnabled: true,
   captionStyle: defaultCaptionStyle,
+  globalCaptionStyle: DEFAULT_EXTENDED_CAPTION_STYLE,
+  customCaptionPresets: [],
   annotations: [],
   editHistory: [],
   historyIndex: -1,
@@ -494,6 +509,34 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setCaptionStyle: (style) => {
     const { captionStyle } = get()
     set({ captionStyle: { ...captionStyle, ...style } })
+  },
+  
+  // Extended caption actions
+  setGlobalCaptionStyle: (style) => set({ globalCaptionStyle: style }),
+  
+  saveCustomPreset: (name, style) => {
+    const { customCaptionPresets } = get()
+    const newPreset: CaptionPreset = {
+      id: generatePresetId(),
+      name,
+      style,
+      isSystem: false,
+    }
+    set({ customCaptionPresets: [...customCaptionPresets, newPreset] })
+  },
+  
+  deleteCustomPreset: (id) => {
+    const { customCaptionPresets } = get()
+    set({ customCaptionPresets: customCaptionPresets.filter(p => p.id !== id) })
+  },
+  
+  getStyleForAnnotation: (annotationId) => {
+    const { annotations } = get()
+    const annotation = annotations.find(a => a.id === annotationId)
+    if (annotation && annotation.type === 'caption_style' && annotation.data.type === 'caption_style') {
+      return annotation.data.style as ExtendedCaptionStyle
+    }
+    return null
   },
 
   // Element actions for transcript-driven editing

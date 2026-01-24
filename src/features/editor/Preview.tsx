@@ -7,6 +7,148 @@ import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import { Slider } from '@/shared/components/ui/slider'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
+import type { ExtendedCaptionStyle, CaptionAnimationType } from '@/shared/types/style'
+import type { CaptionStyleAnnotationData, CaptionStyle } from '@/shared/types'
+
+// Caption Overlay Component with extended styling support
+interface CaptionOverlayProps {
+  captionPhrase: {
+    words: { text: string; isCurrent: boolean; style: ExtendedCaptionStyle | null }[]
+    fullText: string
+    phraseStyle: ExtendedCaptionStyle | null
+  }
+  defaultStyle: CaptionStyle
+  globalStyle: ExtendedCaptionStyle
+  getAnimationStyle: (animation: CaptionAnimationType, isCurrent: boolean) => React.CSSProperties
+}
+
+function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimationStyle }: CaptionOverlayProps) {
+  // Use phrase style if available, otherwise fall back to global extended style
+  const activeStyle = captionPhrase.phraseStyle || globalStyle
+
+  // Compute position
+  const position = activeStyle.position || defaultStyle.position || 'bottom'
+  const positionStyle: React.CSSProperties = {
+    bottom: position === 'bottom' ? '12%' : undefined,
+    top: position === 'top' ? '10%' : position === 'center' ? '50%' : undefined,
+    transform: position === 'center' ? 'translateY(-50%)' : undefined,
+  }
+
+  // Compute text shadow from extended style
+  const getTextShadow = (style: ExtendedCaptionStyle): string => {
+    const shadows: string[] = []
+    
+    // Add stroke effect using text-shadow technique (for broader browser support)
+    if (style.strokeColor && style.strokeWidth > 0) {
+      const sw = style.strokeWidth
+      // Create stroke effect with multiple shadows
+      shadows.push(
+        `${sw}px 0 0 ${style.strokeColor}`,
+        `${-sw}px 0 0 ${style.strokeColor}`,
+        `0 ${sw}px 0 ${style.strokeColor}`,
+        `0 ${-sw}px 0 ${style.strokeColor}`,
+        `${sw}px ${sw}px 0 ${style.strokeColor}`,
+        `${-sw}px ${sw}px 0 ${style.strokeColor}`,
+        `${sw}px ${-sw}px 0 ${style.strokeColor}`,
+        `${-sw}px ${-sw}px 0 ${style.strokeColor}`
+      )
+    }
+    
+    // Add drop shadow
+    if (style.shadow) {
+      shadows.push(
+        `${style.shadow.offsetX}px ${style.shadow.offsetY}px ${style.shadow.blur}px ${style.shadow.color}`
+      )
+    }
+    
+    return shadows.length > 0 ? shadows.join(', ') : '0 2px 8px rgba(0,0,0,0.9)'
+  }
+
+  // Get background color
+  const backgroundColor = activeStyle.backgroundColor !== 'transparent'
+    ? activeStyle.backgroundColor
+    : 'rgba(0, 0, 0, 0.75)'
+
+  return (
+    <div
+      className="absolute left-0 right-0 flex justify-center pointer-events-none px-4"
+      style={positionStyle}
+    >
+      <div
+        className="px-5 py-3 rounded-xl transition-all max-w-[90%]"
+        style={{
+          fontFamily: activeStyle.fontFamily,
+          fontSize: activeStyle.fontSize,
+          fontWeight: activeStyle.fontWeight as number,
+          backgroundColor,
+          letterSpacing: activeStyle.letterSpacing || 0,
+          textTransform: activeStyle.textTransform || 'none',
+        }}
+      >
+        {captionPhrase.words.map((word, idx) => {
+          const wordStyle = word.style || activeStyle
+          const animation = wordStyle.animation || 'highlight'
+          const animationStyles = getAnimationStyle(animation, word.isCurrent)
+          
+          // Determine color based on animation type and current state
+          let wordColor = wordStyle.color
+          if (animation === 'highlight' && word.isCurrent && wordStyle.highlightColor) {
+            wordColor = wordStyle.highlightColor
+          }
+
+          return (
+            <span
+              key={idx}
+              style={{
+                color: word.isCurrent && animation === 'highlight'
+                  ? wordStyle.highlightColor || '#3b82f6'
+                  : wordColor,
+                fontWeight: word.isCurrent ? Math.min((wordStyle.fontWeight as number) + 100, 900) : wordStyle.fontWeight as number,
+                textShadow: getTextShadow(wordStyle),
+                letterSpacing: wordStyle.letterSpacing,
+                textTransform: wordStyle.textTransform,
+                transition: 'color 0.1s, font-weight 0.1s, transform 0.2s',
+                display: 'inline-block',
+                ...animationStyles,
+              }}
+            >
+              {word.text}
+              {idx < captionPhrase.words.length - 1 ? ' ' : ''}
+            </span>
+          )
+        })}
+      </div>
+
+      {/* CSS animations for captions */}
+      <style jsx>{`
+        @keyframes caption-pop {
+          0% { transform: scale(0.8); opacity: 0.5; }
+          50% { transform: scale(1.1); }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        @keyframes caption-bounce {
+          0% { transform: translateY(10px); opacity: 0.5; }
+          50% { transform: translateY(-5px); }
+          70% { transform: translateY(2px); }
+          100% { transform: translateY(0); opacity: 1; }
+        }
+        @keyframes caption-slide {
+          0% { transform: translateX(-20px); opacity: 0; }
+          100% { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes caption-fade {
+          0% { opacity: 0; }
+          100% { opacity: 1; }
+        }
+        @keyframes caption-typewriter {
+          0% { opacity: 0; transform: scale(0.9) translateY(2px); }
+          60% { opacity: 1; transform: scale(1.02) translateY(-1px); }
+          100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+      `}</style>
+    </div>
+  )
+}
 
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -24,6 +166,8 @@ export function Preview() {
     captionsEnabled,
     captionStyle,
     elements,
+    annotations,
+    globalCaptionStyle,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -39,6 +183,57 @@ export function Preview() {
   const activeWordElements = useMemo(() => {
     return elements.filter(el => el.type === 'word' && !el.isDeleted)
   }, [elements])
+
+  // Get caption style annotation for a given element ID
+  const getStyleForElement = useCallback((elementId: string): ExtendedCaptionStyle | null => {
+    // Find caption style annotations that cover this element
+    for (const annotation of annotations) {
+      if (annotation.type === 'caption_style' && annotation.data.type === 'caption_style') {
+        const data = annotation.data as CaptionStyleAnnotationData
+        const startIndex = elements.findIndex(e => e.id === data.startElementId)
+        const endIndex = elements.findIndex(e => e.id === data.endElementId)
+        const currentIndex = elements.findIndex(e => e.id === elementId)
+        
+        if (startIndex !== -1 && endIndex !== -1 && currentIndex !== -1) {
+          if (currentIndex >= startIndex && currentIndex <= endIndex) {
+            return data.style as ExtendedCaptionStyle
+          }
+        }
+      }
+    }
+    return null
+  }, [annotations, elements])
+
+  // Get animation class for caption
+  const getAnimationStyle = useCallback((animation: CaptionAnimationType, isCurrent: boolean): React.CSSProperties => {
+    if (!isCurrent) return {}
+    
+    switch (animation) {
+      case 'pop':
+        return {
+          animation: 'caption-pop 0.3s ease-out',
+          transform: 'scale(1)',
+        }
+      case 'bounce':
+        return {
+          animation: 'caption-bounce 0.5s ease-out',
+        }
+      case 'slide':
+        return {
+          animation: 'caption-slide 0.3s ease-out',
+        }
+      case 'fade':
+        return {
+          animation: 'caption-fade 0.2s ease-out',
+        }
+      case 'typewriter':
+        return {
+          animation: 'caption-typewriter 0.15s ease-out',
+        }
+      default:
+        return {}
+    }
+  }, [])
 
   // Pre-compute active (non-deleted) time segments for smooth playback
   // Each segment represents a contiguous block of video that should play
@@ -111,14 +306,26 @@ export function Preview() {
     const phraseWords = activeWordElements.slice(startIdx, endIdx + 1)
     const currentWordInPhrase = currentIndex - startIdx
 
+    // Get style override for the phrase (check if any word has a caption style annotation)
+    let phraseStyle: ExtendedCaptionStyle | null = null
+    for (const word of phraseWords) {
+      const wordStyle = getStyleForElement(word.id)
+      if (wordStyle) {
+        phraseStyle = wordStyle
+        break
+      }
+    }
+
     return {
       words: phraseWords.map((w, i) => ({
         text: w.text,
         isCurrent: i === currentWordInPhrase,
+        style: getStyleForElement(w.id),
       })),
       fullText: phraseWords.map(w => w.text).join(' '),
+      phraseStyle,
     }
-  }, [currentElement, activeWordElements])
+  }, [currentElement, activeWordElements, getStyleForElement])
 
   // Compute current clip info based on playhead position
   const currentClipInfo = useMemo(() => {
@@ -473,44 +680,14 @@ export function Preview() {
               </div>
             )}
 
-            {/* Caption overlay with phrase context */}
+            {/* Caption overlay with phrase context and extended styling */}
             {captionsEnabled && captionPhrase && (
-              <div
-                className="absolute left-0 right-0 flex justify-center pointer-events-none px-4"
-                style={{
-                  bottom: captionStyle.position === 'bottom' ? '12%' : undefined,
-                  top: captionStyle.position === 'top' ? '10%' : undefined,
-                }}
-              >
-                <div
-                  className="px-5 py-3 rounded-xl transition-all max-w-[90%]"
-                  style={{
-                    fontFamily: captionStyle.fontFamily,
-                    fontSize: captionStyle.fontSize,
-                    fontWeight: captionStyle.fontWeight,
-                    backgroundColor: captionStyle.backgroundColor !== 'transparent'
-                      ? captionStyle.backgroundColor
-                      : 'rgba(0, 0, 0, 0.75)',
-                    textShadow: '0 2px 8px rgba(0,0,0,0.9)',
-                  }}
-                >
-                  {captionPhrase.words.map((word, idx) => (
-                    <span
-                      key={idx}
-                      style={{
-                        color: word.isCurrent 
-                          ? captionStyle.highlightColor || '#3b82f6'
-                          : captionStyle.color,
-                        fontWeight: word.isCurrent ? 800 : captionStyle.fontWeight,
-                        transition: 'color 0.1s, font-weight 0.1s',
-                      }}
-                    >
-                      {word.text}
-                      {idx < captionPhrase.words.length - 1 ? ' ' : ''}
-                    </span>
-                  ))}
-                </div>
-              </div>
+              <CaptionOverlay
+                captionPhrase={captionPhrase}
+                defaultStyle={captionStyle}
+                globalStyle={globalCaptionStyle}
+                getAnimationStyle={getAnimationStyle}
+              />
             )}
           </>
         ) : (

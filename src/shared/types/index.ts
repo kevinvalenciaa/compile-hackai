@@ -1,3 +1,5 @@
+import type { ExtendedCaptionStyle } from './style'
+
 // Database types
 export interface Profile {
   id: string
@@ -250,9 +252,19 @@ export interface TransitionAnnotationData {
 
 export interface CaptionStyleAnnotationData {
   type: 'caption_style'
-  style: 'emphasis' | 'large' | 'highlight'
+  style: ExtendedCaptionStyle  // Full style object instead of preset string
+  presetName?: string          // Optional: track which preset was used
   startElementId: string
   endElementId: string
+}
+
+// Caption preset for quick style application
+export interface CaptionPreset {
+  id: string
+  name: string
+  style: ExtendedCaptionStyle
+  isSystem: boolean           // System vs user-created
+  thumbnail?: string          // Preview thumbnail
 }
 
 export interface AISuggestionData {

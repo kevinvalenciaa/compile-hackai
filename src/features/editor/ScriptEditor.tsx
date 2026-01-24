@@ -6,6 +6,8 @@ import { useAIChatStore } from "@/shared/stores/aiChatStore";
 import { useStyleStore } from "@/shared/stores/styleStore";
 import { TranscriptEditor, type TranscriptEditorRef } from "./TranscriptEditor";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { CaptionStylePopover } from "./CaptionStylePopover";
+import { SYSTEM_CAPTION_PRESETS } from "./captionPresets";
 import { StreamingResponse } from "./StreamingResponse";
 import { InlineBrollGallery } from "./InlineBrollGallery";
 import { AISuggestionPanel } from "./AISuggestionPanel";
@@ -23,7 +25,8 @@ import {
 import Image from "next/image";
 import { cn } from "@/shared/lib/utils";
 import { toast } from "sonner";
-import type { InlineAnnotation } from "@/shared/types";
+import type { InlineAnnotation, CaptionStyleAnnotationData } from "@/shared/types";
+import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 // Available AI agents/skills
 const AGENTS = [
@@ -44,6 +47,8 @@ export function ScriptEditor() {
     addAnnotation,
     playheadPosition,
     getTotalDuration,
+    customCaptionPresets,
+    saveCustomPreset,
   } = useEditorStore();
 
   const {
@@ -93,6 +98,9 @@ export function ScriptEditor() {
 
   // AI suggestion panel state
   const [showAISuggestions, setShowAISuggestions] = useState(false);
+
+  // Caption style popover state (for keyboard shortcut)
+  const [showCaptionPopover, setShowCaptionPopover] = useState(false);
 
   // Handle selection changes from TranscriptEditor
   const handleSelectionChange = useCallback((elementIds: string[], text: string) => {
@@ -185,34 +193,53 @@ export function ScriptEditor() {
     }
   }, [selectedElementIds, elements, addAnnotation]);
 
-  // Handle emphasize (caption style) from toolbar
-  const handleEmphasize = useCallback(() => {
-    if (selectedElementIds.length === 0) return;
-    
-    const firstElementId = selectedElementIds[0];
-    const lastElementId = selectedElementIds[selectedElementIds.length - 1];
-    const element = elements.find(e => e.id === firstElementId);
-    
-    if (element) {
-      const annotation: InlineAnnotation = {
-        id: `ann_${Date.now()}`,
-        type: "caption_style",
-        position: {
-          afterElementId: lastElementId,
-          clipId: element.clipId,
-        },
-        data: {
+  // Handle caption style application from toolbar
+  const handleApplyCaptionStyle = useCallback(
+    (style: ExtendedCaptionStyle, presetName?: string) => {
+      if (selectedElementIds.length === 0) return;
+
+      const firstElementId = selectedElementIds[0];
+      const lastElementId = selectedElementIds[selectedElementIds.length - 1];
+      const element = elements.find((e) => e.id === firstElementId);
+
+      if (element) {
+        const annotationData: CaptionStyleAnnotationData = {
           type: "caption_style",
-          style: "emphasis",
+          style,
+          presetName,
           startElementId: firstElementId,
           endElementId: lastElementId,
-        },
-        createdAt: Date.now(),
-      };
-      addAnnotation(annotation);
-      toast.success("Caption emphasis applied");
-    }
-  }, [selectedElementIds, elements, addAnnotation]);
+        };
+
+        const annotation: InlineAnnotation = {
+          id: `ann_${Date.now()}`,
+          type: "caption_style",
+          position: {
+            afterElementId: lastElementId,
+            clipId: element.clipId,
+          },
+          data: annotationData,
+          createdAt: Date.now(),
+        };
+        addAnnotation(annotation);
+        toast.success(
+          presetName
+            ? `Caption style "${presetName}" applied`
+            : "Caption style applied"
+        );
+      }
+    },
+    [selectedElementIds, elements, addAnnotation]
+  );
+
+  // Handle saving custom preset
+  const handleSavePreset = useCallback(
+    (name: string, style: ExtendedCaptionStyle) => {
+      saveCustomPreset(name, style);
+      toast.success(`Preset "${name}" saved`);
+    },
+    [saveCustomPreset]
+  );
 
   // Handle AI suggestions from toolbar
   const handleRequestAI = useCallback(() => {
@@ -242,6 +269,7 @@ export function ScriptEditor() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const isMod = e.metaKey || e.ctrlKey;
+      const isShift = e.shiftKey;
 
       // Cmd+K: Focus prompt input
       if (isMod && e.key === "k") {
@@ -255,9 +283,29 @@ export function ScriptEditor() {
         handleBrollTrigger(selectedText);
       }
 
-      // Escape: Cancel streaming or clear prompt
+      // Cmd+Shift+C: Open caption style popover for selection
+      if (isMod && isShift && e.key.toLowerCase() === "c" && selectedElementIds.length > 0) {
+        e.preventDefault();
+        setShowCaptionPopover(true);
+      }
+
+      // Cmd+1 through Cmd+5: Quick apply preset 1-5
+      if (isMod && !isShift && selectedElementIds.length > 0) {
+        const presetIndex = parseInt(e.key, 10);
+        if (presetIndex >= 1 && presetIndex <= 5) {
+          const preset = SYSTEM_CAPTION_PRESETS[presetIndex - 1];
+          if (preset) {
+            e.preventDefault();
+            handleApplyCaptionStyle(preset.style, preset.name);
+          }
+        }
+      }
+
+      // Escape: Cancel streaming, close caption popover, or clear prompt
       if (e.key === "Escape") {
-        if (isStreaming) {
+        if (showCaptionPopover) {
+          setShowCaptionPopover(false);
+        } else if (isStreaming) {
           abortStream();
         } else if (promptValue) {
           setPromptValue("");
@@ -267,7 +315,7 @@ export function ScriptEditor() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedText, isStreaming, promptValue, abortStream, handleBrollTrigger]);
+  }, [selectedText, selectedElementIds, isStreaming, promptValue, showCaptionPopover, abortStream, handleBrollTrigger, handleApplyCaptionStyle]);
 
   // Handle style trigger - opens the style panel
   const handleStyleTrigger = useCallback(
@@ -626,8 +674,24 @@ export function ScriptEditor() {
             onAddBroll={handleAddBroll}
             onAddTransition={handleAddTransition}
             onRequestAI={handleRequestAI}
-            onEmphasize={handleEmphasize}
+            onApplyCaptionStyle={handleApplyCaptionStyle}
+            onSavePreset={handleSavePreset}
+            customPresets={customCaptionPresets}
           />
+        )}
+
+        {/* Floating Caption Style Popover (triggered by keyboard shortcut) */}
+        {showCaptionPopover && selectedElementIds.length > 0 && (
+          <div className="absolute left-1/2 top-1/3 -translate-x-1/2 -translate-y-1/2 z-50">
+            <CaptionStylePopover
+              open={showCaptionPopover}
+              onOpenChange={setShowCaptionPopover}
+              onApply={handleApplyCaptionStyle}
+              onSavePreset={handleSavePreset}
+              customPresets={customCaptionPresets}
+              selectedText={selectedText}
+            />
+          </div>
         )}
 
         {/* Agent executing overlay */}

@@ -27,21 +27,21 @@ export const TranscriptWord = memo(function TranscriptWord({
     (e: React.MouseEvent) => {
       onClick(element.id, e);
     },
-    [element.id, onClick]
+    [element.id, onClick],
   );
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       onMouseDown(element.id, e);
     },
-    [element.id, onMouseDown]
+    [element.id, onMouseDown],
   );
 
   const handleMouseEnter = useCallback(
     (e: React.MouseEvent) => {
       onMouseEnter(element.id, e);
     },
-    [element.id, onMouseEnter]
+    [element.id, onMouseEnter],
   );
 
   const isDeleted = element.isDeleted || state === "deleted";
@@ -58,35 +58,32 @@ export const TranscriptWord = memo(function TranscriptWord({
         // Base styles
         "inline cursor-text select-none transition-all duration-100",
         "rounded-sm px-px -mx-px",
-        
+
         // Word type styles
         isSilence && [
           "text-muted-foreground/60 italic text-[0.9em]",
           "bg-muted/30 rounded px-1.5 py-0.5 mx-0.5",
         ],
-        
+
         // Deleted state - strike-through with fade
         isDeleted && [
           "line-through opacity-40 text-muted-foreground",
           "decoration-destructive/60 decoration-2",
           "hover:opacity-60",
         ],
-        
+
         // Selected state
-        isSelected && !isDeleted && [
-          "bg-primary/20 text-primary-foreground",
-        ],
-        
+        isSelected && !isDeleted && ["bg-primary/20 text-primary-foreground"],
+
         // Playing/current word state
-        isPlaying && !isDeleted && [
-          "bg-primary/30 font-semibold",
-          "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
-        ],
-        
+        isPlaying &&
+          !isDeleted && [
+            "bg-primary/30 font-semibold",
+            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+          ],
+
         // Normal hover state (when not deleted or playing)
-        !isDeleted && !isPlaying && !isSelected && [
-          "hover:bg-muted/50",
-        ]
+        !isDeleted && !isPlaying && !isSelected && ["hover:bg-muted/50"],
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
@@ -95,8 +92,8 @@ export const TranscriptWord = memo(function TranscriptWord({
         isSilence
           ? `Silence: ${element.text} - Click to select, Delete to trim`
           : isDeleted
-          ? "Deleted - Cmd+Z to restore"
-          : undefined
+            ? "Deleted - Cmd+Z to restore"
+            : undefined
       }
     >
       {element.text}
@@ -111,12 +108,7 @@ export const WordSeparator = memo(function WordSeparator({
   isInSelection: boolean;
 }) {
   return (
-    <span
-      className={cn(
-        "select-none",
-        isInSelection && "bg-primary/20"
-      )}
-    >
+    <span className={cn("select-none", isInSelection && "bg-primary/20")}>
       {" "}
     </span>
   );
@@ -131,7 +123,7 @@ export const ClipBreak = memo(function ClipBreak({
   color: string;
 }) {
   return (
-    <div className="flex items-center gap-2 my-3 first:mt-0">
+    <div className="flex items-center gap-2 my-8 first:mt-0">
       <div
         className="w-1 h-4 rounded-full shrink-0"
         style={{ backgroundColor: color }}

@@ -11,7 +11,29 @@ import {
   Check,
 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
-import type { InlineAnnotation } from "@/shared/types";
+import type { InlineAnnotation, CaptionStyleAnnotationData } from "@/shared/types";
+import type { ExtendedCaptionStyle } from "@/shared/types/style";
+
+// Helper to generate a short summary of a caption style
+function getStyleSummary(style: ExtendedCaptionStyle): string {
+  const parts: string[] = [];
+  
+  // Font size indicator
+  if (style.fontSize >= 32) parts.push("Large");
+  else if (style.fontSize <= 18) parts.push("Small");
+  
+  // Font weight indicator
+  if (typeof style.fontWeight === "number" && style.fontWeight >= 700) {
+    parts.push("Bold");
+  }
+  
+  // Animation indicator
+  if (style.animation && style.animation !== "none") {
+    parts.push(style.animation.charAt(0).toUpperCase() + style.animation.slice(1));
+  }
+  
+  return parts.length > 0 ? parts.join(" ") : "Custom";
+}
 
 interface InlineAnnotationChipProps {
   annotation: InlineAnnotation;
@@ -55,11 +77,16 @@ export const InlineAnnotationChip = memo(function InlineAnnotationChip({
         break;
       case "caption_style":
         if (data.type === "caption_style") {
+          const captionData = data as CaptionStyleAnnotationData;
+          const style = captionData.style as ExtendedCaptionStyle;
+          // Show preset name if available, otherwise show a style summary
+          const label = captionData.presetName || getStyleSummary(style);
           return {
             icon: Type,
-            label: data.style,
+            label,
             color: "bg-green-500/20 text-green-400 border-green-500/30",
             hoverColor: "hover:bg-green-500/30",
+            stylePreview: style,
           };
         }
         break;
@@ -84,12 +111,13 @@ export const InlineAnnotationChip = memo(function InlineAnnotationChip({
     };
   };
 
-  const { icon: Icon, label, color, hoverColor, isPending } = getChipContent() as {
+  const { icon: Icon, label, color, hoverColor, isPending, stylePreview } = getChipContent() as {
     icon: typeof Film;
     label: string;
     color: string;
     hoverColor: string;
     isPending?: boolean;
+    stylePreview?: ExtendedCaptionStyle;
   };
 
   return (
@@ -115,7 +143,17 @@ export const InlineAnnotationChip = memo(function InlineAnnotationChip({
         }
       }}
     >
-      <Icon className="w-3 h-3 shrink-0" />
+      {/* Style color preview badge for caption styles */}
+      {stylePreview ? (
+        <span
+          className="w-3 h-3 rounded-sm shrink-0 border border-white/20"
+          style={{
+            backgroundColor: stylePreview.highlightColor || stylePreview.color,
+          }}
+        />
+      ) : (
+        <Icon className="w-3 h-3 shrink-0" />
+      )}
       <span className="max-w-[120px] truncate">{label}</span>
       
       {/* Action buttons for AI suggestions */}
