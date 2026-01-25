@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useEditorStore } from '@/shared/stores/editorStore'
 import { IS_MOCK_MODE } from '@/config/data'
@@ -57,6 +57,11 @@ export function EditorHeader({ project }: EditorHeaderProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
+
+  useEffect(() => {
+    setIsMounted(true)
+  }, [])
 
   const hasSilentGaps = elements.some(
     (element) => element.type === 'silence' && !element.isDeleted
@@ -230,33 +235,40 @@ export function EditorHeader({ project }: EditorHeaderProps) {
 
       <div className="flex items-center gap-2">
         {/* Caption Settings Button */}
-        <TooltipProvider delayDuration={300}>
-          <Tooltip>
-            <CaptionStylePopover
-              open={showCaptionSettings}
-              onOpenChange={(open) => open ? openCaptionSettings() : closeCaptionSettings()}
-              initialStyle={globalCaptionStyle}
-              onApply={handleApplyGlobalStyle}
-              onSavePreset={handleSavePreset}
-              customPresets={customCaptionPresets}
-              trigger={
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-2"
-                  >
-                    <Type className="h-4 w-4" />
-                    <span className="hidden sm:inline">Captions</span>
-                  </Button>
-                </TooltipTrigger>
-              }
-            />
-            <TooltipContent side="bottom">
-              <p>Default caption style (applies to all captions)</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        {isMounted ? (
+          <TooltipProvider delayDuration={300}>
+            <Tooltip>
+              <CaptionStylePopover
+                open={showCaptionSettings}
+                onOpenChange={(open) => open ? openCaptionSettings() : closeCaptionSettings()}
+                initialStyle={globalCaptionStyle}
+                onApply={handleApplyGlobalStyle}
+                onSavePreset={handleSavePreset}
+                customPresets={customCaptionPresets}
+                trigger={
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                    >
+                      <Type className="h-4 w-4" />
+                      <span className="hidden sm:inline">Captions</span>
+                    </Button>
+                  </TooltipTrigger>
+                }
+              />
+              <TooltipContent side="bottom">
+                <p>Default caption style (applies to all captions)</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        ) : (
+          <Button variant="outline" size="sm" className="gap-2">
+            <Type className="h-4 w-4" />
+            <span className="hidden sm:inline">Captions</span>
+          </Button>
+        )}
 
         <Button
           variant="outline"
@@ -296,26 +308,32 @@ export function EditorHeader({ project }: EditorHeaderProps) {
           <span className="ml-2">Export</span>
         </Button>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={openCaptionSettings}>
-              <Type className="h-4 w-4 mr-2" />
-              Caption Settings
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={openThumbnailModal}>
-              <Image className="h-4 w-4 mr-2" />
-              Generate Thumbnail
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled>Project Settings</DropdownMenuItem>
-            <DropdownMenuItem disabled>Keyboard Shortcuts</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {isMounted ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={openCaptionSettings}>
+                <Type className="h-4 w-4 mr-2" />
+                Caption Settings
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={openThumbnailModal}>
+                <Image className="h-4 w-4 mr-2" />
+                Generate Thumbnail
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled>Project Settings</DropdownMenuItem>
+              <DropdownMenuItem disabled>Keyboard Shortcuts</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button variant="ghost" size="icon">
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        )}
       </div>
 
       <ExportModal open={showExportModal} onOpenChange={setShowExportModal} />
