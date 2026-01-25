@@ -16,54 +16,89 @@ import ffmpegStaticPath from 'ffmpeg-static'
 
 // Try to find a working FFmpeg path
 function findFFmpegPath(): string | null {
-  // First, try ffmpeg-static
-  if (ffmpegStaticPath) {
-    try {
-      // Verify the binary exists and is executable
-      execSync(`"${ffmpegStaticPath}" -version`, { stdio: 'ignore' })
-      return ffmpegStaticPath
-    } catch {
-      console.warn('ffmpeg-static binary not accessible, trying system FFmpeg')
-    }
-  }
-
-  // Try system FFmpeg
-  try {
-    const systemPath = execSync('which ffmpeg', { encoding: 'utf-8' }).trim()
-    if (systemPath) {
-      execSync(`"${systemPath}" -version`, { stdio: 'ignore' })
-      return systemPath
-    }
-  } catch {
-    console.warn('System FFmpeg not found')
-  }
-
-  // Common FFmpeg locations
+  // Common FFmpeg locations - check these first for production environments
+  // since ffmpeg-static may not work in all deployment environments
   const commonPaths = [
-    '/opt/homebrew/bin/ffmpeg',
-    '/usr/local/bin/ffmpeg',
-    '/usr/bin/ffmpeg',
+    '/usr/bin/ffmpeg',           // Standard Linux location (Docker/Railway/production)
+    '/usr/local/bin/ffmpeg',     // Homebrew on Intel Mac, some Linux
+    '/opt/homebrew/bin/ffmpeg',  // Homebrew on Apple Silicon Mac
+    '/nix/var/nix/profiles/default/bin/ffmpeg', // Railway Nixpacks
+    '/root/.nix-profile/bin/ffmpeg',            // Railway Nixpacks alternative
+    '/app/.apt/usr/bin/ffmpeg',  // Heroku
+    '/var/task/ffmpeg',          // AWS Lambda
   ]
 
+  // Try common paths first (most reliable for production)
   for (const path of commonPaths) {
     try {
       execSync(`"${path}" -version`, { stdio: 'ignore' })
+      console.log('[ServerFrameExtractor] Found FFmpeg at common path:', path)
       return path
     } catch {
       // Continue to next path
     }
   }
 
+  // Try system FFmpeg using command -v (more portable than 'which')
+  try {
+    const systemPath = execSync('command -v ffmpeg 2>/dev/null || which ffmpeg 2>/dev/null', {
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'ignore']
+    }).trim()
+    if (systemPath) {
+      execSync(`"${systemPath}" -version`, { stdio: 'ignore' })
+      console.log('[ServerFrameExtractor] Found FFmpeg via PATH:', systemPath)
+      return systemPath
+    }
+  } catch {
+    console.warn('[ServerFrameExtractor] System FFmpeg not found in PATH')
+  }
+
+  // Try ffmpeg-static as last resort (may not work in all environments)
+  if (ffmpegStaticPath) {
+    try {
+      // Verify the binary exists and is executable
+      execSync(`"${ffmpegStaticPath}" -version`, { stdio: 'ignore' })
+      console.log('[ServerFrameExtractor] Using ffmpeg-static:', ffmpegStaticPath)
+      return ffmpegStaticPath
+    } catch (e) {
+      console.warn('[ServerFrameExtractor] ffmpeg-static binary not accessible:', ffmpegStaticPath)
+    }
+  }
+
   return null
 }
 
-// Set FFmpeg path
-const ffmpegPath = findFFmpegPath()
+// Set FFmpeg path at module load time
+let ffmpegPath = findFFmpegPath()
+
+// If no FFmpeg found, set a placeholder and try to find it lazily on first use
 if (ffmpegPath) {
   console.log('[ServerFrameExtractor] Using FFmpeg at:', ffmpegPath)
   ffmpeg.setFfmpegPath(ffmpegPath)
 } else {
-  console.error('[ServerFrameExtractor] No FFmpeg binary found!')
+  console.error('[ServerFrameExtractor] WARNING: No FFmpeg binary found at startup!')
+  console.error('[ServerFrameExtractor] Frame extraction will fail until FFmpeg is available.')
+  console.error('[ServerFrameExtractor] Install FFmpeg: apt-get install ffmpeg (Linux) or brew install ffmpeg (Mac)')
+}
+
+// Helper to ensure FFmpeg is available before operations
+function ensureFFmpegAvailable(): void {
+  if (ffmpegPath) return
+
+  // Try to find FFmpeg again (it might have been installed after startup)
+  ffmpegPath = findFFmpegPath()
+  if (ffmpegPath) {
+    console.log('[ServerFrameExtractor] FFmpeg found on retry:', ffmpegPath)
+    ffmpeg.setFfmpegPath(ffmpegPath)
+  } else {
+    throw new Error(
+      'FFmpeg is not installed or not accessible. ' +
+      'For Railway: Add a nixpacks.toml with [phases.setup] aptPkgs = ["ffmpeg"]. ' +
+      'For Docker: RUN apt-get update && apt-get install -y ffmpeg. ' +
+      'For Mac: brew install ffmpeg'
+    )
+  }
 }
 
 export interface ExtractedFrame {
@@ -94,6 +129,8 @@ const DEFAULT_OPTIONS: Required<FrameExtractionOptions> = {
  * Get video duration from a file buffer
  */
 export async function getVideoDurationFromBuffer(buffer: Buffer): Promise<number> {
+  ensureFFmpegAvailable()
+
   const tempDir = join(tmpdir(), 'compile-style-analysis')
   await mkdir(tempDir, { recursive: true })
 
@@ -126,6 +163,8 @@ export async function extractFramesFromBuffer(
   durationMs: number,
   options: FrameExtractionOptions = {}
 ): Promise<ExtractedFrame[]> {
+  ensureFFmpegAvailable()
+
   const opts = { ...DEFAULT_OPTIONS, ...options }
 
   const tempDir = join(tmpdir(), 'compile-style-analysis')
@@ -229,7 +268,9 @@ export async function extractFrameFromUrl(
   timestampMs: number = 0,
   options: Omit<FrameExtractionOptions, 'frameCount'> = {}
 ): Promise<ExtractedFrame> {
-  const opts = { 
+  ensureFFmpegAvailable()
+
+  const opts = {
     quality: options.quality ?? 2,
     maxWidth: options.maxWidth ?? 1080,
     maxHeight: options.maxHeight ?? 1920,
