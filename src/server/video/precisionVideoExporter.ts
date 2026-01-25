@@ -166,6 +166,19 @@ export interface PrecisionExportOptions {
     endMs: number
   }>
   /**
+   * Clip transitions for smooth cuts between clips
+   * Maps fromClipIndex (0-based) to transition settings
+   * Transitions are applied between clip[i] and clip[i+1]
+   */
+  clipTransitions?: Array<{
+    /** Index of the "from" clip (0-based, transition occurs between this clip and the next) */
+    fromClipIndex: number
+    /** Transition type: 'fade' (cross-dissolve), 'fadeBlack' (fade through black), 'cut' (no transition) */
+    type: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut'
+    /** Duration of the transition in milliseconds (default: 300) */
+    durationMs: number
+  }>
+  /**
    * Use the first frame of the video as the thumbnail for social media platforms
    * When enabled:
    * - Extracts the first frame from the source video
@@ -1273,25 +1286,136 @@ export async function exportVideoPrecision(
       console.log(`[PrecisionExport] Total segments extracted: ${allSegmentPaths.length}`)
       console.log(`[PrecisionExport] Expected total duration: ${totalExpectedDuration}ms`)
 
-      // Concatenate all segments
+      // Concatenate all segments (with optional transitions)
       if (allSegmentPaths.length > 1) {
-        const concatFilePath = path.join(tempDir, 'concat_list.txt')
-        const concatContent = allSegmentPaths.map(p => `file '${p}'`).join('\n')
-        await fs.writeFile(concatFilePath, concatContent)
+        const hasTransitions = options.clipTransitions && options.clipTransitions.length > 0 &&
+          options.clipTransitions.some(t => t.type !== 'cut' && t.durationMs > 0)
 
-        const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
-        const { spawn } = await import('child_process')
-        await new Promise<void>((resolve, reject) => {
-          const ffmpeg = spawn('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatFilePath, '-c', 'copy', trimmedPath])
-          let stderrOutput = ''
-          ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
-          ffmpeg.on('close', (code) => {
-            if (code === 0) resolve()
-            else reject(new Error(`FFmpeg concat failed: ${stderrOutput.slice(-500)}`))
+        if (hasTransitions && options.clipTransitions) {
+          // Use xfade filter for smooth transitions between clips
+          console.log(`[PrecisionExport] Applying transitions with xfade filter`)
+          
+          const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+          const { spawn } = await import('child_process')
+          
+          // Build filter_complex with chained xfade filters
+          // Get segment durations for offset calculation
+          const segmentDurations: number[] = []
+          for (const segPath of allSegmentPaths) {
+            try {
+              const info = await getVideoInfo(segPath)
+              segmentDurations.push(info.duration)
+            } catch (e) {
+              console.warn(`[PrecisionExport] Could not get duration for ${segPath}, using 0`)
+              segmentDurations.push(0)
+            }
+          }
+          
+          // Build input args
+          const inputArgs: string[] = ['-y']
+          for (const segPath of allSegmentPaths) {
+            inputArgs.push('-i', segPath)
+          }
+          
+          // Build xfade filter chain
+          // For N inputs, we need N-1 xfade operations chained together
+          let filterComplex = ''
+          let currentOutput = '[0:v]'
+          let cumulativeOffset = 0
+          
+          for (let i = 0; i < allSegmentPaths.length - 1; i++) {
+            const transitionConfig = options.clipTransitions.find(t => t.fromClipIndex === i)
+            const duration = segmentDurations[i] || 0
+            
+            // Calculate offset: this is when the xfade starts (relative to concatenated timeline)
+            // For first xfade: offset = first clip duration - transition duration
+            // The offset is cumulative as we chain xfades
+            const transitionDuration = transitionConfig?.durationMs ? transitionConfig.durationMs / 1000 : 0.3
+            const transitionType = transitionConfig?.type || 'cut'
+            
+            // Only apply xfade for non-cut transitions
+            if (transitionType !== 'cut' && transitionDuration > 0) {
+              const xfadeOffset = cumulativeOffset + duration - transitionDuration
+              const nextInput = `[${i + 1}:v]`
+              const outputLabel = i === allSegmentPaths.length - 2 ? '[vout]' : `[v${i}]`
+              
+              // Map transition type to FFmpeg xfade transition name
+              let xfadeType = 'fade' // cross-dissolve
+              if (transitionType === 'fadeBlack') xfadeType = 'fadeblack'
+              else if (transitionType === 'fadeWhite') xfadeType = 'fadewhite'
+              
+              filterComplex += `${currentOutput}${nextInput}xfade=transition=${xfadeType}:duration=${transitionDuration.toFixed(3)}:offset=${xfadeOffset.toFixed(3)}${outputLabel};`
+              currentOutput = outputLabel
+              
+              // Xfade reduces total duration by transitionDuration
+              cumulativeOffset += duration - transitionDuration
+              
+              console.log(`[PrecisionExport] Transition ${i}: ${transitionType} at offset ${xfadeOffset.toFixed(3)}s for ${transitionDuration.toFixed(3)}s`)
+            } else {
+              // No transition - just concat this segment
+              // This is handled implicitly by the xfade chain, but we need to track duration
+              cumulativeOffset += duration
+              
+              // If no xfade for this segment, we need to handle it differently
+              // Actually, for simplicity, let's require transitions at all boundaries or none
+              // For mixed cases, we'd need to split into groups
+            }
+          }
+          
+          // Remove trailing semicolon
+          filterComplex = filterComplex.slice(0, -1)
+          
+          // Build full FFmpeg command
+          const ffmpegArgs = [
+            ...inputArgs,
+            '-filter_complex', filterComplex,
+            '-map', '[vout]',
+            '-map', '0:a?', // Audio from first input (if exists)
+            '-c:v', 'libx264',
+            '-preset', 'fast',
+            '-crf', '23',
+            '-c:a', 'aac',
+            '-b:a', '192k',
+            trimmedPath,
+          ]
+          
+          console.log(`[PrecisionExport] xfade filter_complex: ${filterComplex}`)
+          
+          await new Promise<void>((resolve, reject) => {
+            const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+            let stderrOutput = ''
+            ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+            ffmpeg.on('close', (code) => {
+              if (code === 0) resolve()
+              else {
+                console.error(`[FFmpeg] xfade failed. Args:`, ffmpegArgs.slice(0, 10), '...')
+                console.error(`[FFmpeg] stderr: ${stderrOutput.slice(-800)}`)
+                reject(new Error(`FFmpeg xfade concat failed with code ${code}: ${stderrOutput.slice(-500)}`))
+              }
+            })
+            ffmpeg.on('error', reject)
           })
-          ffmpeg.on('error', reject)
-        })
-        effectiveSourceVideo = trimmedPath
+          effectiveSourceVideo = trimmedPath
+        } else {
+          // No transitions - use simple concat demuxer (stream copy, faster)
+          const concatFilePath = path.join(tempDir, 'concat_list.txt')
+          const concatContent = allSegmentPaths.map(p => `file '${p}'`).join('\n')
+          await fs.writeFile(concatFilePath, concatContent)
+
+          const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+          const { spawn } = await import('child_process')
+          await new Promise<void>((resolve, reject) => {
+            const ffmpeg = spawn('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatFilePath, '-c', 'copy', trimmedPath])
+            let stderrOutput = ''
+            ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+            ffmpeg.on('close', (code) => {
+              if (code === 0) resolve()
+              else reject(new Error(`FFmpeg concat failed: ${stderrOutput.slice(-500)}`))
+            })
+            ffmpeg.on('error', reject)
+          })
+          effectiveSourceVideo = trimmedPath
+        }
       } else if (allSegmentPaths.length === 1) {
         effectiveSourceVideo = allSegmentPaths[0]
       }

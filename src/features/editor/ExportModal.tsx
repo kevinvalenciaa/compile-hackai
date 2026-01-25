@@ -87,6 +87,12 @@ interface PrecisionExportRequest {
     startMs: number
     endMs: number
   }>
+  /** Clip transitions for smooth cuts between clips */
+  clipTransitions?: Array<{
+    fromClipIndex: number
+    type: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut'
+    durationMs: number
+  }>
 }
 
 interface ExportModalProps {
@@ -105,7 +111,8 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     segments,
     elements,
     globalCaptionStyle,
-    getEffectiveTimeRanges
+    getEffectiveTimeRanges,
+    clipTransitions,
   } = useEditorStore()
 
   // ---------------------------------------------------------------------------
@@ -443,6 +450,25 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             startMs: s.start_ms,
             endMs: s.end_ms,
           })),
+        // Include clip transitions for smooth cuts between clips
+        clipTransitions: clips.length > 1 ? clips.slice(0, -1).map((c, index) => {
+          const transition = clipTransitions.get(c.clip.id)
+          if (!transition || transition.type === 'cut') {
+            return null
+          }
+          // Map transition type to export format
+          let exportType: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut' = 'fade'
+          if (transition.type === 'fadeBlack') exportType = 'fadeBlack'
+          else if (transition.type === 'fadeWhite') exportType = 'fadeWhite'
+          else if (transition.type === 'fade') exportType = 'fade'
+          else exportType = 'cut'
+          
+          return {
+            fromClipIndex: index,
+            type: exportType,
+            durationMs: transition.duration || 300,
+          }
+        }).filter((t): t is NonNullable<typeof t> => t !== null) : undefined,
         // Social media thumbnail: use first frame as the video thumbnail
         // This ensures Instagram, TikTok, etc. display the intended thumbnail
         // Enabled by default for social media compatibility

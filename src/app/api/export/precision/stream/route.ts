@@ -68,6 +68,12 @@ interface ExportRequestBody {
     startMs: number
     endMs: number
   }>
+  /** Clip transitions for smooth cuts between clips */
+  clipTransitions?: Array<{
+    fromClipIndex: number
+    type: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut'
+    durationMs: number
+  }>
   /**
    * Use the first frame of the video as the thumbnail for social media platforms
    * When enabled:
@@ -251,6 +257,8 @@ export async function POST(request: NextRequest) {
         trimRanges: body.trimRanges,
         // B-roll video overlays
         brollSegments: body.brollSegments,
+        // Clip transitions for smooth cuts between clips
+        clipTransitions: body.clipTransitions,
         // Social media thumbnail: use first frame as the video thumbnail
         // This ensures Instagram, TikTok, etc. display the intended thumbnail
         useFirstFrameAsThumbnail: body.useFirstFrameAsThumbnail,

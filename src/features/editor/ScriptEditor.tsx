@@ -8,7 +8,7 @@ import { SYSTEM_CAPTION_PRESETS } from "./captionPresets";
 import { Button } from "@/shared/components/ui/button";
 import { FileText, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import type { InlineAnnotation } from "@/shared/types";
+import type { InlineAnnotation, TransitionType, ClipTransition } from "@/shared/types";
 import { createCaptionSegment } from "@/shared/stores/brollStore";
 import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
@@ -26,10 +26,14 @@ export function ScriptEditor() {
     addSegment,
     removeSegment,
     addAnnotation,
+    removeAnnotation,
+    annotations,
     customCaptionPresets,
     setCurrentSelection,
     pendingBrollGallery,
     setPendingBrollGallery,
+    setClipTransition,
+    getClipTransition,
   } = useEditorStore();
   const [toolbarIntent, setToolbarIntent] = useState<ToolbarIntent>(null);
 
@@ -237,33 +241,130 @@ export function ScriptEditor() {
     openToolbarIntent("caption");
   }, [openToolbarIntent]);
 
-  // Handle add transition from toolbar
-  const handleAddTransition = useCallback(() => {
-    if (selectedElementIds.length === 0) return;
+  // Detect if selection is at a cut point (end of a clip, before next clip)
+  const transitionContext = useMemo(() => {
+    if (selectedElementIds.length === 0 || clips.length < 2) {
+      return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
+    }
 
-    // Get the last selected element to insert transition after it
+    // Get all selected elements
+    const selectedElements = elements.filter((e) =>
+      selectedElementIds.includes(e.id)
+    );
+    if (selectedElements.length === 0) {
+      return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
+    }
+
+    // Find which clip the last selected element belongs to
+    const lastElement = selectedElements[selectedElements.length - 1];
+    const clipIndex = clips.findIndex((c) => c.clip.id === lastElement.clipId);
+
+    // Check if this element is near the end of its clip (cut point)
+    // A cut point is where one clip ends and another begins
+    if (clipIndex >= 0 && clipIndex < clips.length - 1) {
+      const clipData = clips[clipIndex];
+      const clipElements = elements.filter((e) => e.clipId === clipData.clip.id && !e.isDeleted);
+      
+      if (clipElements.length > 0) {
+        const lastClipElement = clipElements[clipElements.length - 1];
+        
+        // If the last selected element is within the last few elements of the clip, consider it a cut point
+        const elementIndex = clipElements.findIndex((e) => e.id === lastElement.id);
+        const isNearEnd = elementIndex >= clipElements.length - 3; // Within last 3 elements
+        
+        if (isNearEnd) {
+          const fromClipId = clipData.clip.id;
+          const currentTransition = getClipTransition(fromClipId);
+          return {
+            isAtCutPoint: true,
+            fromClipId,
+            currentTransition,
+          };
+        }
+      }
+    }
+
+    // Also check if selection spans a clip boundary
+    const clipIds = [...new Set(selectedElements.map((e) => e.clipId))];
+    if (clipIds.length > 1) {
+      // Selection spans multiple clips - use the first clip as the "from" clip
+      const firstClipId = clipIds[0];
+      const currentTransition = getClipTransition(firstClipId);
+      return {
+        isAtCutPoint: true,
+        fromClipId: firstClipId,
+        currentTransition,
+      };
+    }
+
+    return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
+  }, [selectedElementIds, elements, clips, getClipTransition]);
+
+  // Handle transition selection from picker
+  const handleSelectTransition = useCallback(
+    (type: TransitionType, duration: number, audioOffset?: number) => {
+      // If at a cut point, use the clip transition system
+      if (transitionContext.isAtCutPoint && transitionContext.fromClipId) {
+        const transition: ClipTransition = {
+          type,
+          duration,
+          audioOffset,
+        };
+        setClipTransition(transitionContext.fromClipId, transition);
+        toast.success(`${type === 'cut' ? 'Cut' : type.charAt(0).toUpperCase() + type.slice(1)} transition applied`);
+        return;
+      }
+
+      // Fallback: add as inline annotation (for mid-clip transitions)
+      if (selectedElementIds.length === 0) return;
+      const lastElementId = selectedElementIds[selectedElementIds.length - 1];
+      const element = elements.find((e) => e.id === lastElementId);
+
+      if (element) {
+        const annotation: InlineAnnotation = {
+          id: `ann_${Date.now()}`,
+          type: "transition",
+          position: {
+            afterElementId: lastElementId,
+            clipId: element.clipId,
+          },
+          data: {
+            type: "transition",
+            transitionType: type,
+            duration,
+          },
+          createdAt: Date.now(),
+        };
+        addAnnotation(annotation);
+        toast.success(`${type === 'cut' ? 'Cut' : type.charAt(0).toUpperCase() + type.slice(1)} transition added`);
+      }
+    },
+    [transitionContext, selectedElementIds, elements, setClipTransition, addAnnotation]
+  );
+
+  // Handle remove transition
+  const handleRemoveTransition = useCallback(() => {
+    if (transitionContext.isAtCutPoint && transitionContext.fromClipId) {
+      setClipTransition(transitionContext.fromClipId, null);
+      toast.success("Transition removed");
+      return;
+    }
+
+    // Fallback: remove annotation if exists
+    if (selectedElementIds.length === 0) return;
     const lastElementId = selectedElementIds[selectedElementIds.length - 1];
     const element = elements.find((e) => e.id === lastElementId);
-
+    
     if (element) {
-      const annotation: InlineAnnotation = {
-        id: `ann_${Date.now()}`,
-        type: "transition",
-        position: {
-          afterElementId: lastElementId,
-          clipId: element.clipId,
-        },
-        data: {
-          type: "transition",
-          transitionType: "fade",
-          duration: 500,
-        },
-        createdAt: Date.now(),
-      };
-      addAnnotation(annotation);
-      toast.success("Transition added");
+      const transitionAnnotation = annotations.find(
+        (a) => a.type === "transition" && a.position.clipId === element.clipId
+      );
+      if (transitionAnnotation) {
+        removeAnnotation(transitionAnnotation.id);
+        toast.success("Transition removed");
+      }
     }
-  }, [selectedElementIds, elements, addAnnotation]);
+  }, [transitionContext, selectedElementIds, elements, annotations, setClipTransition, removeAnnotation]);
 
   // Handle caption style application from toolbar
   const handleApplyCaptionStyle = useCallback(
@@ -517,7 +618,10 @@ export function ScriptEditor() {
             onDelete={handleDelete}
             onRestore={handleRestore}
             currentBrollPexelsId={selectionContext.brollPexelsId ?? null}
-            onAddTransition={handleAddTransition}
+            onSelectTransition={handleSelectTransition}
+            onRemoveTransition={handleRemoveTransition}
+            currentTransition={transitionContext.currentTransition}
+            hasTransitionAtCutPoint={transitionContext.isAtCutPoint && !!transitionContext.currentTransition}
             customCaptionPresets={customCaptionPresets}
             activeCaptionPresetId={selectionContext.captionPresetId}
             hasBrollInSelection={selectionContext.hasBroll}

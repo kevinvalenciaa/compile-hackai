@@ -1,13 +1,14 @@
 "use client";
 
 import { memo, useCallback, useRef, useState } from "react";
-import { GripVertical, Trash2 } from "lucide-react";
+import { GripVertical, Trash2, ArrowRightLeft, Blend, CircleDot, Square, Scissors } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/shared/components/ui/tooltip";
+import type { ClipTransition, TransitionType } from "@/shared/types";
 
 interface SceneBlockProps {
   clipId: string;
@@ -20,6 +21,44 @@ interface SceneBlockProps {
   onDragStart: (clipIndex: number, e: React.PointerEvent) => void;
   onDeleteClip?: (clipId: string) => void;
   children: React.ReactNode;
+  /** Transition applied after this clip (between this and next clip) */
+  transition?: ClipTransition | null;
+  /** Whether this is the last clip (no transition indicator needed) */
+  isLastClip?: boolean;
+  /** Callback when transition indicator is clicked */
+  onTransitionClick?: () => void;
+}
+
+// Helper to get transition icon
+function getTransitionIcon(type: TransitionType) {
+  switch (type) {
+    case 'fade':
+      return <Blend className="h-3 w-3" />;
+    case 'fadeBlack':
+      return <CircleDot className="h-3 w-3" />;
+    case 'fadeWhite':
+      return <Square className="h-3 w-3" />;
+    case 'cut':
+      return <Scissors className="h-3 w-3" />;
+    default:
+      return <ArrowRightLeft className="h-3 w-3" />;
+  }
+}
+
+// Helper to get transition label
+function getTransitionLabel(type: TransitionType): string {
+  switch (type) {
+    case 'fade':
+      return 'Cross Dissolve';
+    case 'fadeBlack':
+      return 'Fade to Black';
+    case 'fadeWhite':
+      return 'Fade to White';
+    case 'cut':
+      return 'Hard Cut';
+    default:
+      return type;
+  }
 }
 
 export const SceneBlock = memo(function SceneBlock({
@@ -33,6 +72,9 @@ export const SceneBlock = memo(function SceneBlock({
   onDragStart,
   onDeleteClip,
   children,
+  transition,
+  isLastClip,
+  onTransitionClick,
 }: SceneBlockProps) {
   const blockRef = useRef<HTMLDivElement>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -168,6 +210,49 @@ export const SceneBlock = memo(function SceneBlock({
         <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
         <div className="flex-1 h-0.5 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.3)]" />
       </div>
+
+      {/* Transition indicator between this clip and next */}
+      {!isLastClip && (
+        <div className="relative mt-3 mb-1">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTransitionClick?.();
+                }}
+                className={cn(
+                  "flex items-center justify-center gap-2 w-full py-1.5 rounded-md",
+                  "text-xs font-medium transition-all duration-150",
+                  "border border-dashed",
+                  transition && transition.type !== 'cut'
+                    ? "border-purple-400/60 bg-purple-500/10 text-purple-400 hover:bg-purple-500/20"
+                    : "border-muted-foreground/20 text-muted-foreground/50 hover:border-purple-400/40 hover:text-purple-400 hover:bg-purple-500/5"
+                )}
+              >
+                {transition && transition.type !== 'cut' ? (
+                  <>
+                    {getTransitionIcon(transition.type)}
+                    <span>{getTransitionLabel(transition.type)}</span>
+                    <span className="text-[10px] opacity-60">{transition.duration}ms</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowRightLeft className="h-3 w-3 opacity-50" />
+                    <span className="opacity-60">Add transition</span>
+                  </>
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="text-xs">
+              {transition && transition.type !== 'cut'
+                ? `Click to edit ${getTransitionLabel(transition.type)} transition`
+                : "Click to add transition between clips"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
     </div>
   );
 });
