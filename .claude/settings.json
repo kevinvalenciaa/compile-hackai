@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Read(//tmp/omniclip/**)",
-      "Read(//private/tmp/omniclip/**)"
+      "Read(//private/tmp/omniclip/**)",
+      "Read(//Users/justinbadua/Documents/compile-hackai/**)"
     ]
   }
 }
