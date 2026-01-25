@@ -904,11 +904,15 @@ export function Preview() {
     updateSegment,
     project,
     setVideoReady,
+    getMusicSegments,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
   const [volume, setVolume] = useState(1)
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
+
+  // Music playback refs and state
+  const musicAudioRefs = useRef<Map<string, HTMLAudioElement>>(new Map())
   const [preloadVersion, setPreloadVersion] = useState(0)
   const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
@@ -1210,6 +1214,181 @@ export function Preview() {
       .filter(s => s.type === 'broll' && s.properties.brollUrl)
       .find(s => playheadPosition >= s.start_ms && playheadPosition < s.end_ms) || null
   }, [segments, playheadPosition])
+
+  // Get all music segments
+  const musicSegments = useMemo(() => {
+    return getMusicSegments()
+  }, [getMusicSegments])
+
+  // Get music segments that are active at current playhead position
+  const activeMusicSegments = useMemo(() => {
+    return musicSegments.filter(
+      s => playheadPosition >= s.start_ms && playheadPosition < s.end_ms
+    )
+  }, [musicSegments, playheadPosition])
+
+  // Force re-sync when music segment properties change (volume, fades, ducking)
+  // This creates a key that changes when any music property is updated,
+  // ensuring the playback sync effect re-runs and updates audio.volume
+  const musicPropertiesKey = useMemo(() => {
+    return musicSegments.map(s =>
+      `${s.id}:${s.properties.musicVolume ?? 0.5}:${s.properties.musicFadeInMs ?? 500}:${s.properties.musicFadeOutMs ?? 1000}:${s.properties.originalAudioDucking ?? 0.3}`
+    ).join('|')
+  }, [musicSegments])
+
+  // Preload music audio elements when segments change
+  useEffect(() => {
+    const currentRefs = musicAudioRefs.current
+
+    // Create audio elements for all music segments
+    musicSegments.forEach(segment => {
+      const musicUrl = segment.properties.musicUrl
+      if (!musicUrl) return
+
+      // Skip if already created
+      if (currentRefs.has(segment.id)) return
+
+      // Create and configure audio element
+      const audio = new Audio()
+      audio.preload = 'auto'
+      audio.loop = segment.properties.musicLoop ?? true
+
+      // Normalize URL - ensure it starts with '/' for relative paths
+      // and handle potential edge cases with URL construction
+      let normalizedUrl = musicUrl
+      if (!musicUrl.startsWith('http') && !musicUrl.startsWith('/')) {
+        normalizedUrl = '/' + musicUrl
+      }
+
+      // Set the source
+      audio.src = normalizedUrl
+
+      // Add load event handler
+      audio.addEventListener('canplaythrough', () => {
+        console.log('[Preview] Music loaded:', segment.properties.musicTitle || segment.id)
+      })
+
+      audio.addEventListener('error', () => {
+        // Log detailed error info for debugging
+        const errorCode = audio.error?.code
+        const errorMessage = audio.error?.message || 'Unknown error'
+        console.error(
+          '[Preview] Music load error:',
+          segment.properties.musicTitle,
+          normalizedUrl,
+          `Code: ${errorCode}, Message: ${errorMessage}`
+        )
+      })
+
+      currentRefs.set(segment.id, audio)
+    })
+
+    // Remove audio elements for deleted segments
+    currentRefs.forEach((audio, segmentId) => {
+      if (!musicSegments.find(s => s.id === segmentId)) {
+        audio.pause()
+        audio.src = ''
+        currentRefs.delete(segmentId)
+      }
+    })
+  }, [musicSegments])
+
+  // Sync music playback with video playhead
+  useEffect(() => {
+    const currentRefs = musicAudioRefs.current
+
+    // Update playback state for each music segment
+    musicSegments.forEach(segment => {
+      const audio = currentRefs.get(segment.id)
+      if (!audio) return
+
+      // Check if this segment should be playing at current playhead
+      const isInRange = playheadPosition >= segment.start_ms && playheadPosition < segment.end_ms
+      // IMPORTANT: Explicitly check for undefined/null - 0 is a valid volume (muted)
+      const segmentVolume = typeof segment.properties.musicVolume === 'number'
+        ? segment.properties.musicVolume
+        : 0.5
+
+      if (isInRange) {
+        // Calculate position within the music track
+        const musicTime = (playheadPosition - segment.start_ms) / 1000
+
+        // Sync time if significantly different (prevent constant seeking)
+        if (Math.abs(audio.currentTime - musicTime) > 0.5) {
+          audio.currentTime = musicTime
+        }
+
+        // Apply volume with fade calculation
+        const fadeInMs = segment.properties.musicFadeInMs ?? 500
+        const fadeOutMs = segment.properties.musicFadeOutMs ?? 1000
+        const segmentDuration = segment.end_ms - segment.start_ms
+        const positionInSegment = playheadPosition - segment.start_ms
+
+        let fadeMultiplier = 1
+        // Fade in
+        if (positionInSegment < fadeInMs && fadeInMs > 0) {
+          fadeMultiplier = positionInSegment / fadeInMs
+        }
+        // Fade out
+        else if (segmentDuration - positionInSegment < fadeOutMs && fadeOutMs > 0) {
+          fadeMultiplier = (segmentDuration - positionInSegment) / fadeOutMs
+        }
+
+        const targetVolume = isMuted ? 0 : Math.max(0, Math.min(1, segmentVolume * fadeMultiplier))
+        audio.volume = targetVolume
+
+        // Play if video is playing and audio is paused
+        if (isPlaying && audio.paused && audio.readyState >= 2) {
+          audio.play().catch(err => {
+            // Autoplay might be blocked - user interaction required
+            console.warn('[Preview] Music autoplay blocked:', err.message)
+          })
+        }
+      } else {
+        // Pause if out of range
+        if (!audio.paused) {
+          audio.pause()
+        }
+      }
+    })
+  }, [musicSegments, playheadPosition, isPlaying, isMuted, musicPropertiesKey])
+
+  // Apply audio ducking when music is playing
+  useEffect(() => {
+    if (!videoRef.current) return
+
+    // Calculate ducking based on active music segments
+    let duckingLevel = 1 // Default: no ducking
+    for (const segment of activeMusicSegments) {
+      const segmentDucking = segment.properties.originalAudioDucking ?? 0.3
+      duckingLevel = Math.min(duckingLevel, segmentDucking)
+    }
+
+    // Apply ducking to video volume
+    videoRef.current.volume = isMuted ? 0 : volume * duckingLevel
+  }, [activeMusicSegments, volume, isMuted, musicPropertiesKey])
+
+  // Pause all music when not playing
+  useEffect(() => {
+    if (!isPlaying) {
+      musicAudioRefs.current.forEach(audio => {
+        if (!audio.paused) {
+          audio.pause()
+        }
+      })
+    }
+  }, [isPlaying])
+
+  // Cleanup music audio elements on unmount
+  useEffect(() => {
+    return () => {
+      musicAudioRefs.current.forEach(audio => {
+        audio.pause()
+        audio.src = ''
+      })
+      musicAudioRefs.current.clear()
+    }
+  }, [])
 
   // Find which active segment contains a given time
   const getActiveSegmentAt = useCallback((ms: number) => {

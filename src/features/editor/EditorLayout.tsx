@@ -11,6 +11,7 @@ import { Timeline } from "./Timeline";
 import { AIChatPanel } from "./AIChatPanel";
 import { StylePanel } from "./StylePanel";
 import { useStyleStore } from "@/shared/stores/styleStore";
+import { MusicPanel } from "./music/MusicPanel";
 import { Button } from "@/shared/components/ui/button";
 import { PanelRightClose, PanelRight, ChevronDown, ChevronUp, Sparkles, Wand2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
@@ -38,7 +39,7 @@ export function EditorLayout({
   const { initializeEditor, isInitialized, isVideoReady, clips } = useEditorStore();
   const isEditorReady = isInitialized && (clips.length === 0 || isVideoReady);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "ai" | "clone">(
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "ai" | "clone" | "music">(
     "preview",
   );
   const { openPanel: openStylePanel } = useStyleStore();
@@ -214,6 +215,17 @@ export function EditorLayout({
                   <Wand2 className="h-3.5 w-3.5" />
                   Clone
                 </button>
+                <button
+                  onClick={() => setRightPanelTab("music")}
+                  className={cn(
+                    "px-4 py-2 text-sm font-medium transition-colors",
+                    rightPanelTab === "music"
+                      ? "text-foreground border-b-2 border-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Music
+                </button>
               </div>
               <Button
                 variant="ghost"
@@ -225,15 +237,11 @@ export function EditorLayout({
               </Button>
             </div>
             <div className="flex-1 overflow-hidden flex flex-col">
-              {rightPanelTab === "preview" ? (
-                <Preview />
-              ) : rightPanelTab === "media" ? (
-                <MediaBrowser projectId={project.id} />
-              ) : rightPanelTab === "ai" ? (
-                <AIChatPanel />
-              ) : (
-                <StylePanel />
-              )}
+              {rightPanelTab === "preview" && <Preview />}
+              {rightPanelTab === "media" && <MediaBrowser projectId={project.id} />}
+              {rightPanelTab === "ai" && <AIChatPanel />}
+              {rightPanelTab === "clone" && <StylePanel />}
+              {rightPanelTab === "music" && <MusicPanel />}
             </div>
           </div>
         </div>

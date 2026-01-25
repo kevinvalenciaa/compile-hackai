@@ -13,6 +13,7 @@ import {
   startTransition,
 } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
+import { useShallow } from "zustand/shallow";
 import {
   TranscriptWord,
   WordSeparator,
@@ -66,32 +67,55 @@ export const TranscriptEditor = forwardRef<
   },
   ref,
 ) {
+  // Split store subscriptions for better performance
+  // Core data that changes less frequently
   const {
     clips,
     segments,
     elements,
-    playheadPosition,
-    isPlaying,
     isInitialized,
-    markElementsDeleted,
-    restoreElements,
     annotations,
-    editHistory,
-    historyIndex,
-    pushEditAction,
-    undo,
-    redo,
-    isDraggingClip,
-    dragClipId,
-    dropTargetIndex,
-    setDropTarget,
-    setDragState,
-    reorderClips,
-  } = useEditorStore();
+  } = useEditorStore(
+    useShallow((state) => ({
+      clips: state.clips,
+      segments: state.segments,
+      elements: state.elements,
+      isInitialized: state.isInitialized,
+      annotations: state.annotations,
+    }))
+  );
+
+  // Playhead state - separate subscription to prevent re-renders during selection
+  const playheadPosition = useEditorStore((state) => state.playheadPosition);
+  const isPlaying = useEditorStore((state) => state.isPlaying);
+
+  // Drag state
+  const { isDraggingClip, dragClipId, dropTargetIndex } = useEditorStore(
+    useShallow((state) => ({
+      isDraggingClip: state.isDraggingClip,
+      dragClipId: state.dragClipId,
+      dropTargetIndex: state.dropTargetIndex,
+    }))
+  );
+
+  // Actions - these don't cause re-renders
+  const markElementsDeleted = useEditorStore((state) => state.markElementsDeleted);
+  const restoreElements = useEditorStore((state) => state.restoreElements);
+  const pushEditAction = useEditorStore((state) => state.pushEditAction);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
+  const setDropTarget = useEditorStore((state) => state.setDropTarget);
+  const setDragState = useEditorStore((state) => state.setDragState);
+  const reorderClips = useEditorStore((state) => state.reorderClips);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
   const selectionFinishedRef = useRef(false); // Track if selection just finished to prevent click clearing
+
+  // Performance optimization: track drag focus without state updates
+  // This prevents re-renders during rapid mouse movement
+  const dragFocusRef = useRef<string | null>(null);
+  const rafIdRef = useRef<number | null>(null);
 
   // Track when the editor is ready for interaction
   const [isReady, setIsReady] = useState(false);
@@ -137,6 +161,18 @@ export const TranscriptEditor = forwardRef<
     hasDragged: false,
   });
   const [cursorElementId, setCursorElementId] = useState<string | null>(null);
+
+  // CRITICAL: Refs to track current values for stable callbacks
+  // This fixes stale closure issues with memoized TranscriptWord components
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const cursorElementIdRef = useRef(cursorElementId);
+  cursorElementIdRef.current = cursorElementId;
+
+  // Additional refs for other callback data
+  const selectedElementIdsRef = useRef(new Set<string>());
+  const brollElementIdsRef = useRef(new Set<string>());
+  const captionElementInfoRef = useRef({ ids: new Set<string>(), firstIds: new Set<string>(), lastIds: new Set<string>() });
 
   // Get all non-deleted elements with their clip context
   // Use deferred values to prevent blocking initial render
@@ -236,8 +272,17 @@ export const TranscriptEditor = forwardRef<
     onSelectionChange?.(ids, selectedText);
   }, [selectedElementIds, selectedText, onSelectionChange]);
 
-  // Find element at current playhead position
+  // Keep refs in sync for stable callbacks
+  useEffect(() => {
+    selectedElementIdsRef.current = selectedElementIds;
+  }, [selectedElementIds]);
+
+  // Find element at current playhead position - only compute when playing
+  // This prevents expensive lookups when user is just selecting text
   const currentPlayingElementId = useMemo(() => {
+    // Skip computation if not playing - major performance win during selection
+    if (!isPlaying) return null;
+
     const element = deferredElements.find(
       (el) =>
         !el.isDeleted &&
@@ -245,7 +290,7 @@ export const TranscriptEditor = forwardRef<
         playheadPosition < el.end_ms,
     );
     return element?.id || null;
-  }, [deferredElements, playheadPosition]);
+  }, [deferredElements, playheadPosition, isPlaying]);
 
   // Compute which elements have B-roll applied and track first/last in each segment
   const brollElementInfo = useMemo(() => {
@@ -319,33 +364,44 @@ export const TranscriptEditor = forwardRef<
     return { ids, firstIds, lastIds };
   }, [deferredElements, deferredSegments]);
 
-  // Determine word state
-  const getWordState = useCallback(
-    (elementId: string): WordState => {
-      const element = deferredElements.find((e) => e.id === elementId);
-      if (!element) return "normal";
-      if (element.isDeleted) return "deleted";
-      // Only show "playing" state when video is actually playing
-      if (isPlaying && elementId === currentPlayingElementId) return "playing";
-      return "normal";
-    },
-    [deferredElements, currentPlayingElementId, isPlaying],
-  );
+  // Keep refs in sync for stable callbacks (broll and caption info)
+  useEffect(() => {
+    brollElementIdsRef.current = brollElementInfo.ids;
+    captionElementInfoRef.current = captionElementInfo;
+  }, [brollElementInfo, captionElementInfo]);
 
-  // Handle mouse down - start selection
+  // Pre-compute word states as a Map for O(1) lookup instead of O(n) per word
+  // This is a critical performance optimization - avoids O(n²) complexity
+  const wordStateMap = useMemo(() => {
+    const stateMap = new Map<string, WordState>();
+    for (const el of deferredElements) {
+      if (el.isDeleted) {
+        stateMap.set(el.id, "deleted");
+      } else if (isPlaying && el.id === currentPlayingElementId) {
+        stateMap.set(el.id, "playing");
+      } else {
+        stateMap.set(el.id, "normal");
+      }
+    }
+    return stateMap;
+  }, [deferredElements, currentPlayingElementId, isPlaying]);
+
+  // Handle mouse down - start selection (STABLE callback using refs)
   const handleWordMouseDown = useCallback(
     (elementId: string, event: React.MouseEvent) => {
       event.preventDefault();
 
       // Right-click (button === 2): preserve selection if clicking within already selected text
-      if (event.button === 2 && selectedElementIds.has(elementId)) {
+      // Use ref for current selectedElementIds
+      if (event.button === 2 && selectedElementIdsRef.current.has(elementId)) {
         // Don't change selection - just update cursor for context
         setCursorElementId(elementId);
         return;
       }
 
       // Default: If Shift is held, extend selection
-      if (event.shiftKey && selection.anchorElementId) {
+      // Use ref for current selection state
+      if (event.shiftKey && selectionRef.current.anchorElementId) {
         setSelection((prev) => ({
           ...prev,
           focusElementId: elementId,
@@ -360,8 +416,8 @@ export const TranscriptEditor = forwardRef<
       // If clicking a word that is part of a B-roll or Caption segment, we want to select the WHOLE segment by default
       // to allow the toolbar to show the context actions (Edit/Remove)
 
-      // Check B-roll context
-      const hasBroll = brollElementIds.has(elementId);
+      // Check B-roll context - use ref for current brollElementIds
+      const hasBroll = brollElementIdsRef.current.has(elementId);
       if (hasBroll) {
         const clickedElement = elements.find((e) => e.id === elementId);
         if (clickedElement) {
@@ -404,7 +460,8 @@ export const TranscriptEditor = forwardRef<
       // or check if we can select based on what was "clicked" more precisely?
       // Actually, if we just select the word, the toolbar might not know it's part of a segment.
       // Let's replicate the "Select Whole Segment" logic for Caption too if no B-roll.
-      const hasCaption = captionElementInfo.ids.has(elementId);
+      // Use ref for current captionElementInfo
+      const hasCaption = captionElementInfoRef.current.ids.has(elementId);
       if (hasCaption && !hasBroll) {
         const clickedElement = elements.find((e) => e.id === elementId);
         if (clickedElement) {
@@ -451,34 +508,56 @@ export const TranscriptEditor = forwardRef<
       });
       setCursorElementId(elementId);
     },
-    [
-      selection.anchorElementId,
-      selectedElementIds,
-      brollElementIds,
-      captionElementInfo,
-      elements,
-      segments,
-      elementsWithContext,
-      onBrollClick,
-      onCaptionClick,
-    ],
+    // Deps: only include stable values - selection state accessed via refs
+    [elements, segments, elementsWithContext],
   );
 
-  // Handle mouse enter while selecting
+  // Track pending focus element for batched updates during drag
+  const pendingFocusRef = useRef<string | null>(null);
+  const updateScheduledRef = useRef(false);
+
+  // Handle mouse enter while selecting - STABLE callback using refs
+  // This fixes the stale closure problem with memoized TranscriptWord components
   const handleWordMouseEnter = useCallback(
     (elementId: string, event: React.MouseEvent) => {
-      if (selection.isSelecting && event.buttons === 1) {
+      // Use ref to get current selection state (avoids stale closure)
+      if (selectionRef.current.isSelecting && event.buttons === 1) {
         hasDraggedRef.current = true; // Track drag immediately via ref
-        setSelection((prev) => ({
-          ...prev,
-          // If anchor is null (from single word click), use cursor as anchor
-          anchorElementId: prev.anchorElementId || cursorElementId,
-          focusElementId: elementId,
-          hasDragged: true, // User moved to a different word while selecting
-        }));
+
+        // Skip if same element
+        if (dragFocusRef.current === elementId) return;
+        dragFocusRef.current = elementId;
+
+        // Store the pending update but don't schedule if one is already pending
+        pendingFocusRef.current = elementId;
+
+        if (!updateScheduledRef.current) {
+          updateScheduledRef.current = true;
+
+          // Cancel any pending RAF
+          if (rafIdRef.current) {
+            cancelAnimationFrame(rafIdRef.current);
+          }
+
+          // Batch state update - only apply the latest focus position
+          rafIdRef.current = requestAnimationFrame(() => {
+            const focusId = pendingFocusRef.current;
+            if (focusId) {
+              setSelection((prev) => ({
+                ...prev,
+                // Use ref for cursorElementId too (avoids stale closure)
+                anchorElementId: prev.anchorElementId || cursorElementIdRef.current,
+                focusElementId: focusId,
+                hasDragged: true,
+              }));
+            }
+            updateScheduledRef.current = false;
+            rafIdRef.current = null;
+          });
+        }
       }
     },
-    [selection.isSelecting, cursorElementId],
+    [], // Empty deps - callback is stable, uses refs for current values
   );
 
   // Handle mouse up - end selection
@@ -523,7 +602,14 @@ export const TranscriptEditor = forwardRef<
       }, 100);
     }
 
+    // Cancel any pending RAF
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+
     hasDraggedRef.current = false; // Reset ref
+    dragFocusRef.current = null; // Reset focus tracking
     setSelection((prev) => ({
       ...prev,
       isSelecting: false,
@@ -967,7 +1053,7 @@ export const TranscriptEditor = forwardRef<
               onDragStart={handleSceneDragStart}
             >
               {group.elements.map(({ element, annotation }, elementIndex) => {
-                const wordState = getWordState(element.id);
+                const wordState = wordStateMap.get(element.id) || "normal";
                 const isInSelection = selectedElementIds.has(element.id);
                 const showSeparator = elementIndex > 0;
 
