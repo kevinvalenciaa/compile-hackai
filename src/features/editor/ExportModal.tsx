@@ -23,7 +23,15 @@ import {
   SelectValue,
 } from '@/shared/components/ui/select'
 import { Download, Loader2, Check, AlertCircle, Sparkles, Zap } from 'lucide-react'
-import type { ExportOptions, ExportProgress } from '@/shared/types'
+import type { ExportOptions } from '@/shared/types'
+
+// Extended progress type with ETA
+interface ExportProgressWithEta {
+  stage: 'preparing' | 'processing' | 'rendering' | 'encoding' | 'finalizing'
+  progress: number
+  message: string
+  eta?: number | null // seconds remaining
+}
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
 // =============================================================================
@@ -69,6 +77,7 @@ interface PrecisionExportRequest {
     lutCubeData?: string | null
     lutSize?: 17 | 33 | 65
   }
+  trimRanges?: Array<{ startMs: number; endMs: number }>
 }
 
 interface ExportModalProps {
@@ -122,7 +131,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
   })
 
   const [isExporting, setIsExporting] = useState(false)
-  const [progress, setProgress] = useState<ExportProgress | null>(null)
+  const [progress, setProgress] = useState<ExportProgressWithEta | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
 
@@ -249,14 +258,28 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
   }
 
   // ---------------------------------------------------------------------------
-  // Precision Export (server-side, 98%+ accuracy)
+  // Helper: Format ETA for display
+  // ---------------------------------------------------------------------------
+  const formatEta = (seconds: number | null | undefined): string => {
+    if (seconds === null || seconds === undefined || seconds <= 0) return ''
+    if (seconds < 60) return `${seconds}s remaining`
+    const minutes = Math.floor(seconds / 60)
+    const secs = seconds % 60
+    if (minutes < 60) return `${minutes}m ${secs}s remaining`
+    const hours = Math.floor(minutes / 60)
+    const mins = minutes % 60
+    return `${hours}h ${mins}m remaining`
+  }
+
+  // ---------------------------------------------------------------------------
+  // Precision Export (server-side, 98%+ accuracy) with real-time progress
   // ---------------------------------------------------------------------------
   const handlePrecisionExport = async () => {
     if (!project || clips.length === 0) return
 
     setIsExporting(true)
     setError(null)
-    setProgress({ stage: 'preparing', progress: 0, message: 'Starting precision export...' })
+    setProgress({ stage: 'preparing', progress: 0, message: 'Starting precision export...', eta: null })
 
     try {
       const supabase = createClient()
@@ -266,7 +289,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       let sourceVideoUrl = firstClip.localUrl
 
       if (!sourceVideoUrl) {
-        setProgress({ stage: 'preparing', progress: 5, message: 'Getting video URL...' })
+        setProgress({ stage: 'preparing', progress: 2, message: 'Getting video URL...', eta: null })
         const { data, error: urlError } = await supabase.storage
           .from('videos')
           .createSignedUrl(firstClip.clip.file_path, 3600)
@@ -277,7 +300,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         sourceVideoUrl = data.signedUrl
       }
 
-      setProgress({ stage: 'preparing', progress: 10, message: 'Building caption segments...' })
+      setProgress({ stage: 'preparing', progress: 5, message: 'Building caption segments...', eta: null })
 
       // Build caption segments with word timing
       const captionSegments = buildPrecisionCaptionSegments()
@@ -296,9 +319,6 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         : { width: 720, height: 1280 }
 
       // IMPORTANT: Ensure source video dimensions are set on the style for proper positioning
-      // If the style doesn't have source dimensions, use the export dimensions
-      // This ensures precision positioning works correctly even if style was extracted
-      // from a different resolution video
       const effectiveCaptionStyle: ExtendedCaptionStyle = {
         ...baseStyle,
         sourceVideoWidth: baseStyle.sourceVideoWidth || resolution.width,
@@ -339,40 +359,97 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           lutCubeData: colorGrading.lutCubeData,
           lutSize: colorGrading.lutSize,
         } : undefined,
+        // Include trim ranges to exclude deleted sections from export
+        trimRanges: getEffectiveTimeRanges().map(range => ({
+          startMs: range.startMs,
+          endMs: range.endMs,
+        })),
       }
 
-      setProgress({ stage: 'processing', progress: 20, message: 'Rendering captions...' })
-
-      // Call precision export API
-      const response = await fetch('/api/export/precision', {
+      // Use streaming endpoint for real-time progress
+      const response = await fetch('/api/export/precision/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(exportRequest),
       })
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || `Export failed with status ${response.status}`)
+        throw new Error(`Export failed with status ${response.status}`)
       }
 
-      setProgress({ stage: 'processing', progress: 80, message: 'Downloading exported video...' })
+      if (!response.body) {
+        throw new Error('No response body')
+      }
 
-      // Get the video blob
-      const blob = await response.blob()
+      // Read the SSE stream
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let videoBase64: string | null = null
+      let exportStats: Record<string, unknown> | null = null
+      let outputFilename = `${project.name.replace(/[^a-z0-9]/gi, '_')}.mp4`
+      let currentEvent = ''
+      let currentData = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+
+        // Parse SSE events from buffer
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || '' // Keep incomplete line in buffer
+
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            currentEvent = line.slice(7)
+          } else if (line.startsWith('data: ')) {
+            currentData = line.slice(6)
+          } else if (line === '' && currentEvent && currentData) {
+            // End of event, process it
+            try {
+              const data = JSON.parse(currentData)
+
+              if (currentEvent === 'progress') {
+                setProgress({
+                  stage: data.stage,
+                  progress: data.progress,
+                  message: data.message,
+                  eta: data.eta,
+                })
+              } else if (currentEvent === 'complete') {
+                videoBase64 = data.videoBase64
+                exportStats = data.stats
+                outputFilename = data.filename || outputFilename
+                console.log('[PrecisionExport] Stats:', exportStats)
+              } else if (currentEvent === 'error') {
+                throw new Error(data.error || 'Export failed')
+              }
+            } catch (parseError) {
+              console.error('[PrecisionExport] Failed to parse SSE data:', parseError)
+            }
+
+            currentEvent = ''
+            currentData = ''
+          }
+        }
+      }
+
+      if (!videoBase64) {
+        throw new Error('Export did not return video data')
+      }
+
+      // Convert base64 to blob
+      const binaryString = atob(videoBase64)
+      const bytes = new Uint8Array(binaryString.length)
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i)
+      }
+      const blob = new Blob([bytes], { type: 'video/mp4' })
 
       if (blob.size === 0) {
         throw new Error('Export returned empty file')
-      }
-
-      // Log export stats if available
-      const statsHeader = response.headers.get('X-Export-Stats')
-      if (statsHeader) {
-        try {
-          const stats = JSON.parse(statsHeader)
-          console.log('[PrecisionExport] Stats:', stats)
-        } catch {
-          // Ignore
-        }
       }
 
       // Create download URL
@@ -386,7 +463,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         .update({ status: 'exported', updated_at: new Date().toISOString() })
         .eq('id', project.id)
 
-      setProgress({ stage: 'finalizing', progress: 100, message: 'Precision export complete!' })
+      setProgress({ stage: 'finalizing', progress: 100, message: 'Precision export complete!', eta: null })
     } catch (err) {
       console.error('[PrecisionExport] Failed:', err)
       setError(err instanceof Error ? err.message : 'Precision export failed')
@@ -397,14 +474,38 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
   }
 
   // ---------------------------------------------------------------------------
-  // Fast Export (client-side FFmpeg WASM)
+  // Fast Export (client-side FFmpeg WASM) with ETA tracking
   // ---------------------------------------------------------------------------
   const handleFastExport = async () => {
     if (!project || clips.length === 0) return
 
     setIsExporting(true)
     setError(null)
-    setProgress({ stage: 'preparing', progress: 0, message: 'Starting export...' })
+    setProgress({ stage: 'preparing', progress: 0, message: 'Starting export...', eta: null })
+
+    // Track timing for ETA
+    const startTime = Date.now()
+    let lastProgress = 0
+
+    const updateProgressWithEta = (progressData: { stage: string; progress: number; message: string }) => {
+      const elapsed = Date.now() - startTime
+      let eta: number | null = null
+
+      if (progressData.progress > 5 && progressData.progress > lastProgress) {
+        const remainingProgress = 100 - progressData.progress
+        const timePerProgress = elapsed / progressData.progress
+        eta = Math.round((timePerProgress * remainingProgress) / 1000)
+      }
+
+      lastProgress = progressData.progress
+
+      setProgress({
+        stage: progressData.stage as ExportProgressWithEta['stage'],
+        progress: progressData.progress,
+        message: progressData.message,
+        eta,
+      })
+    }
 
     try {
       // Mock mode
@@ -415,11 +516,11 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           { stage: 'processing', progress: 60, message: 'Adding captions...' },
           { stage: 'processing', progress: 80, message: 'Encoding...' },
           { stage: 'finalizing', progress: 100, message: 'Export complete!' },
-        ] as ExportProgress[]
+        ]
 
         for (const stage of stages) {
           await new Promise(resolve => setTimeout(resolve, 800))
-          setProgress(stage)
+          updateProgressWithEta(stage)
         }
 
         const mockContent = `Mock export of "${project.name}"\n\nThis is a simulated export.`
@@ -482,7 +583,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         segments,
         options,
         captionStyle,
-        setProgress
+        updateProgressWithEta
       )
 
       const url = URL.createObjectURL(blob)
@@ -494,7 +595,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         .update({ status: 'exported', updated_at: new Date().toISOString() })
         .eq('id', project.id)
 
-      setProgress({ stage: 'finalizing', progress: 100, message: 'Export complete!' })
+      setProgress({ stage: 'finalizing', progress: 100, message: 'Export complete!', eta: null })
     } catch (err) {
       console.error('Export failed:', err)
       setError(err instanceof Error ? err.message : 'Export failed')
@@ -670,6 +771,12 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             <div className="text-center">
               <p className="text-sm font-medium">{progress.message}</p>
               <Progress value={progress.progress} className="mt-2" />
+              <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
+                <span>{progress.progress}%</span>
+                {progress.eta !== null && progress.eta !== undefined && progress.eta > 0 && (
+                  <span>{formatEta(progress.eta)}</span>
+                )}
+              </div>
             </div>
           </div>
         )}

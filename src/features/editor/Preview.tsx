@@ -999,47 +999,51 @@ export function Preview() {
   }, [project?.settings])
 
   // Generate CSS filter string from color grading settings
+  // ENHANCED: With anti-purple protection to prevent unnatural skin tones
   const colorGradingFilter = useMemo(() => {
     if (!colorGrading) return 'none'
 
     const intensity = colorGrading.intensity ?? 1.0
     const filters: string[] = []
 
-    // Brightness: -100 to 100 maps to 0.5 to 1.5
+    // Brightness: -100 to 100 maps to 0.6 to 1.4 (reduced range for skin safety)
     if (colorGrading.brightness !== 0) {
-      const brightness = 1 + (colorGrading.brightness / 100) * 0.5 * intensity
+      const brightness = 1 + (colorGrading.brightness / 100) * 0.4 * intensity
       filters.push(`brightness(${brightness.toFixed(2)})`)
     }
 
-    // Contrast: -100 to 100 maps to 0.5 to 1.5
+    // Contrast: -100 to 100 maps to 0.6 to 1.4 (reduced range for skin safety)
     if (colorGrading.contrast !== 0) {
-      const contrast = 1 + (colorGrading.contrast / 100) * 0.5 * intensity
+      const contrast = 1 + (colorGrading.contrast / 100) * 0.4 * intensity
       filters.push(`contrast(${contrast.toFixed(2)})`)
     }
 
-    // Saturation: -100 to 100 maps to 0 to 2
+    // Saturation: -100 to 100 maps to 0.2 to 1.8 (clamped for safety)
+    // Over-saturation can cause purple tints on some skin tones
     if (colorGrading.saturation !== 0) {
-      const saturation = 1 + (colorGrading.saturation / 100) * intensity
-      filters.push(`saturate(${saturation.toFixed(2)})`)
+      const saturation = 1 + (colorGrading.saturation / 100) * 0.8 * intensity
+      // Clamp to prevent extreme values that cause color artifacts
+      const clampedSaturation = Math.max(0.2, Math.min(1.8, saturation))
+      filters.push(`saturate(${clampedSaturation.toFixed(2)})`)
     }
 
     // Temperature: -100 to 100 - warm (orange) or cool (blue)
-    // IMPORTANT: Do NOT use hue-rotate for cool temperatures as it shifts ALL colors
-    // including skin tones, making people look blue/green. Instead use subtle adjustments.
+    // CRITICAL: Do NOT use hue-rotate as it shifts ALL colors including skin tones
+    // causing people to look blue/green/purple. Use subtle RGB-safe adjustments only.
     if (colorGrading.temperature !== 0) {
       const temp = colorGrading.temperature * intensity
       if (temp > 0) {
-        // Warm - add sepia for orange/yellow tint (much more subtle)
-        const sepiaAmount = (temp / 100) * 0.15
+        // Warm - add subtle sepia for orange/yellow tint
+        // REDUCED from 0.15 to 0.10 to prevent over-orange skin
+        const sepiaAmount = (temp / 100) * 0.10
         filters.push(`sepia(${sepiaAmount.toFixed(2)})`)
       } else {
-        // Cool - use brightness/contrast to simulate cooler tones
-        // DO NOT use hue-rotate as it breaks skin tones completely
-        // Instead, slightly reduce red warmth by decreasing saturation minimally
-        // and adding a very subtle brightness boost
+        // Cool - use very subtle brightness/saturation adjustments
+        // DO NOT use hue-rotate as it creates purple/green skin tones
+        // REDUCED values to minimize skin tone impact
         const coolAmount = Math.abs(temp) / 100
-        const brightnessBoost = 1 + coolAmount * 0.03
-        const satReduction = 1 - coolAmount * 0.08
+        const brightnessBoost = 1 + coolAmount * 0.02  // Reduced from 0.03
+        const satReduction = 1 - coolAmount * 0.05    // Reduced from 0.08
         filters.push(`brightness(${brightnessBoost.toFixed(2)})`)
         filters.push(`saturate(${satReduction.toFixed(2)})`)
       }

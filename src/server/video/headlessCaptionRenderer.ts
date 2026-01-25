@@ -592,7 +592,7 @@ export async function batchRenderCaptionsToFiles(
       if (onProgress) {
         onProgress(
           (frameIndex + 1) / totalFrames,
-          `Rendering frame ${frameIndex + 1}/${totalFrames}`
+          'Rendering captions...'
         )
       }
     }

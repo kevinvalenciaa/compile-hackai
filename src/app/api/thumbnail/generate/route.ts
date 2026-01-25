@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Real mode - authenticate
-    const { createClient } = await import('@/database/server')
+    const { createClient, createServiceClient } = await import('@/database/server')
     const supabase = await createClient()
 
     const {
@@ -86,6 +86,9 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    // Use service client for storage operations (bypasses RLS, but auth is validated above)
+    const supabaseService = await createServiceClient()
 
     // If projectId is provided, fetch project data
     let transcriptText = transcript
@@ -129,7 +132,7 @@ export async function POST(request: NextRequest) {
         console.log(`[Thumbnail API] First clip file_path: ${firstClip.file_path}`)
 
         // Get signed URL for video
-        const { data: signedUrl, error: signedUrlError } = await supabase.storage
+        const { data: signedUrl, error: signedUrlError } = await supabaseService.storage
           .from('videos')
           .createSignedUrl(firstClip.file_path, 3600)
 
@@ -170,27 +173,57 @@ export async function POST(request: NextRequest) {
     if (saveToProject && frameBase64 && projectId) {
       console.log('[Thumbnail API] Saving existing thumbnail to project (skipping regeneration)')
 
-      const thumbnailBuffer = Buffer.from(frameBase64, 'base64')
-      const thumbnailPath = `${user.id}/thumbnails/${projectId}.${format}`
+      // Detect actual image format from data URL prefix (Gemini returns PNG)
+      const formatMatch = frameBase64.match(/^data:image\/(\w+);base64,/)
+      const actualFormat = formatMatch ? formatMatch[1] : 'png' // Default to png since Gemini returns png
 
-      const { error: uploadError } = await supabase.storage
-        .from('videos')
+      // Handle base64 that might still have the data URL prefix
+      const cleanBase64 = frameBase64.replace(/^data:image\/\w+;base64,/, '')
+
+      let thumbnailBuffer: Buffer
+      try {
+        thumbnailBuffer = Buffer.from(cleanBase64, 'base64')
+        if (thumbnailBuffer.length === 0) {
+          return NextResponse.json(
+            { error: 'Invalid thumbnail data: empty buffer' },
+            { status: 400 }
+          )
+        }
+      } catch (bufferError) {
+        console.error('[Thumbnail API] Failed to decode base64:', bufferError)
+        return NextResponse.json(
+          { error: 'Invalid thumbnail data: could not decode base64' },
+          { status: 400 }
+        )
+      }
+
+      const thumbnailPath = `${user.id}/thumbnails/${projectId}.${actualFormat}`
+
+      const { error: uploadError } = await supabaseService.storage
+        .from('thumbnails')
         .upload(thumbnailPath, thumbnailBuffer, {
-          contentType: `image/${format}`,
+          contentType: `image/${actualFormat}`,
           upsert: true,
         })
 
       if (uploadError) {
         console.error('[Thumbnail API] Failed to upload thumbnail:', uploadError)
         return NextResponse.json(
-          { error: 'Failed to save thumbnail' },
+          {
+            error: `Failed to save thumbnail: ${uploadError.message || 'Storage upload failed'}`,
+            details: {
+              storageError: uploadError.message,
+              path: thumbnailPath,
+              bufferSize: thumbnailBuffer.length,
+            }
+          },
           { status: 500 }
         )
       }
 
       // Get public URL
-      const { data: publicUrl } = supabase.storage
-        .from('videos')
+      const { data: publicUrl } = supabaseService.storage
+        .from('thumbnails')
         .getPublicUrl(thumbnailPath)
 
       // Update project with thumbnail URL
@@ -203,14 +236,14 @@ export async function POST(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        imageBase64: `data:image/${format};base64,${frameBase64}`,
+        imageBase64: `data:image/${actualFormat};base64,${cleanBase64}`,
         imageUrl: publicUrl.publicUrl,
         title,
         subtitle,
         metadata: {
           width,
           height,
-          format,
+          format: actualFormat,
           savedToProject: true,
         },
       })
@@ -267,24 +300,28 @@ export async function POST(request: NextRequest) {
     // Save to project if requested
     if (saveToProject && projectId && result.imageBase64) {
       try {
+        // Detect actual image format from data URL (Gemini returns PNG)
+        const formatMatch = result.imageBase64.match(/^data:image\/(\w+);base64,/)
+        const actualFormat = formatMatch ? formatMatch[1] : 'png'
+
         // Upload thumbnail to storage
-        const thumbnailBuffer = Buffer.from(
-          result.imageBase64.replace(/^data:image\/\w+;base64,/, ''),
-          'base64'
-        )
+        const cleanBase64 = result.imageBase64.replace(/^data:image\/\w+;base64,/, '')
+        const thumbnailBuffer = Buffer.from(cleanBase64, 'base64')
 
-        const thumbnailPath = `${user.id}/thumbnails/${projectId}.${format}`
+        const thumbnailPath = `${user.id}/thumbnails/${projectId}.${actualFormat}`
 
-        const { error: uploadError } = await supabase.storage
+        const { error: uploadError } = await supabaseService.storage
           .from('videos')
           .upload(thumbnailPath, thumbnailBuffer, {
-            contentType: `image/${format}`,
+            contentType: `image/${actualFormat}`,
             upsert: true,
           })
 
-        if (!uploadError) {
+        if (uploadError) {
+          console.error('[Thumbnail API] Failed to save to project:', uploadError)
+        } else {
           // Get public URL
-          const { data: publicUrl } = supabase.storage
+          const { data: publicUrl } = supabaseService.storage
             .from('videos')
             .getPublicUrl(thumbnailPath)
 

@@ -32,6 +32,8 @@ import {
   Sparkles,
   Type,
   Palette,
+  Plus,
+  Check,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -82,6 +84,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
   const [thumbnailBase64, setThumbnailBase64] = useState<string | null>(null)
   const [generatedTitle, setGeneratedTitle] = useState<string>('')
   const [generatedSubtitle, setGeneratedSubtitle] = useState<string>('')
+  const [isSaved, setIsSaved] = useState(false)
 
   // User inputs
   const [customTitle, setCustomTitle] = useState('')
@@ -105,15 +108,20 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
     titleGeneration: boolean
   } | null>(null)
 
-  // Check feature availability on mount
+  // Check feature availability and existing thumbnail on mount
   useEffect(() => {
     if (open) {
       fetch('/api/thumbnail/generate')
         .then(res => res.json())
         .then(data => setFeatures(data.features))
         .catch(() => setFeatures({ subjectSegmentation: false, titleGeneration: false }))
+
+      // Check if project already has a saved thumbnail
+      if (project?.thumbnail_url) {
+        setIsSaved(true)
+      }
     }
-  }, [open])
+  }, [open, project?.thumbnail_url])
 
   const handleGenerate = useCallback(async () => {
     if (!project) return
@@ -152,6 +160,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
       setThumbnailBase64(result.imageBase64)
       setGeneratedTitle(result.title || '')
       setGeneratedSubtitle(result.subtitle || '')
+      setIsSaved(false) // Reset saved state when regenerating
 
       if (result.metadata?.maskGenerated) {
         toast.success('Thumbnail generated with text-behind-subject effect!')
@@ -211,6 +220,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
         throw new Error(result.error || 'Failed to save thumbnail')
       }
 
+      setIsSaved(true)
       toast.success('Thumbnail saved to project!')
     } catch (error) {
       console.error('Save thumbnail error:', error)
@@ -222,8 +232,8 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader className="relative">
           <DialogTitle className="flex items-center gap-2">
             <ImageIcon className="h-5 w-5" />
             Generate Thumbnail
@@ -231,6 +241,12 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
           <DialogDescription>
             Create an Instagram-style thumbnail with text layered behind the subject
           </DialogDescription>
+          {isSaved && (
+            <div className="absolute top-1 right-10 flex items-center gap-1 px-2 py-1 bg-green-500/10 text-green-600 text-xs font-medium rounded-full">
+              <Check className="h-3 w-3" />
+              Saved
+            </div>
+          )}
         </DialogHeader>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4">
@@ -348,13 +364,18 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
                       title={color.label}
                     />
                   ))}
-                  <Input
-                    type="color"
-                    value={style.titleColor}
-                    onChange={(e) => setStyle({ ...style, titleColor: e.target.value })}
-                    className="w-8 h-8 p-0 border-0 cursor-pointer"
+                  <label
+                    className="w-8 h-8 rounded-full border-2 border-dashed border-muted-foreground/50 flex items-center justify-center cursor-pointer hover:border-foreground hover:scale-105 transition-all"
                     title="Custom color"
-                  />
+                  >
+                    <Plus className="h-4 w-4 text-muted-foreground" />
+                    <input
+                      type="color"
+                      value={style.titleColor}
+                      onChange={(e) => setStyle({ ...style, titleColor: e.target.value })}
+                      className="sr-only"
+                    />
+                  </label>
                 </div>
               </div>
 
@@ -375,23 +396,6 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
                 </Select>
               </div>
 
-              {/* Feature indicators */}
-              {features && (
-                <div className="text-xs text-muted-foreground space-y-1 pt-2 border-t">
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${features.subjectSegmentation ? 'bg-green-500' : 'bg-yellow-500'}`} />
-                    {features.subjectSegmentation
-                      ? 'Text-behind-subject: Enabled'
-                      : 'Text-behind-subject: Unavailable (Replicate API)'}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${features.titleGeneration ? 'bg-green-500' : 'bg-yellow-500'}`} />
-                    {features.titleGeneration
-                      ? 'AI Title Generation: Enabled'
-                      : 'AI Title Generation: Unavailable (Anthropic API)'}
-                  </div>
-                </div>
-              )}
             </div>
           </div>
 
@@ -399,7 +403,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
           <div className="space-y-4">
             <h3 className="font-semibold">Preview</h3>
 
-            <div className="relative aspect-[9/16] bg-muted rounded-lg overflow-hidden border">
+            <div className="relative aspect-[9/16] max-h-[350px] bg-muted rounded-lg overflow-hidden border">
               {thumbnailBase64 ? (
                 <img
                   src={thumbnailBase64}
@@ -408,8 +412,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
                 />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-muted-foreground">
-                  <ImageIcon className="h-12 w-12 mb-2" />
-                  <p className="text-sm">Click Generate to create thumbnail</p>
+                  <ImageIcon className="h-12 w-12" />
                 </div>
               )}
 

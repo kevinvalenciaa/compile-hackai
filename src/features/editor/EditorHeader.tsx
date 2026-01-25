@@ -49,12 +49,14 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     showCaptionSettings,
     openCaptionSettings,
     closeCaptionSettings,
+    showThumbnailModal,
+    openThumbnailModal,
+    closeThumbnailModal,
   } = useEditorStore()
   const [name, setName] = useState(project.name)
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
-  const [showThumbnailModal, setShowThumbnailModal] = useState(false)
 
   const hasSilentGaps = elements.some(
     (element) => element.type === 'silence' && !element.isDeleted
@@ -127,11 +129,17 @@ export function EditorHeader({ project }: EditorHeaderProps) {
         a => a.type !== 'caption_style'
       )
 
-      // Save project metadata along with editor settings (non-caption annotations, caption styles)
+      // Get deleted element IDs (from auto-cut and manual deletions)
+      const deletedElementIds = elements
+        .filter(el => el.isDeleted)
+        .map(el => el.id)
+
+      // Save project metadata along with editor settings (non-caption annotations, caption styles, deleted elements)
       const editorSettings = {
         annotations: nonCaptionAnnotations,
         globalCaptionStyle,
         customCaptionPresets,
+        deletedElementIds,
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -263,7 +271,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setShowThumbnailModal(true)}
+          onClick={openThumbnailModal}
         >
           <Image className="h-4 w-4" />
           <span className="ml-2 hidden sm:inline">Thumbnail</span>
@@ -299,7 +307,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
               <Type className="h-4 w-4 mr-2" />
               Caption Settings
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setShowThumbnailModal(true)}>
+            <DropdownMenuItem onClick={openThumbnailModal}>
               <Image className="h-4 w-4 mr-2" />
               Generate Thumbnail
             </DropdownMenuItem>
@@ -311,7 +319,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
       </div>
 
       <ExportModal open={showExportModal} onOpenChange={setShowExportModal} />
-      <ThumbnailModal open={showThumbnailModal} onOpenChange={setShowThumbnailModal} />
+      <ThumbnailModal open={showThumbnailModal} onOpenChange={(open) => open ? openThumbnailModal() : closeThumbnailModal()} />
     </header>
   )
 }

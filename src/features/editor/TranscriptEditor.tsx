@@ -1031,16 +1031,19 @@ export const TranscriptEditor = forwardRef<
         {/* Thumbnail tag at the beginning */}
         {project?.thumbnail_url && (
           <div className="flex items-center gap-2 mb-2">
-            <span
+            <button
+              type="button"
+              onClick={() => useEditorStore.getState().openThumbnailModal()}
               className={cn(
                 "inline-flex items-center gap-1.5 px-2.5 py-1",
                 "text-xs font-medium rounded-full border",
                 "bg-orange-500/20 text-orange-400 border-orange-500/30",
+                "hover:bg-orange-500/30 transition-colors cursor-pointer",
               )}
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span>Thumbnail</span>
-            </span>
+            </button>
           </div>
         )}
 

@@ -166,7 +166,7 @@ CRITICAL TEXT REQUIREMENTS:
 - Size the text so it fills about 60-70% of the image width maximum
 - If the title is long, break it into multiple lines
 - The title should be ${titleColor} with a thick black outline/stroke for readability
-- CRITICAL: Layer the text BEHIND the person/subject - the person should appear IN FRONT of the text
+- Layer the text BEHIND the person/subject - the person should appear IN FRONT of the text (ENSURE THIS!)
 - Position the text in the upper portion of the image, leaving padding from all edges${subtitleText}
 - Keep the person/subject fully visible and unobstructed
 - Use a bold condensed sans-serif font style (like Impact or Bebas Neue)
@@ -177,7 +177,7 @@ LAYOUT:
 - Text should be in the top 40% of the image
 - Make sure ALL characters are fully visible
 
-The final image should look like a professional YouTube thumbnail where the text appears to be behind the person, creating depth.`
+BIGGEST REQUIREMENT: The final image should look like a professional YouTube thumbnail where the text appears to be behind the person, creating depth.`
 }
 
 /**

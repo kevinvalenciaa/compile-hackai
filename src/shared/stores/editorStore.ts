@@ -193,6 +193,7 @@ interface EditorState {
   globalCaptionStyle: ExtendedCaptionStyle
   customCaptionPresets: CaptionPreset[]
   showCaptionSettings: boolean
+  showThumbnailModal: boolean
 
   // Annotations (inline markers for B-roll, transitions, etc.)
   annotations: InlineAnnotation[]
@@ -248,6 +249,8 @@ interface EditorState {
   getStyleForAnnotation: (annotationId: string) => ExtendedCaptionStyle | null
   openCaptionSettings: () => void
   closeCaptionSettings: () => void
+  openThumbnailModal: () => void
+  closeThumbnailModal: () => void
 
   // Element actions (for transcript-driven editing)
   markElementsDeleted: (elementIds: string[]) => void
@@ -344,6 +347,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   globalCaptionStyle: DEFAULT_EXTENDED_CAPTION_STYLE,
   customCaptionPresets: [],
   showCaptionSettings: false,
+  showThumbnailModal: false,
   annotations: [],
   editHistory: [],
   historyIndex: -1,
@@ -406,13 +410,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       annotations?: InlineAnnotation[]
       globalCaptionStyle?: ExtendedCaptionStyle
       customCaptionPresets?: CaptionPreset[]
+      deletedElementIds?: string[]
     } | null
+
+    // Restore deleted element state from saved settings
+    const deletedIdSet = new Set(savedSettings?.deletedElementIds || [])
+    const elementsWithDeletedState = allElements.map(el =>
+      deletedIdSet.has(el.id) ? { ...el, isDeleted: true } : el
+    )
+
+    // Also update elements in clip data
+    const clipsWithDeletedState = editorClips.map(clipData => ({
+      ...clipData,
+      elements: clipData.elements.map(el =>
+        deletedIdSet.has(el.id) ? { ...el, isDeleted: true } : el
+      ),
+    }))
 
     set({
       project,
-      clips: editorClips,
+      clips: clipsWithDeletedState,
       segments,
-      elements: allElements,
+      elements: elementsWithDeletedState,
       originalWords: allWords,
       editedTranscript: transcriptText,
       playheadPosition: 0,
@@ -643,6 +662,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   openCaptionSettings: () => set({ showCaptionSettings: true }),
   closeCaptionSettings: () => set({ showCaptionSettings: false }),
+  openThumbnailModal: () => set({ showThumbnailModal: true }),
+  closeThumbnailModal: () => set({ showThumbnailModal: false }),
 
   // Element actions for transcript-driven editing
   markElementsDeleted: (elementIds) => {
