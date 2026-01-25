@@ -83,7 +83,7 @@ export interface Segment {
   created_at: string
 }
 
-export type SegmentType = 'video' | 'broll' | 'transition' | 'caption'
+export type SegmentType = 'video' | 'broll' | 'transition' | 'caption' | 'music'
 
 export interface SegmentProperties {
   // For video segments
@@ -110,6 +110,20 @@ export interface SegmentProperties {
   // For style-applied segments
   styleProfileId?: string
   behindSubjectMask?: boolean
+
+  // For music segments
+  musicUrl?: string                           // URL to audio file
+  musicSource?: 'trending' | 'upload'         // Source of the track
+  musicTitle?: string                         // Track title
+  musicArtist?: string                        // Artist name
+  musicThumbnailUrl?: string                  // Track artwork
+  musicDuration?: number                      // Full track duration (ms)
+  musicVolume?: number                        // 0-1, default 0.5
+  musicFadeInMs?: number                      // Fade in duration, default 500
+  musicFadeOutMs?: number                     // Fade out duration, default 1000
+  musicLoop?: boolean                         // Loop if video is longer
+  originalAudioDucking?: number               // 0-1, duck original audio (0.3 = 30% volume)
+  trendingPlatform?: 'tiktok' | 'instagram'   // Platform for trending sounds
 }
 
 export interface CaptionStyle {
@@ -121,6 +135,21 @@ export interface CaptionStyle {
   position: 'top' | 'center' | 'bottom'
   animation: 'none' | 'fade' | 'pop' | 'highlight'
   highlightColor?: string
+}
+
+// Music track interface for background music feature
+export interface MusicTrack {
+  id: string
+  title: string
+  artist: string
+  duration: number                            // Duration in ms
+  thumbnailUrl: string
+  previewUrl: string                          // Low-quality for preview
+  fullUrl: string                             // High-quality for export
+  source: 'trending' | 'upload'
+  platform?: 'tiktok' | 'instagram'
+  trendingRank?: number                       // Position in trending list
+  usageCount?: number                         // How many videos use this sound
 }
 
 export type TransitionType =

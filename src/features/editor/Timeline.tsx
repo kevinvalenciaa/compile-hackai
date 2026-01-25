@@ -8,13 +8,26 @@ import { ZoomIn, ZoomOut, Play, Pause, Scissors } from 'lucide-react'
 import { TimelineClip } from './TimelineClip'
 import { TransitionsTrack } from './TransitionsTrack'
 import { TimelineKeyboardHandler } from './TimelineKeyboardHandler'
+import { MusicTimelineTrack } from './music/MusicTimelineTrack'
+import { MusicSegmentEditor } from './music/MusicSegmentEditor'
 import { cn } from '@/shared/lib/utils'
 
-const TRACK_HEIGHT = 60
-const TRANSITION_TRACK_HEIGHT = 40
-const RULER_HEIGHT = 30
+const TRACK_HEIGHT = 56
+const TRANSITION_TRACK_HEIGHT = 36
+const MUSIC_TRACK_HEIGHT = 44
+const RULER_HEIGHT = 28
+const TRACK_LABEL_WIDTH = 56
 const MIN_ZOOM = 10 // pixels per second
 const MAX_ZOOM = 200
+
+// Track configuration for consistent styling
+const TRACKS = [
+  { id: 'video', label: 'Video', height: TRACK_HEIGHT, color: undefined, icon: '🎬' },
+  { id: 'trans', label: 'Trans', height: TRANSITION_TRACK_HEIGHT, color: 'text-violet-400', icon: '⚡' },
+  { id: 'broll', label: 'B-Roll', height: TRACK_HEIGHT, color: 'text-purple-400', icon: '🎞️' },
+  { id: 'caption', label: 'Captions', height: TRACK_HEIGHT, color: 'text-blue-400', icon: '💬' },
+  { id: 'music', label: 'Music', height: MUSIC_TRACK_HEIGHT, color: 'text-pink-400', icon: '🎵' },
+] as const
 
 export function Timeline() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -41,6 +54,11 @@ export function Timeline() {
     dropTargetIndex,
     setDropTarget,
     isDraggingClip,
+    getMusicSegments,
+    updateSegment,
+    removeSegment,
+    selectedSegmentId,
+    setSelectedSegmentId,
   } = useEditorStore()
 
   const totalDuration = getTotalDuration()
@@ -196,51 +214,55 @@ export function Timeline() {
 
   const dropIndicatorX = getDropIndicatorPosition()
 
+  // Calculate total tracks height for scroll affordance
+  const totalTracksHeight = TRACKS.reduce((sum, t) => sum + t.height, 0) + RULER_HEIGHT
+
   return (
-    <div className="h-full flex flex-col bg-muted/30 select-none" tabIndex={0}>
+    <div className="h-full flex flex-col bg-[#0f0f0f] select-none" tabIndex={0}>
       <TimelineKeyboardHandler containerRef={containerRef} />
 
-      {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b bg-background">
-        <div className="flex items-center gap-2">
+      {/* Compact Toolbar */}
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5 bg-[#161616]">
+        <div className="flex items-center gap-1.5">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="h-7 w-7 p-0 hover:bg-white/10"
             onClick={() => setIsPlaying(!isPlaying)}
           >
             {isPlaying ? (
-              <Pause className="h-4 w-4" />
+              <Pause className="h-3.5 w-3.5" />
             ) : (
-              <Play className="h-4 w-4" />
+              <Play className="h-3.5 w-3.5 ml-0.5" />
             )}
           </Button>
-          <span className="text-sm text-muted-foreground tabular-nums">
+          <span className="text-xs text-muted-foreground tabular-nums font-mono px-1.5">
             {formatTime(editedPlayheadPosition / 1000)} / {formatTime(editedDuration / 1000)}
           </span>
 
-          {/* Split button */}
-          <div className="w-px h-4 bg-border mx-1" />
+          <div className="w-px h-4 bg-white/10 mx-1" />
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
+            className="h-7 px-2 text-xs hover:bg-white/10"
             onClick={handleSplit}
             disabled={!selectedTimelineClipId}
             title="Split clip at playhead (C)"
           >
-            <Scissors className="h-4 w-4 mr-1" />
+            <Scissors className="h-3 w-3 mr-1" />
             Split
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="icon" onClick={handleZoomOut}>
-            <ZoomOut className="h-4 w-4" />
+        <div className="flex items-center gap-1">
+          <Button variant="ghost" size="icon" className="h-6 w-6 hover:bg-white/10" onClick={handleZoomOut}>
+            <ZoomOut className="h-3 w-3" />
           </Button>
-          <span className="text-xs text-muted-foreground w-12 text-center">
+          <span className="text-[10px] text-muted-foreground/60 w-10 text-center tabular-nums">
             {Math.round(zoom)}px/s
           </span>
-          <Button variant="ghost" size="icon" onClick={handleZoomIn}>
-            <ZoomIn className="h-4 w-4" />
+          <Button variant="ghost" size="icon" className="h-6 w-6 hover:bg-white/10" onClick={handleZoomIn}>
+            <ZoomIn className="h-3 w-3" />
           </Button>
         </div>
       </div>
@@ -250,52 +272,64 @@ export function Timeline() {
         <div
           ref={containerRef}
           className="relative"
-          style={{ minHeight: RULER_HEIGHT + TRACK_HEIGHT * 3 + TRANSITION_TRACK_HEIGHT + 40 }}
+          style={{ minHeight: totalTracksHeight + 20 }}
           onMouseMove={handlePlayheadDrag}
         >
-          {/* Track labels */}
-          <div className="sticky left-0 z-20 w-12 bg-background border-r">
+          {/* Track labels - sleek sidebar design */}
+          <div
+            className="sticky left-0 z-20 bg-[#0d0d0d] border-r border-white/5"
+            style={{ width: TRACK_LABEL_WIDTH }}
+          >
+            {/* Time header */}
             <div
-              className="flex items-center justify-center text-xs text-muted-foreground border-b"
+              className="flex items-center justify-center text-[10px] text-muted-foreground/50 border-b border-white/5 uppercase tracking-wider"
               style={{ height: RULER_HEIGHT }}
             >
               Time
             </div>
-            <div
-              className="flex items-center justify-center text-xs font-medium border-b"
-              style={{ height: TRACK_HEIGHT }}
-            >
-              Video
-            </div>
-            <div
-              className="flex items-center justify-center text-xs font-medium border-b text-purple-500"
-              style={{ height: TRANSITION_TRACK_HEIGHT }}
-            >
-              Trans
-            </div>
-            <div
-              className="flex items-center justify-center text-xs font-medium border-b"
-              style={{ height: TRACK_HEIGHT }}
-            >
-              B-Roll
-            </div>
-            <div
-              className="flex items-center justify-center text-xs font-medium border-b"
-              style={{ height: TRACK_HEIGHT }}
-            >
-              Caption
+
+            {/* Track labels with visual hierarchy */}
+            {TRACKS.map((track, idx) => (
+              <div
+                key={track.id}
+                className={cn(
+                  "flex flex-col items-center justify-center border-b border-white/5 transition-colors",
+                  "hover:bg-white/[0.02]",
+                  track.id === 'music' && "bg-gradient-to-r from-pink-500/5 to-transparent"
+                )}
+                style={{ height: track.height }}
+              >
+                <span className={cn(
+                  "text-[10px] font-medium tracking-tight",
+                  track.color || "text-muted-foreground"
+                )}>
+                  {track.label}
+                </span>
+                {/* Subtle track number indicator */}
+                <span className="text-[8px] text-muted-foreground/30 mt-0.5">
+                  {idx + 1}
+                </span>
+              </div>
+            ))}
+
+            {/* Scroll affordance indicator at bottom */}
+            <div className="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-[#0d0d0d] to-transparent pointer-events-none flex items-end justify-center pb-1">
+              <div className="flex flex-col items-center gap-0.5 opacity-30">
+                <div className="w-4 h-0.5 bg-white/40 rounded-full" />
+                <div className="w-2.5 h-0.5 bg-white/30 rounded-full" />
+              </div>
             </div>
           </div>
 
           {/* Timeline tracks area */}
           <div
-            className="absolute top-0 left-12"
-            style={{ width: timelineWidth }}
+            className="absolute top-0"
+            style={{ left: TRACK_LABEL_WIDTH, width: timelineWidth }}
             onClick={handleTimelineClick}
           >
-            {/* Ruler */}
+            {/* Ruler - minimal design */}
             <div
-              className="border-b bg-background/80 backdrop-blur sticky top-0 z-10"
+              className="border-b border-white/5 bg-[#0f0f0f]/90 backdrop-blur-sm sticky top-0 z-10"
               style={{ height: RULER_HEIGHT }}
             >
               {rulerMarks.map((seconds) => (
@@ -304,8 +338,8 @@ export function Timeline() {
                   className="absolute top-0 flex flex-col items-center"
                   style={{ left: seconds * zoom }}
                 >
-                  <div className="w-px h-2 bg-border" />
-                  <span className="text-xs text-muted-foreground mt-1">
+                  <div className="w-px h-2 bg-white/10" />
+                  <span className="text-[9px] text-muted-foreground/50 mt-0.5 tabular-nums font-mono">
                     {formatTime(seconds)}
                   </span>
                 </div>
@@ -315,8 +349,8 @@ export function Timeline() {
             {/* Video track */}
             <div
               className={cn(
-                "relative border-b",
-                isDraggingClip && "bg-muted/30"
+                "relative border-b border-white/5",
+                isDraggingClip ? "bg-white/[0.03]" : "bg-transparent"
               )}
               style={{ height: TRACK_HEIGHT }}
               onDragOver={handleTrackDragOver}
@@ -382,7 +416,7 @@ export function Timeline() {
 
             {/* B-Roll track */}
             <div
-              className="relative border-b bg-muted/20"
+              className="relative border-b border-white/5 bg-purple-500/[0.02]"
               style={{ height: TRACK_HEIGHT }}
             >
               {segments
@@ -394,10 +428,10 @@ export function Timeline() {
                   return (
                     <div
                       key={segment.id}
-                      className="absolute top-1 bottom-1 rounded-md bg-purple-500/80 overflow-hidden"
-                      style={{ left: startX, width: Math.max(width, 20) }}
+                      className="absolute top-1.5 bottom-1.5 rounded-md bg-gradient-to-r from-purple-500/90 to-purple-600/90 overflow-hidden shadow-sm shadow-purple-500/20"
+                      style={{ left: startX, width: Math.max(width, 24) }}
                     >
-                      <div className="px-2 py-1 text-xs text-white font-medium truncate">
+                      <div className="px-2 py-1 text-[10px] text-white font-medium truncate">
                         B-Roll
                       </div>
                     </div>
@@ -405,9 +439,9 @@ export function Timeline() {
                 })}
             </div>
 
-            {/* Caption track - shows individual word segments */}
+            {/* Caption track */}
             <div
-              className="relative border-b bg-muted/20"
+              className="relative border-b border-white/5 bg-blue-500/[0.02]"
               style={{ height: TRACK_HEIGHT }}
             >
               {captionsEnabled && clips.map((clipData) => {
@@ -468,17 +502,58 @@ export function Timeline() {
               })}
             </div>
 
-            {/* Playhead */}
+            {/* Music track */}
             <div
-              className="absolute top-0 bottom-0 w-px bg-red-500 z-30 cursor-ew-resize"
-              style={{ left: playheadX }}
+              className="relative border-b border-white/5 bg-gradient-to-r from-pink-500/[0.03] to-purple-500/[0.02]"
+              style={{ height: MUSIC_TRACK_HEIGHT }}
+            >
+              {/* Music segment editor (appears above track when segment selected) */}
+              {(() => {
+                const musicSegments = getMusicSegments()
+                const selectedMusicSegment = musicSegments.find(s => s.id === selectedSegmentId)
+                if (selectedMusicSegment) {
+                  return (
+                    <MusicSegmentEditor
+                      segment={selectedMusicSegment}
+                      onClose={() => setSelectedSegmentId(null)}
+                    />
+                  )
+                }
+                return null
+              })()}
+
+              {getMusicSegments().map((segment) => (
+                <MusicTimelineTrack
+                  key={segment.id}
+                  segment={segment}
+                  zoom={zoom}
+                  totalDuration={totalDuration}
+                  isSelected={selectedSegmentId === segment.id}
+                  onSelect={(id) => setSelectedSegmentId(selectedSegmentId === id ? null : id)}
+                  onRemove={removeSegment}
+                  onUpdate={updateSegment}
+                />
+              ))}
+            </div>
+
+            {/* Playhead - prominent scrubber */}
+            <div
+              className="absolute top-0 bottom-0 z-30 cursor-ew-resize group"
+              style={{ left: playheadX - 6, width: 12 }}
               onMouseDown={() => setIsDragging(true)}
             >
-              <div className="absolute -top-0 left-1/2 -translate-x-1/2 w-3 h-3 bg-red-500 rounded-full" />
+              {/* Playhead line */}
+              <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-0.5 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]" />
+
+              {/* Playhead handle */}
+              <div className="absolute left-1/2 -translate-x-1/2 -top-0.5 w-2.5 h-2.5 bg-red-500 rounded-sm rotate-45 shadow-lg shadow-red-500/30 group-hover:scale-110 transition-transform" />
+
+              {/* Glow effect on hover */}
+              <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-1 bg-red-500/20 opacity-0 group-hover:opacity-100 transition-opacity blur-sm" />
             </div>
           </div>
         </div>
-        <ScrollBar orientation="horizontal" />
+        <ScrollBar orientation="horizontal" className="h-2 bg-transparent" />
       </ScrollArea>
     </div>
   )

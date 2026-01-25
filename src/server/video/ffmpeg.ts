@@ -338,6 +338,158 @@ export async function extractAudio(videoBlob: Blob): Promise<Blob> {
   return new Blob([new Uint8Array(data as Uint8Array)], { type: 'audio/mp3' })
 }
 
+// ============================================================================
+// AUDIO MIXING FOR BACKGROUND MUSIC
+// ============================================================================
+
+/**
+ * Music segment data for export
+ */
+export interface MusicSegmentForExport {
+  id: string
+  musicUrl: string
+  startMs: number
+  endMs: number
+  volume: number           // 0-1
+  fadeInMs: number
+  fadeOutMs: number
+  originalAudioDucking: number  // 0-1, how much to reduce original audio
+  loop: boolean
+}
+
+/**
+ * Generate FFmpeg filter for audio mixing with multiple music tracks
+ *
+ * This creates a complex filter that:
+ * 1. Applies fade in/out to each music track
+ * 2. Sets volume for each music track
+ * 3. Ducks the original video audio when music is playing
+ * 4. Mixes all audio streams together
+ *
+ * @param musicSegments - Array of music segments to mix
+ * @param videoDuration - Total video duration in ms
+ * @returns Object with filter string and input arguments
+ */
+export function generateAudioMixFilter(
+  musicSegments: MusicSegmentForExport[],
+  videoDuration: number
+): {
+  filter: string
+  inputArgs: string[]
+  outputMap: string
+} {
+  if (musicSegments.length === 0) {
+    // No music, just pass through original audio
+    return {
+      filter: '',
+      inputArgs: [],
+      outputMap: '0:a?',
+    }
+  }
+
+  const inputArgs: string[] = []
+  const filterParts: string[] = []
+
+  // Calculate global ducking level (minimum of all segments)
+  let globalDucking = 1
+  for (const segment of musicSegments) {
+    globalDucking = Math.min(globalDucking, segment.originalAudioDucking)
+  }
+
+  // Apply ducking to original audio (input 0)
+  filterParts.push(`[0:a]volume=${globalDucking.toFixed(2)}[original]`)
+
+  // Process each music track
+  const musicLabels: string[] = []
+  musicSegments.forEach((segment, index) => {
+    const musicInputIndex = index + 1 // Music inputs start at index 1
+    const label = `music${index}`
+    musicLabels.push(`[${label}]`)
+
+    const startSec = segment.startMs / 1000
+    const endSec = segment.endMs / 1000
+    const duration = endSec - startSec
+    const fadeInSec = segment.fadeInMs / 1000
+    const fadeOutSec = segment.fadeOutMs / 1000
+    const fadeOutStart = Math.max(0, duration - fadeOutSec)
+
+    // Build filter for this music track:
+    // 1. Trim to segment duration (if not looping, or trim to fit)
+    // 2. Apply fade in
+    // 3. Apply fade out
+    // 4. Set volume
+    // 5. Pad with silence to align with video timeline
+    const filters = [
+      // Apply fades and volume
+      `afade=t=in:st=0:d=${fadeInSec.toFixed(2)}`,
+      `afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOutSec.toFixed(2)}`,
+      `volume=${segment.volume.toFixed(2)}`,
+    ]
+
+    // Add adelay to position the audio at the correct start time
+    // adelay takes milliseconds
+    if (segment.startMs > 0) {
+      filters.push(`adelay=${segment.startMs}|${segment.startMs}`)
+    }
+
+    // Pad to video duration to ensure proper mixing
+    const padDuration = videoDuration / 1000
+    filters.push(`apad=whole_dur=${padDuration.toFixed(2)}`)
+
+    filterParts.push(`[${musicInputIndex}:a]${filters.join(',')}[${label}]`)
+  })
+
+  // Mix all audio streams together
+  // amix inputs: original + all music tracks
+  const allInputs = ['[original]', ...musicLabels].join('')
+  const numInputs = 1 + musicSegments.length
+  filterParts.push(`${allInputs}amix=inputs=${numInputs}:duration=first:dropout_transition=2[aout]`)
+
+  return {
+    filter: filterParts.join(';'),
+    inputArgs,
+    outputMap: '[aout]',
+  }
+}
+
+/**
+ * Prepare music files for FFmpeg by downloading and writing to filesystem
+ */
+export async function prepareMusicFiles(
+  ff: FFmpeg,
+  musicSegments: MusicSegmentForExport[]
+): Promise<string[]> {
+  const musicFilenames: string[] = []
+
+  for (let i = 0; i < musicSegments.length; i++) {
+    const segment = musicSegments[i]
+    const filename = `music_${i}.mp3`
+
+    try {
+      const data = await fetchFile(segment.musicUrl)
+      await ff.writeFile(filename, data)
+      musicFilenames.push(filename)
+    } catch (error) {
+      console.error(`Failed to download music file: ${segment.musicUrl}`, error)
+      throw new Error(`Failed to download music track: ${segment.id}`)
+    }
+  }
+
+  return musicFilenames
+}
+
+/**
+ * Clean up music files from FFmpeg filesystem
+ */
+export async function cleanupMusicFiles(
+  ff: FFmpeg,
+  musicFilenames: string[]
+): Promise<void> {
+  for (const filename of musicFilenames) {
+    await ff.deleteFile(filename).catch(() => {})
+  }
+}
+
 export async function generateThumbnail(
   videoUrl: string,
   timestampMs: number

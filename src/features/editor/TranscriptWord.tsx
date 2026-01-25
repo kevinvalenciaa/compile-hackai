@@ -77,9 +77,13 @@ export const TranscriptWord = memo(function TranscriptWord({
     [element.id, onMouseDown],
   );
 
+  // Optimized mouse enter - only call handler if button is pressed (drag selecting)
   const handleMouseEnter = useCallback(
     (e: React.MouseEvent) => {
-      onMouseEnter(element.id, e);
+      // Only fire during drag selection (primary button held)
+      if (e.buttons === 1) {
+        onMouseEnter(element.id, e);
+      }
     },
     [element.id, onMouseEnter],
   );
@@ -97,9 +101,13 @@ export const TranscriptWord = memo(function TranscriptWord({
       data-deleted={isDeleted}
       data-has-broll={hasBroll}
       className={cn(
-        // Base styles
-        "relative inline cursor-text select-none transition-all duration-100",
+        // Base styles - optimized for performance
+        "relative inline cursor-text select-none",
+        // Use transform for GPU acceleration, shorter transitions during drag
+        "transition-[background-color,box-shadow] duration-75",
         "rounded-sm px-px -mx-px",
+        // Prevent layout thrashing during selection
+        "will-change-[background-color]",
 
         // Word type styles
         isSilence && [
