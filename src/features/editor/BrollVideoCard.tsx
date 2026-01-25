@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef, useCallback } from "react"
+import { useState, useRef, useCallback, useEffect } from "react"
 import { cn } from "@/shared/lib/utils"
 import { Badge } from "@/shared/components/ui/badge"
 import { Check } from "lucide-react"
@@ -60,6 +60,48 @@ export function BrollVideoCard({
     }
   }, [onHover])
 
+  // Handle video playback when preview is shown
+  useEffect(() => {
+    if (!showPreview || !videoRef.current) return
+
+    const video = videoRef.current
+    let cancelled = false
+
+    const playVideo = async () => {
+      try {
+        // Wait for video to be ready
+        if (video.readyState < 2) {
+          await new Promise<void>((resolve, reject) => {
+            const onCanPlay = () => {
+              video.removeEventListener("canplay", onCanPlay)
+              video.removeEventListener("error", onError)
+              resolve()
+            }
+            const onError = () => {
+              video.removeEventListener("canplay", onCanPlay)
+              video.removeEventListener("error", onError)
+              reject(new Error("Video failed to load"))
+            }
+            video.addEventListener("canplay", onCanPlay)
+            video.addEventListener("error", onError)
+          })
+        }
+
+        if (cancelled) return
+        await video.play()
+      } catch {
+        // Silently ignore AbortError - this is expected when user moves mouse quickly
+      }
+    }
+
+    playVideo()
+
+    return () => {
+      cancelled = true
+      video.pause()
+    }
+  }, [showPreview])
+
   const handleClick = useCallback(() => {
     onSelect()
   }, [onSelect])
@@ -111,7 +153,6 @@ export function BrollVideoCard({
         <video
           ref={videoRef}
           src={video.previewUrl}
-          autoPlay
           muted
           loop
           playsInline
