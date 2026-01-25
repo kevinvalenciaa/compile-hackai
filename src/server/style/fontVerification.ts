@@ -110,8 +110,16 @@ async function getBrowser(): Promise<Browser> {
   if (!browserInstance || !browserInstance.isConnected()) {
     try {
       console.log('[FontVerification] Launching headless browser for pixel verification...')
+      
+      // Use system Chromium if available (Docker/Alpine), otherwise use bundled Chrome
+      const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || undefined
+      if (executablePath) {
+        console.log(`[FontVerification] Using system Chromium at: ${executablePath}`)
+      }
+      
       browserInstance = await puppeteer.launch({
         headless: true,
+        executablePath,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
@@ -119,6 +127,8 @@ async function getBrowser(): Promise<Browser> {
           '--font-render-hinting=none',
           '--disable-font-subpixel-positioning',
           '--force-color-profile=srgb',
+          '--single-process',           // Required for Alpine
+          '--no-zygote',                 // Required for Alpine
         ],
       })
       console.log('[FontVerification] Browser launched successfully')

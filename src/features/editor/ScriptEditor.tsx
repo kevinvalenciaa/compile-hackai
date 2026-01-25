@@ -4,6 +4,7 @@ import { useCallback, useRef, useEffect, useState, useMemo } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { TranscriptEditor, type TranscriptEditorRef } from "./TranscriptEditor";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { TransitionPicker } from "./TransitionPicker";
 import { SYSTEM_CAPTION_PRESETS } from "./captionPresets";
 import { Button } from "@/shared/components/ui/button";
 import { FileText, Loader2, Sparkles } from "lucide-react";
@@ -241,7 +242,8 @@ export function ScriptEditor() {
     openToolbarIntent("caption");
   }, [openToolbarIntent]);
 
-  // Detect if selection is at a cut point (end of a clip, before next clip)
+  // Detect the clip context for transition - find which clip the selection belongs to
+  // Transitions are applied at the end of a clip (between it and the next clip)
   const transitionContext = useMemo(() => {
     if (selectedElementIds.length === 0 || clips.length < 2) {
       return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
@@ -255,48 +257,25 @@ export function ScriptEditor() {
       return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
     }
 
-    // Find which clip the last selected element belongs to
-    const lastElement = selectedElements[selectedElements.length - 1];
-    const clipIndex = clips.findIndex((c) => c.clip.id === lastElement.clipId);
-
-    // Check if this element is near the end of its clip (cut point)
-    // A cut point is where one clip ends and another begins
-    if (clipIndex >= 0 && clipIndex < clips.length - 1) {
-      const clipData = clips[clipIndex];
-      const clipElements = elements.filter((e) => e.clipId === clipData.clip.id && !e.isDeleted);
-      
-      if (clipElements.length > 0) {
-        const lastClipElement = clipElements[clipElements.length - 1];
-        
-        // If the last selected element is within the last few elements of the clip, consider it a cut point
-        const elementIndex = clipElements.findIndex((e) => e.id === lastElement.id);
-        const isNearEnd = elementIndex >= clipElements.length - 3; // Within last 3 elements
-        
-        if (isNearEnd) {
-          const fromClipId = clipData.clip.id;
-          const currentTransition = getClipTransition(fromClipId);
-          return {
-            isAtCutPoint: true,
-            fromClipId,
-            currentTransition,
-          };
-        }
-      }
-    }
-
-    // Also check if selection spans a clip boundary
+    // Get the unique clip IDs from the selection
     const clipIds = [...new Set(selectedElements.map((e) => e.clipId))];
-    if (clipIds.length > 1) {
-      // Selection spans multiple clips - use the first clip as the "from" clip
-      const firstClipId = clipIds[0];
-      const currentTransition = getClipTransition(firstClipId);
+    
+    // If selection spans multiple clips, use the first clip
+    // Otherwise, use the clip that the selection is in
+    const targetClipId = clipIds[0];
+    const clipIndex = clips.findIndex((c) => c.clip.id === targetClipId);
+
+    // Only allow transition if this clip has a next clip (not the last clip)
+    if (clipIndex >= 0 && clipIndex < clips.length - 1) {
+      const currentTransition = getClipTransition(targetClipId);
       return {
         isAtCutPoint: true,
-        fromClipId: firstClipId,
+        fromClipId: targetClipId,
         currentTransition,
       };
     }
 
+    // Last clip - can't add transition after it
     return { isAtCutPoint: false, fromClipId: null, currentTransition: null };
   }, [selectedElementIds, elements, clips, getClipTransition]);
 
@@ -305,41 +284,45 @@ export function ScriptEditor() {
     (type: TransitionType, duration: number, audioOffset?: number) => {
       // If at a cut point, use the clip transition system
       if (transitionContext.isAtCutPoint && transitionContext.fromClipId) {
-        const transition: ClipTransition = {
-          type,
-          duration,
-          audioOffset,
-        };
-        setClipTransition(transitionContext.fromClipId, transition);
-        toast.success(`${type === 'cut' ? 'Cut' : type.charAt(0).toUpperCase() + type.slice(1)} transition applied`);
+        // 'cut' means no transition (hard cut is the default)
+        if (type === 'cut') {
+          setClipTransition(transitionContext.fromClipId, null);
+          toast.success("Hard cut applied (default)");
+        } else {
+          // Ensure duration is valid (minimum 100ms, default 300ms)
+          const validDuration = Math.max(100, duration || 300);
+          const transition: ClipTransition = {
+            type,
+            duration: validDuration,
+            audioOffset,
+          };
+          setClipTransition(transitionContext.fromClipId, transition);
+          toast.success(`${type.charAt(0).toUpperCase() + type.slice(1)} transition applied`);
+        }
         return;
       }
 
-      // Fallback: add as inline annotation (for mid-clip transitions)
-      if (selectedElementIds.length === 0) return;
+      // If we're here, the user is either in the last clip or no selection
+      // Transitions can only be added between clips, not after the last one
+      if (selectedElementIds.length === 0) {
+        toast.error("Select text to add a transition");
+        return;
+      }
+      
+      // Check if user is in the last clip
       const lastElementId = selectedElementIds[selectedElementIds.length - 1];
       const element = elements.find((e) => e.id === lastElementId);
-
       if (element) {
-        const annotation: InlineAnnotation = {
-          id: `ann_${Date.now()}`,
-          type: "transition",
-          position: {
-            afterElementId: lastElementId,
-            clipId: element.clipId,
-          },
-          data: {
-            type: "transition",
-            transitionType: type,
-            duration,
-          },
-          createdAt: Date.now(),
-        };
-        addAnnotation(annotation);
-        toast.success(`${type === 'cut' ? 'Cut' : type.charAt(0).toUpperCase() + type.slice(1)} transition added`);
+        const clipIndex = clips.findIndex((c) => c.clip.id === element.clipId);
+        if (clipIndex === clips.length - 1) {
+          toast.error("Can't add transition after the last clip");
+          return;
+        }
       }
+      
+      toast.error("Could not apply transition");
     },
-    [transitionContext, selectedElementIds, elements, setClipTransition, addAnnotation]
+    [transitionContext, selectedElementIds, elements, clips, setClipTransition]
   );
 
   // Handle remove transition

@@ -1135,10 +1135,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const newTransitions = new Map(clipTransitions)
     if (transition) {
-      newTransitions.set(fromClipId, transition)
+      // Validate transition before saving
+      if (transition.type === 'cut' || !transition.duration || transition.duration <= 0) {
+        newTransitions.delete(fromClipId)
+      } else {
+        newTransitions.set(fromClipId, transition)
+        console.log('[EditorStore] Transition applied:', transition.type, transition.duration + 'ms', 'to clip:', fromClipId)
+      }
     } else {
       newTransitions.delete(fromClipId)
     }
+    
     set({ clipTransitions: newTransitions })
 
     // Sync to annotations for script view

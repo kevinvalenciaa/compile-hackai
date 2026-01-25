@@ -61,8 +61,12 @@ async function initBrowser(): Promise<Browser> {
     return browser
   }
 
+  // Use system Chromium if available (Docker/Alpine), otherwise use bundled Chrome
+  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || undefined
+
   browser = await puppeteer.launch({
     headless: true,
+    executablePath,
     args: [
       '--no-sandbox',
       '--disable-setuid-sandbox',
@@ -70,6 +74,8 @@ async function initBrowser(): Promise<Browser> {
       '--disable-accelerated-2d-canvas',
       '--disable-gpu',
       '--font-render-hinting=none',  // Consistent font rendering
+      '--single-process',             // Required for Alpine
+      '--no-zygote',                  // Required for Alpine
     ],
   })
 

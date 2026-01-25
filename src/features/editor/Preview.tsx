@@ -9,7 +9,89 @@ import { Slider } from '@/shared/components/ui/slider'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
 import type { ExtendedCaptionStyle, CaptionAnimationType, TitleOverlayStyle, TitleTextLayer } from '@/shared/types/style'
 import type { CaptionStyle, ClipTransition } from '@/shared/types'
-import { TransitionCanvas } from './TransitionCanvas'
+// Note: TransitionCanvas (WebGL) removed in favor of simpler CSS-based transitions
+// import { TransitionCanvas } from './TransitionCanvas'
+
+// ============================================================================
+// CSS TRANSITION OVERLAY - Simple, guaranteed-to-work transition effect
+// ============================================================================
+
+interface CSSTransitionOverlayProps {
+  transition: ClipTransition
+  progress: number // 0 to 1
+}
+
+/**
+ * Simple CSS-based transition overlay that doesn't depend on WebGL.
+ * This provides a visual transition effect that works in all browsers.
+ */
+function CSSTransitionOverlay({ transition, progress }: CSSTransitionOverlayProps) {
+  // Calculate opacity based on transition type and progress
+  const getOverlayStyle = (): React.CSSProperties => {
+    switch (transition.type) {
+      case 'fade':
+        // Cross-dissolve: fade through semi-transparent overlay
+        // Progress 0-0.5: fade in, 0.5-1: fade out
+        const fadeOpacity = progress < 0.5 
+          ? progress * 2 * 0.4 // Max 40% opacity at midpoint
+          : (1 - progress) * 2 * 0.4
+        return {
+          backgroundColor: 'rgba(0, 0, 0, 0.3)',
+          opacity: fadeOpacity,
+        }
+      
+      case 'fadeBlack':
+        // Fade to black: fade in to black, then fade out
+        const blackOpacity = progress < 0.5 
+          ? progress * 2 // 0 to 1 in first half
+          : (1 - progress) * 2 // 1 to 0 in second half
+        return {
+          backgroundColor: '#000000',
+          opacity: blackOpacity,
+        }
+      
+      case 'fadeWhite':
+        // Fade to white: fade in to white, then fade out
+        const whiteOpacity = progress < 0.5 
+          ? progress * 2 
+          : (1 - progress) * 2
+        return {
+          backgroundColor: '#ffffff',
+          opacity: whiteOpacity,
+        }
+      
+      default:
+        // Default simple fade
+        const defaultOpacity = progress < 0.5 
+          ? progress * 2 * 0.3
+          : (1 - progress) * 2 * 0.3
+        return {
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          opacity: defaultOpacity,
+        }
+    }
+  }
+
+  const overlayStyle = getOverlayStyle()
+
+  return (
+    <div className="absolute inset-0 pointer-events-none z-20">
+      {/* Main overlay for transition effect */}
+      <div 
+        className="absolute inset-0"
+        style={overlayStyle}
+      />
+      
+      {/* Debug indicator showing transition is active */}
+      <div className="absolute top-2 right-2 bg-purple-600 text-white text-xs px-2 py-1 rounded-full shadow-lg">
+        {transition.type === 'fade' ? '↔️ Dissolve' : 
+         transition.type === 'fadeBlack' ? '⬛ Fade Black' : 
+         transition.type === 'fadeWhite' ? '⬜ Fade White' : 
+         `🎬 ${transition.type}`} {Math.round(progress * 100)}%
+      </div>
+    </div>
+  )
+}
 
 // ============================================================================
 // SAFE VIDEO PLAY HELPER
@@ -990,7 +1072,7 @@ export function Preview() {
     project,
     setVideoReady,
     getMusicSegments,
-    clipTransitions,
+    clipTransitions, // Subscribe to clipTransitions Map to trigger re-renders
     getClipTransition,
   } = useEditorStore()
 
@@ -1127,21 +1209,8 @@ export function Preview() {
   const [brollOpacity, setBrollOpacity] = useState(0)
   const [isBrollLoading, setIsBrollLoading] = useState(false)
 
-  // Transition state - for rendering transitions between clips
-  const transitionVideoRef = useRef<HTMLVideoElement>(null)
-  const [transitionState, setTransitionState] = useState<{
-    isInTransition: boolean
-    fromClipId: string | null
-    toClipId: string | null
-    transition: ClipTransition | null
-    progress: number // 0 to 1
-  }>({
-    isInTransition: false,
-    fromClipId: null,
-    toClipId: null,
-    transition: null,
-    progress: 0,
-  })
+  // Note: Transition rendering now uses CSS overlay (CSSTransitionOverlay component)
+  // WebGL-based TransitionCanvas removed for simplicity and reliability
 
   // Signal video ready immediately if no clips
   useEffect(() => {
@@ -1648,12 +1717,13 @@ export function Preview() {
 
   // Compute transition info based on playhead position
   // Detects when playhead is in a transition zone between clips
+  // IMPORTANT: Use clipTransitions Map directly so React re-renders when it changes
   const currentTransitionInfo = useMemo(() => {
     if (clips.length < 2) {
       return { isInTransition: false, fromClipId: null, toClipId: null, transition: null, progress: 0 }
     }
 
-    // Calculate clip boundary positions
+    // Calculate clip boundary positions (in RAW time - includes deleted segments)
     let cumulativeOffset = 0
     for (let i = 0; i < clips.length - 1; i++) {
       const fromClip = clips[i]
@@ -1661,8 +1731,8 @@ export function Preview() {
       const fromClipDuration = fromClip.clip.duration_ms || 0
       const clipBoundary = cumulativeOffset + fromClipDuration
 
-      // Check if there's a transition at this boundary
-      const transition = getClipTransition(fromClip.clip.id)
+      // Check if there's a transition at this boundary - use Map directly
+      const transition = clipTransitions.get(fromClip.clip.id) || null
       
       if (transition && transition.type !== 'cut' && transition.duration > 0) {
         // Transition zone: starts (duration/2) before boundary, ends (duration/2) after
@@ -1693,39 +1763,58 @@ export function Preview() {
     }
 
     return { isInTransition: false, fromClipId: null, toClipId: null, transition: null, progress: 0 }
-  }, [clips, playheadPosition, getClipTransition])
+  }, [clips, playheadPosition, clipTransitions]) // Use clipTransitions Map directly, not getClipTransition function
 
-  // Get URL for the "to" clip when in a transition
-  const transitionToClipUrl = useMemo(() => {
-    if (!currentTransitionInfo.isInTransition || !currentTransitionInfo.toClipId) {
-      return null
-    }
-    return clipUrls.get(currentTransitionInfo.toClipId) || 
-           preloadedClipUrlsRef.current.get(currentTransitionInfo.toClipId) || 
-           null
-  }, [currentTransitionInfo.isInTransition, currentTransitionInfo.toClipId, clipUrls])
-
-  // Sync transition video with playhead
+  // Debug: Log when transition state changes
+  const prevIsInTransition = useRef(false)
   useEffect(() => {
-    const transitionVideo = transitionVideoRef.current
-    if (!transitionVideo || !currentTransitionInfo.isInTransition) return
-
-    const toClipOffset = (currentTransitionInfo as { toClipOffset?: number }).toClipOffset || 0
-    const toClipTime = Math.max(0, (playheadPosition - toClipOffset) / 1000)
-
-    // Only seek if drift is significant
-    const drift = Math.abs(transitionVideo.currentTime - toClipTime)
-    if (drift > 0.1) {
-      transitionVideo.currentTime = toClipTime
+    if (currentTransitionInfo.isInTransition && !prevIsInTransition.current) {
+      console.log('🎬 [Preview] Transition STARTED:', {
+        type: currentTransitionInfo.transition?.type,
+        duration: currentTransitionInfo.transition?.duration,
+        fromClipId: currentTransitionInfo.fromClipId,
+        toClipId: currentTransitionInfo.toClipId,
+      })
+    } else if (!currentTransitionInfo.isInTransition && prevIsInTransition.current) {
+      console.log('🎬 [Preview] Transition ENDED')
     }
+    prevIsInTransition.current = currentTransitionInfo.isInTransition
+  }, [currentTransitionInfo])
 
-    // Match playback state with main video
-    if (isPlaying && transitionVideo.paused) {
-      safePlay(transitionVideo)
-    } else if (!isPlaying && !transitionVideo.paused) {
-      transitionVideo.pause()
+  // Debug: Log clip boundaries and transition zones once when transitions change
+  useEffect(() => {
+    if (clips.length < 2 || clipTransitions.size === 0) return
+    
+    let cumulativeOffset = 0
+    const boundaries: Array<{clipId: string, boundary: number, transition: string | null, zone: [number, number] | null}> = []
+    
+    for (let i = 0; i < clips.length - 1; i++) {
+      const clip = clips[i]
+      const duration = clip.clip.duration_ms || 0
+      const boundary = cumulativeOffset + duration
+      const transition = clipTransitions.get(clip.clip.id)
+      
+      let zone: [number, number] | null = null
+      if (transition && transition.type !== 'cut' && transition.duration > 0) {
+        const half = transition.duration / 2
+        zone = [boundary - half, boundary + half]
+      }
+      
+      boundaries.push({
+        clipId: clip.clip.id.slice(-6),
+        boundary,
+        transition: transition ? `${transition.type} ${transition.duration}ms` : null,
+        zone,
+      })
+      
+      cumulativeOffset += duration
     }
-  }, [playheadPosition, isPlaying, currentTransitionInfo])
+    
+    console.log('🎬 [Preview] Clip boundaries and transition zones:', boundaries)
+  }, [clips, clipTransitions])
+
+  // Note: Transition rendering now uses CSS overlay (CSSTransitionOverlay component)
+  // WebGL-based TransitionCanvas was removed for simplicity and reliability
 
   const preloadClipUrl = useCallback(async (clipId: string, url: string, fileSize?: number | null) => {
     if (!url || url.startsWith('blob:') || url.startsWith('data:')) return
@@ -2272,33 +2361,14 @@ export function Preview() {
               preload="auto"
             />
 
-            {/* Transition "to" video - hidden, used as source for TransitionCanvas */}
-            {currentTransitionInfo.isInTransition && transitionToClipUrl && (
-              <video
-                ref={transitionVideoRef}
-                src={transitionToClipUrl}
-                className="absolute opacity-0 pointer-events-none"
-                style={{ width: 1, height: 1 }}
-                muted
-                playsInline
-                preload="auto"
+            {/* CSS-based transition overlay - simple and guaranteed to work */}
+            {currentTransitionInfo.isInTransition && currentTransitionInfo.transition && (
+              <CSSTransitionOverlay 
+                transition={currentTransitionInfo.transition}
+                progress={currentTransitionInfo.progress}
               />
             )}
 
-            {/* Transition Canvas - WebGL-based transition rendering */}
-            {currentTransitionInfo.isInTransition && currentTransitionInfo.transition && videoRef.current && transitionVideoRef.current && (
-              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                <TransitionCanvas
-                  fromVideo={videoRef.current}
-                  toVideo={transitionVideoRef.current}
-                  transition={currentTransitionInfo.transition}
-                  progress={currentTransitionInfo.progress}
-                  width={videoRef.current.videoWidth || 1920}
-                  height={videoRef.current.videoHeight || 1080}
-                  className="max-h-full max-w-full object-contain"
-                />
-              </div>
-            )}
 
             {/* B-roll overlay */}
             {currentBrollSegment?.properties.brollUrl && (

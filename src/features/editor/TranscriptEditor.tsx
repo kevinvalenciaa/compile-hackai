@@ -77,7 +77,6 @@ export const TranscriptEditor = forwardRef<
     elements,
     isInitialized,
     annotations,
-    getClipTransition,
   } = useEditorStore(
     useShallow((state) => ({
       project: state.project,
@@ -86,7 +85,6 @@ export const TranscriptEditor = forwardRef<
       elements: state.elements,
       isInitialized: state.isInitialized,
       annotations: state.annotations,
-      getClipTransition: state.getClipTransition,
     }))
   );
 
@@ -1014,10 +1012,6 @@ export const TranscriptEditor = forwardRef<
                 ? "after"
                 : null;
 
-          // Get transition for this clip (transition to next clip)
-          const clipTransition = getClipTransition(group.clipId);
-          const isLastClip = group.clipIndex === clipGroups.length - 1;
-
           return (
             <SceneBlock
               key={group.clipId}
@@ -1030,8 +1024,6 @@ export const TranscriptEditor = forwardRef<
               dropPosition={dropPosition}
               onDragStart={handleSceneDragStart}
               onDeleteClip={handleDeleteClip}
-              transition={clipTransition}
-              isLastClip={isLastClip}
             >
               {group.elements.map(({ element, annotation }, elementIndex) => {
                 const wordState = wordStateMap.get(element.id) || "normal";

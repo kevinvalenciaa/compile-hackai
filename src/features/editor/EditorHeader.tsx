@@ -19,14 +19,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/shared/components/ui/tooltip'
-import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type, Scissors, Image, ArrowRightLeft, ChevronDown } from 'lucide-react'
+import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type, Scissors, Image } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/database/client'
 import { ExportModal } from './ExportModal'
 import { ThumbnailModal } from './ThumbnailModal'
 import { CaptionStylePopover } from './CaptionStylePopover'
-import type { Project, TransitionType, ClipTransition } from '@/shared/types'
-import { TRANSITION_PRESETS } from '@/shared/types'
+import type { Project } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
 interface EditorHeaderProps {
@@ -55,8 +54,6 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     showThumbnailModal,
     openThumbnailModal,
     closeThumbnailModal,
-    setClipTransition,
-    clipTransitions,
   } = useEditorStore()
   const [name, setName] = useState(project.name)
   const [isEditing, setIsEditing] = useState(false)
@@ -116,47 +113,6 @@ export function EditorHeader({ project }: EditorHeaderProps) {
       toast.success(`Preset "${name}" saved`)
     },
     [saveCustomPreset]
-  )
-
-  // Check if there are cut points (more than 1 clip)
-  const hasCutPoints = clips.length > 1
-
-  // Count how many cut points have transitions
-  const transitionCount = clipTransitions.size
-  const cutPointCount = Math.max(0, clips.length - 1)
-
-  // Handle auto-apply transitions to all cut points
-  const handleAutoApplyTransition = useCallback(
-    (type: TransitionType) => {
-      if (clips.length < 2) {
-        toast.info('Need at least 2 clips for transitions')
-        return
-      }
-
-      const preset = TRANSITION_PRESETS.find((p) => p.type === type)
-      const duration = preset?.defaultDuration || 300
-
-      // Apply transition to all clip boundaries (all clips except the last one)
-      let appliedCount = 0
-      for (let i = 0; i < clips.length - 1; i++) {
-        const fromClipId = clips[i].clip.id
-        if (type === 'cut') {
-          // Remove transition (cut means no transition)
-          setClipTransition(fromClipId, null)
-        } else {
-          const transition: ClipTransition = { type, duration }
-          setClipTransition(fromClipId, transition)
-        }
-        appliedCount++
-      }
-
-      if (type === 'cut') {
-        toast.success(`Removed transitions from ${appliedCount} cut ${appliedCount === 1 ? 'point' : 'points'}`)
-      } else {
-        toast.success(`Applied ${preset?.label || type} to ${appliedCount} cut ${appliedCount === 1 ? 'point' : 'points'}`)
-      }
-    },
-    [clips, setClipTransition]
   )
 
   const handleSave = async () => {
@@ -326,47 +282,6 @@ export function EditorHeader({ project }: EditorHeaderProps) {
           <Scissors className="h-4 w-4" />
           <span className="ml-2">Auto-cut</span>
         </Button>
-
-        {/* Auto-Apply Transitions Dropdown */}
-        {hasCutPoints && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5">
-                <ArrowRightLeft className="h-4 w-4 text-purple-400" />
-                <span className="hidden sm:inline">Transitions</span>
-                {transitionCount > 0 && (
-                  <span className="ml-1 text-xs bg-purple-500/20 text-purple-400 px-1.5 py-0.5 rounded-full">
-                    {transitionCount}/{cutPointCount}
-                  </span>
-                )}
-                <ChevronDown className="h-3 w-3 opacity-50" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
-                Apply to all {cutPointCount} cut {cutPointCount === 1 ? 'point' : 'points'}
-              </div>
-              <DropdownMenuSeparator />
-              {TRANSITION_PRESETS.filter(p => ['cut', 'fade', 'fadeBlack'].includes(p.type)).map((preset) => (
-                <DropdownMenuItem
-                  key={preset.type}
-                  onClick={() => handleAutoApplyTransition(preset.type)}
-                  className="gap-2"
-                >
-                  <ArrowRightLeft className={`h-4 w-4 ${preset.type === 'cut' ? 'text-muted-foreground' : 'text-purple-400'}`} />
-                  <div className="flex flex-col">
-                    <span>{preset.label}</span>
-                    <span className="text-xs text-muted-foreground">{preset.description}</span>
-                  </div>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                Default: {TRANSITION_PRESETS.find(p => p.type === 'fade')?.defaultDuration || 300}ms
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
 
         <Button
           variant="outline"
