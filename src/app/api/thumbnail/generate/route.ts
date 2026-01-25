@@ -120,6 +120,7 @@ export async function POST(request: NextRequest) {
         .select('id, file_path, duration_ms, order_index')
         .eq('project_id', projectId)
         .order('order_index', { ascending: true })
+        .returns<{ id: string; file_path: string; duration_ms: number | null; order_index: number }[]>()
 
       if (clipsError) {
         console.error('[Thumbnail API] Failed to fetch clips:', clipsError)
