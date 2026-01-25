@@ -70,17 +70,21 @@ const DEFAULTS = {
     fontFamily: 'Inter',
     fontSize: 28,
     fontWeight: 700,
+    fontStyle: 'normal' as const,
     color: '#ffffff',
     strokeColor: null,
     strokeWidth: 0,
     backgroundColor: 'transparent',
     position: 'bottom' as const,
+    textAlign: 'center' as const,
     // FIXED: Default to 'none' - NOT 'highlight' which adds blue word animation
     animation: 'none' as const,
     // FIXED: No highlight color - this was causing blue word highlighting in cloned styles
     highlightColor: null,
     letterSpacing: 0,
+    lineHeight: 1.2,
     textTransform: 'none' as const,
+    textDecoration: 'none' as const,  // NEW: Text decoration (underline/strikethrough)
     shadow: null,
     behindSubject: false,
   },

@@ -721,8 +721,9 @@ export function validateExtendedCaptionStyle(style: Partial<ExtendedCaptionStyle
     animation: animationResult.sanitizedValue as ExtendedCaptionStyle['animation'],
     highlightColor: highlightColorResult.sanitizedValue as string | null,
     letterSpacing: letterSpacingResult.sanitizedValue as number,
-    lineHeight: lineHeightResult.sanitizedValue as number,  // NEW
+    lineHeight: lineHeightResult.sanitizedValue as number,
     textTransform: textTransformResult.sanitizedValue as 'none' | 'uppercase' | 'lowercase',
+    textDecoration: style.textDecoration || 'none',  // NEW: Text decoration (underline/strikethrough)
     shadow: shadowResult.sanitizedValue as TextShadow | null,
     behindSubject: style.behindSubject || false,
     customOffsetX: customOffsetXResult.sanitizedValue as number | undefined,

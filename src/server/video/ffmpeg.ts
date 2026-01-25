@@ -485,21 +485,22 @@ export function generateDrawtextFilter(
     const subPixelX = bb.xSubPixel || 0
     const subPixelY = bb.ySubPixel || 0
     
-    // Calculate position based on anchor
+    // TRUE PRECISION: Use floating-point expressions instead of rounding
+    // FFmpeg expressions support decimal values for sub-pixel positioning
     if (anchor.x === 'left') {
-      x = String(Math.round((bb.x + subPixelX) * scaleX))
+      x = ((bb.x + subPixelX) * scaleX).toFixed(2)
     } else if (anchor.x === 'right') {
-      x = `${Math.round((bb.x + bb.width + subPixelX) * scaleX)}-text_w`
+      x = `${((bb.x + bb.width + subPixelX) * scaleX).toFixed(2)}-text_w`
     } else {
-      x = `${Math.round((bb.x + bb.width / 2 + subPixelX) * scaleX)}-text_w/2`
+      x = `${((bb.x + bb.width / 2 + subPixelX) * scaleX).toFixed(2)}-text_w/2`
     }
     
     if (anchor.y === 'top') {
-      y = String(Math.round((bb.y + subPixelY) * scaleY))
+      y = ((bb.y + subPixelY) * scaleY).toFixed(2)
     } else if (anchor.y === 'bottom' || anchor.y === 'baseline') {
-      y = `${Math.round((bb.y + bb.height + subPixelY) * scaleY)}-text_h`
+      y = `${((bb.y + bb.height + subPixelY) * scaleY).toFixed(2)}-text_h`
     } else {
-      y = `${Math.round((bb.y + bb.height / 2 + subPixelY) * scaleY)}-text_h/2`
+      y = `${((bb.y + bb.height / 2 + subPixelY) * scaleY).toFixed(2)}-text_h/2`
     }
   }
   // Priority 3: Use customOffsetX/customOffsetY (0-1 range)
@@ -529,22 +530,27 @@ export function generateDrawtextFilter(
   }
 
   // TRUE PRECISION MODE: Calculate font size - NO clamping
-  let fontSize: number
+  // Note: FFmpeg requires integer fontsize, so we round at the very end only
+  // We calculate with full precision first to minimize accumulated errors
+  let fontSizeExact: number
   if (style.precision?.font?.sizePercent && style.precision.font.sizePercent > 0) {
     // Use exact percentage-based sizing from precision data
-    fontSize = Math.round(videoHeight * style.precision.font.sizePercent / 100)
+    fontSizeExact = videoHeight * style.precision.font.sizePercent / 100
   } else if (style.precision?.font?.heightPixels) {
     // Scale from source to target resolution
     const scaleFactor = videoHeight / sourceHeight
-    fontSize = Math.round(style.precision.font.heightPixels * scaleFactor)
+    fontSizeExact = style.precision.font.heightPixels * scaleFactor
   } else if (style.fontSizePercent) {
     // Use percentage-based sizing
-    fontSize = Math.round(videoHeight * style.fontSizePercent / 100)
+    fontSizeExact = videoHeight * style.fontSizePercent / 100
   } else {
     // Legacy: use fixed font size with scaling
     const scaleFactor = videoHeight / sourceHeight
-    fontSize = Math.round((style.fontSize || 36) * scaleFactor)
+    fontSizeExact = (style.fontSize || 36) * scaleFactor
   }
+  // Round only at the final step (FFmpeg requires integer)
+  // Use Math.round for nearest integer (minimizes error vs floor/ceil)
+  const fontSize = Math.round(fontSizeExact)
 
   // Font color - use precision color if available (NOT stroke color!)
   const fontColor = (style.precision?.colors?.primary || style.color || '#ffffff').replace('#', '0x')
@@ -564,8 +570,11 @@ export function generateDrawtextFilter(
   const strokeColor = style.precision?.stroke?.color ?? (style as Record<string, unknown>).strokeColor as string | undefined
   if (strokeColor && strokeWidth && strokeWidth > 0) {
     const scaleFactor = videoHeight / sourceHeight
-    // Preserve sub-pixel precision in calculation, round only for FFmpeg
-    const scaledStroke = Math.round((strokeWidth + (style.precision?.stroke?.widthSubPixel || 0)) * scaleFactor)
+    // TRUE PRECISION: Calculate with full precision, round only at the end
+    // Include sub-pixel component for maximum accuracy
+    const strokeExact = (strokeWidth + (style.precision?.stroke?.widthSubPixel || 0)) * scaleFactor
+    // FFmpeg borderw requires integer, so round at the final step only
+    const scaledStroke = Math.max(1, Math.round(strokeExact))
     
     filter.push(`borderw=${scaledStroke}`)
     filter.push(`bordercolor=${strokeColor.replace('#', '0x')}`)
@@ -581,9 +590,12 @@ export function generateDrawtextFilter(
   if (shadowData) {
     const scaleFactor = videoHeight / sourceHeight
     
-    // Use exact values from precision measurement
-    filter.push(`shadowx=${Math.round(shadowData.offsetXPixels * scaleFactor)}`)
-    filter.push(`shadowy=${Math.round(shadowData.offsetYPixels * scaleFactor)}`)
+    // TRUE PRECISION: Calculate with full precision, round only at the end
+    // FFmpeg shadow offsets require integers
+    const shadowXExact = shadowData.offsetXPixels * scaleFactor
+    const shadowYExact = shadowData.offsetYPixels * scaleFactor
+    filter.push(`shadowx=${Math.round(shadowXExact)}`)
+    filter.push(`shadowy=${Math.round(shadowYExact)}`)
     
     // Note: FFmpeg doesn't support shadow blur directly in drawtext
     // The blur is approximated via shadowcolor alpha

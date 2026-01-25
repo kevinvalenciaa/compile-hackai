@@ -53,7 +53,7 @@ interface CaptionAnalysisRaw {
   // PRECISE measurements
   fontSizePercent?: number      // Font size as % of video height (e.g., 5 = 5% of height)
   fontWeight?: number           // Actual CSS weight: 400, 500, 600, 700, 800, 900
-  fontStyle?: 'normal' | 'italic' | 'oblique'  // NEW: Font style (italic detection)
+  fontStyle?: 'normal' | 'italic' | 'oblique'  // Font style (italic detection)
   textColor?: string
   hasStroke?: boolean
   strokeColor?: string
@@ -65,17 +65,18 @@ interface CaptionAnalysisRaw {
   positionX?: number            // X position as % from left (0-100, 50 = centered)
   positionY?: number            // Y position as % from top (0-100, 85 = near bottom)
   position?: 'top' | 'center' | 'bottom'  // Fallback category
-  textAlign?: 'left' | 'center' | 'right'  // NEW: Text alignment
+  textAlign?: 'left' | 'center' | 'right'  // Text alignment
   animation?: string
   highlightColor?: string
   textTransform?: 'none' | 'uppercase' | 'lowercase'
+  textDecoration?: 'none' | 'underline' | 'line-through' | 'underline line-through'  // NEW: Text decoration
   hasShadow?: boolean
   shadowOffsetX?: number        // Shadow offset X in pixels
   shadowOffsetY?: number        // Shadow offset Y in pixels
   shadowBlur?: number           // Shadow blur radius in pixels
   shadowColor?: string          // Shadow color
   letterSpacing?: 'normal' | 'wide' | 'tight' | number  // Can be descriptive or em value
-  lineHeight?: number           // NEW: Line height multiplier (e.g., 1.2)
+  lineHeight?: number           // Line height multiplier (e.g., 1.2)
   behindSubject?: boolean
 }
 
@@ -208,6 +209,14 @@ If text has a drop shadow:
 - shadowBlur: blur radius in pixels (0 = sharp, 5-10 = soft)
 - shadowColor: shadow color with opacity (e.g., "rgba(0,0,0,0.8)")
 
+=== CRITICAL - TEXT DECORATION ===
+Detect if text has decorative lines:
+- textDecoration: "none" = no decoration (most common)
+- textDecoration: "underline" = line under the text
+- textDecoration: "line-through" = strikethrough line through middle of text
+- textDecoration: "underline line-through" = both underline and strikethrough
+Look for horizontal lines that are part of the text styling (not stroke/outline).
+
 Return JSON only (no markdown):
 {
   "hasCaption": boolean,
@@ -229,13 +238,14 @@ Return JSON only (no markdown):
   "animation": "none|highlight|pop|fade",
   "highlightColor": "#hexcolor or null",
   "textTransform": "none|uppercase|lowercase",
+  "textDecoration": "none|underline|line-through|underline line-through" (NEW: text decoration),
   "hasShadow": boolean,
   "shadowOffsetX": number or null,
   "shadowOffsetY": number or null,
   "shadowBlur": number or null,
   "shadowColor": "rgba() or null",
   "letterSpacing": number (in em units, e.g., 0.05 for tight, 0.1 for normal, 0.2 for wide),
-  "lineHeight": number (NEW: line height multiplier, e.g., 1.2),
+  "lineHeight": number (line height multiplier, e.g., 1.2),
   "behindSubject": boolean
 }
 
@@ -303,11 +313,21 @@ function mapFontSize(fontSizePercent?: number, fallbackEstimate?: string, source
 /**
  * Map font weight to CSS value
  * UPDATED: Now accepts numeric weight directly
+ * TRUE PRECISION: Preserves exact weight values when truePrecision=true
+ * 
+ * @param weight - The font weight (number 1-1000 or string like 'bold')
+ * @param truePrecision - If true, preserves exact numeric values without rounding
  */
-function mapFontWeight(weight?: number | string): number {
-  // If it's already a number, validate and return
+function mapFontWeight(weight?: number | string, truePrecision: boolean = true): number {
+  // If it's already a number
   if (typeof weight === 'number') {
-    // Clamp to valid CSS font-weight values
+    // TRUE PRECISION: Preserve exact weight value (CSS supports any value 1-1000)
+    if (truePrecision) {
+      // Ensure it's within valid CSS range but don't round to nearest 100
+      return Math.max(1, Math.min(1000, weight))
+    }
+    
+    // Legacy mode: Clamp to valid CSS font-weight values for backwards compatibility
     const validWeights = [100, 200, 300, 400, 500, 600, 700, 800, 900]
     const closest = validWeights.reduce((prev, curr) => 
       Math.abs(curr - weight) < Math.abs(prev - weight) ? curr : prev
@@ -317,9 +337,16 @@ function mapFontWeight(weight?: number | string): number {
   
   // Fallback string mapping for backward compatibility
   switch (weight) {
+    case 'thin': return 100
+    case 'extralight': return 200
+    case 'light': return 300
     case 'normal': return 400
+    case 'medium': return 500
+    case 'semibold': return 600
     case 'bold': return 700
+    case 'extrabold': return 800
     case 'black': return 900
+    case 'heavy': return 900
     default: return 700
   }
 }
@@ -612,19 +639,20 @@ function rawToExtendedStyle(
   const style: ExtendedCaptionStyle = {
     fontFamily: mapFontFamily(raw.fontFamily),
     fontSize,
-    fontWeight: mapFontWeight(raw.fontWeight),
-    fontStyle: raw.fontStyle || 'normal',  // NEW: Font style (italic/oblique)
+    fontWeight: mapFontWeight(raw.fontWeight, true),  // TRUE PRECISION: preserve exact weight
+    fontStyle: raw.fontStyle || 'normal',
     color: textColor,
     strokeColor: hasStroke ? strokeColor : null,
     strokeWidth: hasStroke ? strokeWidth : 0,
     backgroundColor,
     position: positionCategory,
-    textAlign: raw.textAlign || 'center',  // NEW: Text alignment
+    textAlign: raw.textAlign || 'center',
     animation: mapAnimation(raw.animation),
     highlightColor: raw.highlightColor || null,
     letterSpacing: mapLetterSpacing(raw.letterSpacing),
-    lineHeight: raw.lineHeight || 1.2,  // NEW: Line height multiplier
+    lineHeight: raw.lineHeight || 1.2,
     textTransform: raw.textTransform || 'none',
+    textDecoration: raw.textDecoration || 'none',  // NEW: Text decoration (underline/strikethrough)
     shadow,
     behindSubject: raw.behindSubject || false,
     // Store position offsets (0-1 range) - NO clamping in precision mode
@@ -802,19 +830,20 @@ function rawToExtendedStyleWithTruePrecision(
   const style: ExtendedCaptionStyle = {
     fontFamily: mapFontFamily(raw.fontFamily),
     fontSize,
-    fontWeight: mapFontWeight(raw.fontWeight),
-    fontStyle,  // NEW: Font style from TRUE precision or Claude Vision
+    fontWeight: mapFontWeight(raw.fontWeight, true),  // TRUE PRECISION: preserve exact weight
+    fontStyle,
     color: textColor,
     strokeColor: hasStroke ? strokeColor : null,
     strokeWidth: hasStroke ? strokeWidth : 0,
     backgroundColor,
     position: positionCategory,
-    textAlign,  // NEW: Text alignment from TRUE precision or Claude Vision
+    textAlign,
     animation: mapAnimation(raw.animation),
     highlightColor: raw.highlightColor || null,
     letterSpacing,
-    lineHeight,  // NEW: Line height from TRUE precision or Claude Vision
+    lineHeight,
     textTransform: raw.textTransform || 'none',
+    textDecoration: raw.textDecoration || 'none',  // NEW: Text decoration (underline/strikethrough)
     shadow,
     behindSubject: raw.behindSubject || false,
     // Store position offsets (0-1 range) - NO clamping
@@ -990,9 +1019,10 @@ function aggregateAnalyses(analyses: CaptionAnalysisRaw[]): ExtendedCaptionStyle
   const positions = analyses.map(a => a.position).filter(Boolean)
   const animations = analyses.map(a => a.animation).filter(Boolean)
   const textTransforms = analyses.map(a => a.textTransform).filter(Boolean)
-  // NEW: Aggregate fontStyle, textAlign, lineHeight
+  // Aggregate fontStyle, textAlign, lineHeight, textDecoration
   const fontStyles = analyses.map(a => a.fontStyle).filter(Boolean) as ('normal' | 'italic' | 'oblique')[]
   const textAligns = analyses.map(a => a.textAlign).filter(Boolean) as ('left' | 'center' | 'right')[]
+  const textDecorations = analyses.map(a => a.textDecoration).filter(Boolean) as ('none' | 'underline' | 'line-through' | 'underline line-through')[]
   const lineHeights = analyses.map(a => a.lineHeight).filter((v): v is number => typeof v === 'number' && v > 0)
 
   // Aggregate PRECISE numerical values (use median for robustness)
@@ -1101,9 +1131,11 @@ function aggregateAnalyses(analyses: CaptionAnalysisRaw[]): ExtendedCaptionStyle
     animation: mapAnimation(mode(animations)),
     highlightColor: mode(highlightColors) || null,
     letterSpacing: letterSpacings.length > 0 ? median(letterSpacings) : 0,
-    // NEW: Aggregate line height (use median)
+    // Aggregate line height (use median)
     lineHeight: lineHeights.length > 0 ? median(lineHeights) : 1.2,
     textTransform: (mode(textTransforms) as 'none' | 'uppercase' | 'lowercase') || 'none',
+    // Aggregate text decoration (use mode - most common)
+    textDecoration: mode(textDecorations) || 'none',
     shadow,
     behindSubject: behindSubjectCount > majorityThreshold,
     // Store precise position offsets (0-1 range) with validation
@@ -1299,12 +1331,14 @@ function aggregateAnalysesRaw(analyses: CaptionAnalysisRaw[]): CaptionAnalysisRa
   const positionXs = analyses.map(a => a.positionX).filter((v): v is number => typeof v === 'number')
   const positionYs = analyses.map(a => a.positionY).filter((v): v is number => typeof v === 'number')
   const strokeWidths = analyses.filter(a => a.hasStroke).map(a => a.strokeWidth).filter((v): v is number => typeof v === 'number')
+  const lineHeights = analyses.map(a => a.lineHeight).filter((v): v is number => typeof v === 'number' && v > 0)
 
   return {
     hasCaption: true,
     fontFamily: mode(fontFamilies) || 'Inter',
     fontSizePercent: fontSizePercents.length > 0 ? median(fontSizePercents) : undefined,
-    fontWeight: fontWeights.length > 0 ? Math.round(median(fontWeights)) : 700,
+    fontWeight: fontWeights.length > 0 ? median(fontWeights) : 700,  // TRUE PRECISION: Don't round
+    fontStyle: mode(analyses.map(a => a.fontStyle).filter(Boolean)) as 'normal' | 'italic' | 'oblique' | undefined,
     textColor: mode(textColors) || '#ffffff',
     hasStroke: analyses.filter(a => a.hasStroke).length > analyses.length / 2,
     strokeColor: mode(analyses.filter(a => a.hasStroke).map(a => a.strokeColor).filter(Boolean)),
@@ -1312,6 +1346,7 @@ function aggregateAnalysesRaw(analyses: CaptionAnalysisRaw[]): CaptionAnalysisRa
     positionX: positionXs.length > 0 ? median(positionXs) : undefined,
     positionY: positionYs.length > 0 ? median(positionYs) : undefined,
     position: mode(analyses.map(a => a.position).filter(Boolean)) as 'top' | 'center' | 'bottom' | undefined,
+    textAlign: mode(analyses.map(a => a.textAlign).filter(Boolean)) as 'left' | 'center' | 'right' | undefined,
     animation: mode(analyses.map(a => a.animation).filter(Boolean)),
     hasShadow: analyses.filter(a => a.hasShadow).length > analyses.length / 2,
     shadowOffsetX: median(analyses.filter(a => a.hasShadow).map(a => a.shadowOffsetX).filter((v): v is number => typeof v === 'number')),
@@ -1319,7 +1354,9 @@ function aggregateAnalysesRaw(analyses: CaptionAnalysisRaw[]): CaptionAnalysisRa
     shadowBlur: median(analyses.filter(a => a.hasShadow).map(a => a.shadowBlur).filter((v): v is number => typeof v === 'number')),
     shadowColor: mode(analyses.filter(a => a.hasShadow).map(a => a.shadowColor).filter(Boolean)),
     textTransform: mode(analyses.map(a => a.textTransform).filter(Boolean)) as 'none' | 'uppercase' | 'lowercase' | undefined,
+    textDecoration: mode(analyses.map(a => a.textDecoration).filter(Boolean)) as 'none' | 'underline' | 'line-through' | 'underline line-through' | undefined,
     letterSpacing: median(analyses.map(a => a.letterSpacing).filter((v): v is number => typeof v === 'number')),
+    lineHeight: lineHeights.length > 0 ? median(lineHeights) : undefined,
     behindSubject: analyses.filter(a => a.behindSubject).length > analyses.length / 2,
   }
 }
@@ -1597,16 +1634,19 @@ Return ONLY the JSON object.`,
 /**
  * Map title font size to pixels
  * UPDATED: Now supports precise percentage values
+ * TRUE PRECISION: NO CLAMPING - preserves exact extracted values for 1:1 cloning
  */
-function mapTitleFontSize(fontSizePercent?: number, fallbackEstimate?: string): number {
+function mapTitleFontSize(fontSizePercent?: number, fallbackEstimate?: string, sourceHeight?: number): number {
   // If we have a precise percentage, use it
   if (typeof fontSizePercent === 'number' && fontSizePercent > 0) {
-    // Convert percentage to pixels assuming 720p reference (720 * percent / 100)
-    const pixels = Math.round(720 * fontSizePercent / 100)
-    return Math.max(14, Math.min(120, pixels)) // Clamp between 14-120px
+    // Use actual source height if available, otherwise default to 720p
+    const referenceHeight = sourceHeight || 720
+    // TRUE PRECISION: NO rounding, NO clamping - exact pixel value
+    const pixels = referenceHeight * fontSizePercent / 100
+    return pixels
   }
   
-  // Fallback to category-based mapping
+  // Fallback to category-based mapping (only when no precision data)
   switch (fallbackEstimate) {
     case 'small': return 16
     case 'medium': return 24
@@ -1623,8 +1663,9 @@ function mapTitleFontSize(fontSizePercent?: number, fallbackEstimate?: string): 
  * IMPORTANT: Only sets backgroundColor if explicitly detected with a color value.
  * Default is always 'transparent' - no fake backgrounds added.
  * UPDATED: Now uses precise measurements for font size, weight, and position.
+ * TRUE PRECISION: Accepts sourceHeight for accurate font size calculation.
  */
-function rawToTitleOverlay(raw: TitleOverlayAnalysisRaw): TitleOverlayStyle {
+function rawToTitleOverlay(raw: TitleOverlayAnalysisRaw, sourceHeight?: number): TitleOverlayStyle {
   const layers: TitleTextLayer[] = raw.layers.map((layer) => {
     // Calculate relativeY from precise layerPositionY if available
     let relativeY = 0.5 // Default to middle
@@ -1637,13 +1678,13 @@ function rawToTitleOverlay(raw: TitleOverlayAnalysisRaw): TitleOverlayStyle {
     return {
       text: layer.text,
       fontFamily: mapFontFamily(layer.fontFamily),
-      // Use precise font size if available
-      fontSize: mapTitleFontSize(layer.fontSizePercent, layer.estimatedFontSize),
-      // Use precise font weight if available
-      fontWeight: mapFontWeight(layer.fontWeight),
+      // Use precise font size if available - pass sourceHeight for accurate calculation
+      fontSize: mapTitleFontSize(layer.fontSizePercent, layer.estimatedFontSize, sourceHeight),
+      // Use precise font weight if available (TRUE PRECISION: exact weight preserved)
+      fontWeight: mapFontWeight(layer.fontWeight, true),
       color: layer.textColor || '#ffffff',
       strokeColor: layer.hasStroke ? (layer.strokeColor || '#000000') : null,
-      // Use precise stroke width if available
+      // TRUE PRECISION: Use exact stroke width, no rounding
       strokeWidth: layer.hasStroke ? (layer.strokeWidth ?? 2) : 0,
       letterSpacing: layer.textTransform === 'uppercase' ? 2 : 0,
       textTransform: layer.textTransform || 'none',
@@ -1788,7 +1829,9 @@ export async function extractCombinedTextStyle(
     const aggregatedAnalysis = aggregateTitleAnalyses(titleOnlyAnalyses)
     
     if (aggregatedAnalysis) {
-      const titleOverlay = rawToTitleOverlay(aggregatedAnalysis)
+      // TRUE PRECISION: Pass sourceHeight from the first frame for accurate font size calculation
+      const sourceHeight = frames[0]?.height || 720
+      const titleOverlay = rawToTitleOverlay(aggregatedAnalysis, sourceHeight)
       return {
         type: 'title_overlay',
         titleOverlay,

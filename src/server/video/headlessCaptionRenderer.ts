@@ -170,6 +170,7 @@ function generateCaptionHTML(
     line-height: ${lineHeight};
     text-align: ${style.precision?.textAlign?.detected || style.textAlign || 'center'};
     text-transform: ${style.textTransform || 'none'};
+    text-decoration: ${style.textDecoration || 'none'};
     text-shadow: ${shadowToCSS(style.shadow)};
     ${strokeToCSS(style.strokeWidth, style.strokeColor)}
     white-space: pre-wrap;

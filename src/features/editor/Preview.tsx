@@ -670,9 +670,11 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
           letterSpacing: activeStyle.letterSpacing || 0,
           // NEW: Line height support for 1:1 cloning
           lineHeight: activeStyle.precision?.font?.lineHeightMultiplier || activeStyle.lineHeight || 1.2,
-          // NEW: Text alignment support for 1:1 cloning
+          // Text alignment support for 1:1 cloning
           textAlign: (activeStyle.precision?.textAlign?.detected || activeStyle.textAlign || 'center') as React.CSSProperties['textAlign'],
           textTransform: activeStyle.textTransform || 'none',
+          // Text decoration support for 1:1 cloning (underline/strikethrough)
+          textDecoration: activeStyle.textDecoration || 'none',
           // Only apply padding if there's a visible background
           paddingLeft: backgroundColor !== 'transparent' ? currentPaddingX : 0,
           paddingRight: backgroundColor !== 'transparent' ? currentPaddingX : 0,

@@ -184,17 +184,21 @@ export const DEFAULT_CAPTION_STYLE: ExtendedCaptionStyle = {
   fontFamily: 'Inter',
   fontSize: 28,
   fontWeight: 700,
+  fontStyle: 'normal',
   color: '#ffffff',
   strokeColor: null,
   strokeWidth: 0,
   backgroundColor: 'transparent',
   position: 'bottom',
+  textAlign: 'center',
   // FIXED: Default to 'none' - 'highlight' was causing cloned styles to show blue word animation
   animation: 'none',
   // FIXED: No highlight color - this was causing cloned styles to show blue word highlighting
   highlightColor: null,
   letterSpacing: 0,
+  lineHeight: 1.2,
   textTransform: 'none',
+  textDecoration: 'none',
   shadow: null,
   behindSubject: false,
 }

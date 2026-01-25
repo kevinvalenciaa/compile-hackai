@@ -28,22 +28,28 @@ export interface TextShadow {
  * PRECISION MODE: When precision fields are set, they take priority over legacy fields.
  * This enables pixel-perfect 1:1 style cloning.
  */
+/**
+ * Text decoration types for underline, strikethrough, etc.
+ */
+export type TextDecorationType = 'none' | 'underline' | 'line-through' | 'underline line-through'
+
 export interface ExtendedCaptionStyle {
   fontFamily: string
   fontSize: number
   fontWeight: number | string
-  fontStyle: 'normal' | 'italic' | 'oblique'  // NEW: Font style for italic text
+  fontStyle: 'normal' | 'italic' | 'oblique'  // Font style for italic text
   color: string
   strokeColor: string | null
   strokeWidth: number
   backgroundColor: string
   position: 'top' | 'center' | 'bottom'
-  textAlign: 'left' | 'center' | 'right'  // NEW: Text alignment
+  textAlign: 'left' | 'center' | 'right'  // Text alignment
   animation: CaptionAnimationType
   highlightColor: string | null
   letterSpacing: number
-  lineHeight: number  // NEW: Actual line height multiplier (e.g., 1.2, 1.5)
+  lineHeight: number  // Actual line height multiplier (e.g., 1.2, 1.5)
   textTransform: 'none' | 'uppercase' | 'lowercase'
+  textDecoration: TextDecorationType  // NEW: Text decoration (underline, strikethrough)
   shadow: TextShadow | null
   behindSubject: boolean  // KEY FEATURE: render text behind the subject
   // Custom position offset (0-1 relative to container, optional)
@@ -605,20 +611,21 @@ export const DEFAULT_EXTENDED_CAPTION_STYLE: ExtendedCaptionStyle = {
   fontFamily: 'Inter',
   fontSize: 28,
   fontWeight: 700,
-  fontStyle: 'normal',  // NEW: Default font style
+  fontStyle: 'normal',
   color: '#ffffff',
   strokeColor: null,
   strokeWidth: 0,
   backgroundColor: 'transparent',
   position: 'bottom',
-  textAlign: 'center',  // NEW: Default text alignment
+  textAlign: 'center',
   // FIXED: Default to 'none' - 'highlight' was causing cloned styles to show blue word animation
   animation: 'none',
   // FIXED: No default highlight color - this was causing cloned styles to show blue word highlighting
   highlightColor: null,
   letterSpacing: 0,
-  lineHeight: 1.2,  // NEW: Default line height multiplier
+  lineHeight: 1.2,
   textTransform: 'none',
+  textDecoration: 'none',  // NEW: Default text decoration (underline/strikethrough)
   shadow: null,
   behindSubject: false,
 }
