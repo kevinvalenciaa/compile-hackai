@@ -51,6 +51,7 @@ export function InlineBrollGallery({
   const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
   const videoLoadedRef = useRef<Set<number>>(new Set());
+  const isMountedRef = useRef(true);
 
   // Fetch videos on mount
   useEffect(() => {
@@ -59,12 +60,18 @@ export function InlineBrollGallery({
     }
   }, [initialQuery, fetchVideos]);
 
-  // Handle hover preview
+  // Handle hover preview and cleanup
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (hoverTimeoutRef.current) {
         clearTimeout(hoverTimeoutRef.current);
       }
+      // Pause all videos on unmount to prevent AbortError
+      videoRefs.current.forEach((video) => {
+        video.pause();
+      });
     };
   }, []);
 
@@ -75,6 +82,8 @@ export function InlineBrollGallery({
 
     // Instant hover for better UX
     hoverTimeoutRef.current = setTimeout(() => {
+      if (!isMountedRef.current) return;
+
       setHoveredVideoId(videoId);
       const videoEl = videoRefs.current.get(videoId);
       if (videoEl && videoEl.src) {
@@ -82,18 +91,16 @@ export function InlineBrollGallery({
         videoEl.currentTime = 0;
         // Check if video is ready to play
         if (videoEl.readyState >= 2) {
-          const playPromise = videoEl.play();
-          if (playPromise !== undefined) {
-            playPromise.catch((err) => {
-              // Video play was interrupted or failed - this is fine for hover previews
-              console.debug("Video preview play interrupted:", err.message);
-            });
-          }
+          videoEl.play().catch(() => {
+            // Silently ignore - AbortError is expected when user moves mouse quickly
+          });
         } else {
           // Wait for video to be ready, then play
           const handleCanPlay = () => {
-            videoEl.play().catch(() => {});
             videoEl.removeEventListener("canplay", handleCanPlay);
+            if (isMountedRef.current) {
+              videoEl.play().catch(() => {});
+            }
           };
           videoEl.addEventListener("canplay", handleCanPlay);
           videoEl.load(); // Force load

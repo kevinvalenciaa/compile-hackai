@@ -11,6 +11,27 @@ import type { ExtendedCaptionStyle, CaptionAnimationType, TitleOverlayStyle, Tit
 import type { CaptionStyle } from '@/shared/types'
 
 // ============================================================================
+// SAFE VIDEO PLAY HELPER
+// ============================================================================
+
+/**
+ * Safely plays a video element, ignoring AbortError which is expected
+ * when the user scrubs the timeline or navigates away quickly.
+ */
+function safePlay(video: HTMLVideoElement): Promise<void> {
+  return video.play().catch((error) => {
+    // AbortError is expected when:
+    // - User scrubs timeline before play() resolves
+    // - Component unmounts during playback
+    // - New seek happens before play completes
+    if (error?.name === 'AbortError') {
+      return // Silently ignore
+    }
+    console.error('[Preview] Play error:', error)
+  })
+}
+
+// ============================================================================
 // GOOGLE FONTS DYNAMIC LOADING
 // ============================================================================
 
@@ -1427,6 +1448,8 @@ export function Preview() {
         // Play if video is playing and audio is paused
         if (isPlaying && audio.paused && audio.readyState >= 2) {
           audio.play().catch(err => {
+            // AbortError is expected during scrubbing - ignore it
+            if (err?.name === 'AbortError') return
             // Autoplay might be blocked - user interaction required
             console.warn('[Preview] Music autoplay blocked:', err.message)
           })
@@ -1748,7 +1771,7 @@ export function Preview() {
       video.currentTime = Math.max(0, clipTime)
       // If playing, ensure we continue after seek
       if (isPlaying && video.paused) {
-        video.play().catch(console.error)
+        safePlay(video)
       }
     }
   }, [playheadPosition, currentClipInfo, isPlaying])
@@ -1765,20 +1788,19 @@ export function Preview() {
 
     if (isPlaying) {
       // Use a play promise to handle autoplay restrictions
-      const playPromise = video.play()
-      if (playPromise !== undefined) {
-        playPromise.catch((error) => {
-          // If autoplay is blocked, try playing muted first
-          if (error.name === 'NotAllowedError') {
-            console.warn('[Preview] Autoplay blocked, trying muted playback')
-            video.muted = true
-            setIsMuted(true)
-            video.play().catch(console.error)
-          } else {
-            console.error('[Preview] Play error:', error)
-          }
-        })
-      }
+      video.play().catch((error) => {
+        // AbortError is expected during scrubbing - ignore it
+        if (error?.name === 'AbortError') return
+        // If autoplay is blocked, try playing muted first
+        if (error?.name === 'NotAllowedError') {
+          console.warn('[Preview] Autoplay blocked, trying muted playback')
+          video.muted = true
+          setIsMuted(true)
+          safePlay(video)
+        } else {
+          console.error('[Preview] Play error:', error)
+        }
+      })
     } else {
       video.pause()
     }
@@ -1806,7 +1828,7 @@ export function Preview() {
       // Fade in and play
       setBrollOpacity(1)
       if (isPlaying) {
-        brollVideo.play().catch(console.error)
+        safePlay(brollVideo)
       } else {
         brollVideo.pause()
       }
@@ -1868,7 +1890,7 @@ export function Preview() {
           video.currentTime = newVideoTime
           // Resume playback after seeking (seeking can pause the video)
           if (isPlaying && video.paused) {
-            video.play().catch(console.error)
+            safePlay(video)
           }
         }
       }
@@ -1915,7 +1937,7 @@ export function Preview() {
     const video = videoRef.current
     // If we should be playing but the video is paused, resume playback
     if (video.paused && isPlaying) {
-      video.play().catch(console.error)
+      safePlay(video)
     }
   }, [isPlaying])
 
@@ -2048,7 +2070,7 @@ export function Preview() {
     const checkPlaybackState = () => {
       if (isPlaying && video.paused && !video.ended && video.readyState >= 2) {
         // Video should be playing but is paused - resume
-        video.play().catch(console.error)
+        safePlay(video)
       }
     }
 
@@ -2121,10 +2143,10 @@ export function Preview() {
                 if (videoRef.current) {
                   videoRef.current.volume = isMuted ? 0 : volume
                   videoRef.current.muted = isMuted
-                }
-                // If we should be playing, start playback
-                if (isPlaying && videoRef.current?.paused) {
-                  videoRef.current.play().catch(console.error)
+                  // If we should be playing, start playback
+                  if (isPlaying && videoRef.current.paused) {
+                    safePlay(videoRef.current)
+                  }
                 }
               }}
               onError={(e) => {
