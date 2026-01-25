@@ -31,15 +31,19 @@ const OMGADRIAN_STYLE: StyleProfile = {
     fontFamily: 'Montserrat, sans-serif',
     fontSize: 52,
     fontWeight: 900,                    // Extra bold / Black
+    fontStyle: 'normal',
     color: '#FFD700',                   // Gold/yellow - signature color
     strokeColor: '#000000',
     strokeWidth: 5,
     backgroundColor: 'transparent',
     position: 'center',                 // Centered in frame
+    textAlign: 'center',
     animation: 'pop',                   // Pop-in animation
     highlightColor: '#FFFFFF',
     letterSpacing: 2,
+    lineHeight: 1.2,
     textTransform: 'uppercase',         // All caps
+    textDecoration: 'none',
     shadow: {
       offsetX: 3,
       offsetY: 3,

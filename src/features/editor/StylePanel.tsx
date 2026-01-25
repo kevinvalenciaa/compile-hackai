@@ -174,9 +174,14 @@ export function StylePanel() {
     [deleteProfile]
   )
 
-  if (!isPanelOpen) {
-    return null
-  }
+  // Panel is now rendered as a tab, so always show when component is mounted
+  // Ensure panel state is synced when mounted
+  useEffect(() => {
+    if (!isPanelOpen) {
+      // Auto-open when component mounts (tab selected)
+      useStyleStore.getState().openPanel(activeTab)
+    }
+  }, [])
 
   const selectedProfile = getSelectedProfile()
   const allProfiles = [...presets, ...profiles]
@@ -189,14 +194,6 @@ export function StylePanel() {
           <Sparkles className="h-4 w-4 text-primary" />
           <h3 className="font-semibold text-sm">Style Cloning</h3>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={closePanel}
-        >
-          <X className="h-4 w-4" />
-        </Button>
       </div>
 
       {/* Tabs */}

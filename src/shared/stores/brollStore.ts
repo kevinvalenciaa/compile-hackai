@@ -2,6 +2,19 @@ import { create } from 'zustand'
 import type { Segment } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
+// Generate a UUID that works in all environments
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return generateId()
+  }
+  // Fallback for environments without crypto.randomUUID
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
 export interface BrollVideo {
   id: number
   thumbnailUrl: string
@@ -192,7 +205,7 @@ export function createBrollSegment(
   durationMs: number = 3000
 ): Segment {
   return {
-    id: crypto.randomUUID(),
+    id: generateId(),
     project_id: projectId,
     clip_id: null,
     type: 'broll',
@@ -220,7 +233,7 @@ export function createCaptionSegment(
   text?: string
 ): Segment {
   return {
-    id: crypto.randomUUID(),
+    id: generateId(),
     project_id: projectId,
     clip_id: null,
     type: 'caption',

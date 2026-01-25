@@ -99,15 +99,19 @@ function buildCaptionStyle(
     fontFamily: font.primaryMatch.family,
     fontSize: 36, // Default, would be refined by frame analysis
     fontWeight: weight,
+    fontStyle: 'normal',
     color: '#ffffff',
     strokeColor: null, // Only set if explicitly detected
     strokeWidth: 0,
     backgroundColor: 'transparent', // NEVER add fake backgrounds
     position,
+    textAlign: 'center',
     animation: animation.type,
     highlightColor: null, // Only set if explicitly detected
     letterSpacing: font.detectedCharacteristics.isCondensed ? -1 : 0,
+    lineHeight: 1.2,
     textTransform: 'none',
+    textDecoration: 'none',
     shadow: null, // Only set if explicitly detected
     behindSubject: false,
   }

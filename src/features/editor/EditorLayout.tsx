@@ -8,8 +8,11 @@ import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
 import { Preview } from "./Preview";
 import { Timeline } from "./Timeline";
+import { AIChatPanel } from "./AIChatPanel";
+import { StylePanel } from "./StylePanel";
+import { useStyleStore } from "@/shared/stores/styleStore";
 import { Button } from "@/shared/components/ui/button";
-import { PanelRightClose, PanelRight, ChevronDown, ChevronUp } from "lucide-react";
+import { PanelRightClose, PanelRight, ChevronDown, ChevronUp, Sparkles, Wand2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import type { Project, Clip, Segment, Transcript } from "@/shared/types";
 
@@ -35,9 +38,10 @@ export function EditorLayout({
   const { initializeEditor, isInitialized, isVideoReady, clips } = useEditorStore();
   const isEditorReady = isInitialized && (clips.length === 0 || isVideoReady);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">(
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "ai" | "clone">(
     "preview",
   );
+  const { openPanel: openStylePanel } = useStyleStore();
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
   const [isTimelineCollapsed, setIsTimelineCollapsed] = useState(false);
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT);
@@ -183,6 +187,33 @@ export function EditorLayout({
                 >
                   Media
                 </button>
+                <button
+                  onClick={() => setRightPanelTab("ai")}
+                  className={cn(
+                    "px-4 py-2 text-sm font-medium transition-colors flex items-center gap-1.5",
+                    rightPanelTab === "ai"
+                      ? "text-foreground border-b-2 border-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  AI
+                </button>
+                <button
+                  onClick={() => {
+                    setRightPanelTab("clone");
+                    openStylePanel("library");
+                  }}
+                  className={cn(
+                    "px-4 py-2 text-sm font-medium transition-colors flex items-center gap-1.5",
+                    rightPanelTab === "clone"
+                      ? "text-foreground border-b-2 border-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  Clone
+                </button>
               </div>
               <Button
                 variant="ghost"
@@ -196,8 +227,12 @@ export function EditorLayout({
             <div className="flex-1 overflow-hidden flex flex-col">
               {rightPanelTab === "preview" ? (
                 <Preview />
-              ) : (
+              ) : rightPanelTab === "media" ? (
                 <MediaBrowser projectId={project.id} />
+              ) : rightPanelTab === "ai" ? (
+                <AIChatPanel />
+              ) : (
+                <StylePanel />
               )}
             </div>
           </div>
