@@ -40,6 +40,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     segments,
     annotations,
     elements,
+    deletedClipIds,
     markElementsDeleted,
     pushEditAction,
     globalCaptionStyle,
@@ -134,12 +135,13 @@ export function EditorHeader({ project }: EditorHeaderProps) {
         .filter(el => el.isDeleted)
         .map(el => el.id)
 
-      // Save project metadata along with editor settings (non-caption annotations, caption styles, deleted elements)
+      // Save project metadata along with editor settings (non-caption annotations, caption styles, deleted elements, deleted clips)
       const editorSettings = {
         annotations: nonCaptionAnnotations,
         globalCaptionStyle,
         customCaptionPresets,
         deletedElementIds,
+        deletedClipIds,
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

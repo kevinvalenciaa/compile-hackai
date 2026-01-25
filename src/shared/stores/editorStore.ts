@@ -174,6 +174,7 @@ interface EditorState {
   project: Project | null
   clips: EditorClipWithTranscript[]
   segments: Segment[]
+  deletedClipIds: string[]
 
   // UI state
   isInitialized: boolean
@@ -235,6 +236,7 @@ interface EditorState {
   // Clip actions
   addClip: (clip: Clip, transcript: Transcript | null, localUrl?: string) => void
   removeClip: (clipId: string) => void
+  restoreClip: (clip: Clip, transcript: Transcript | null, clipIndex: number) => void
   reorderClips: (fromIndex: number, toIndex: number) => void
   updateClipTranscript: (clipId: string, transcript: Transcript) => void
 
@@ -337,6 +339,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   project: null,
   clips: [],
   segments: [],
+  deletedClipIds: [],
   isInitialized: false,
   isVideoReady: false,
   activeTab: 'script',
@@ -417,21 +420,35 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       globalCaptionStyle?: ExtendedCaptionStyle
       customCaptionPresets?: CaptionPreset[]
       deletedElementIds?: string[]
+      deletedClipIds?: string[]
     } | null
+
+    // Filter out deleted clips from saved settings
+    const savedDeletedClipIds = savedSettings?.deletedClipIds || []
+    const deletedClipIdSet = new Set(savedDeletedClipIds)
+    const filteredEditorClips = editorClips.filter(c => !deletedClipIdSet.has(c.clip.id))
+
+    // Rebuild elements and words after filtering clips
+    const filteredAllElements = filteredEditorClips.flatMap(c => c.elements)
+    const filteredAllWords = filteredEditorClips.flatMap(c => c.words)
 
     // Restore deleted element state from saved settings
     const deletedIdSet = new Set(savedSettings?.deletedElementIds || [])
-    const elementsWithDeletedState = allElements.map(el =>
+    const elementsWithDeletedState = filteredAllElements.map(el =>
       deletedIdSet.has(el.id) ? { ...el, isDeleted: true } : el
     )
 
     // Also update elements in clip data
-    const clipsWithDeletedState = editorClips.map(clipData => ({
+    const clipsWithDeletedState = filteredEditorClips.map(clipData => ({
       ...clipData,
       elements: clipData.elements.map(el =>
         deletedIdSet.has(el.id) ? { ...el, isDeleted: true } : el
       ),
     }))
+
+    // Rebuild transcript text after filtering
+    const filteredClipElements = clipsWithDeletedState.map(c => c.elements)
+    const filteredTranscriptText = buildTranscriptText(filteredClipElements)
 
     // Reconstruct clipTransitions Map from saved transition annotations
     const loadedAnnotations = savedSettings?.annotations || []
@@ -450,9 +467,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       project,
       clips: clipsWithDeletedState,
       segments,
+      deletedClipIds: savedDeletedClipIds,
       elements: elementsWithDeletedState,
-      originalWords: allWords,
-      editedTranscript: transcriptText,
+      originalWords: filteredAllWords,
+      editedTranscript: filteredTranscriptText,
       playheadPosition: 0,
       isPlaying: false,
       isInitialized: true,
@@ -526,20 +544,89 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   removeClip: (clipId) => {
-    const { clips, originalWords, elements } = get()
+    const { clips, originalWords, elements, deletedClipIds } = get()
     const newClips = clips.filter(c => c.clip.id !== clipId)
     const newWords = originalWords.filter(w => w.clipId !== clipId)
     const newElements = elements.filter(el => el.clipId !== clipId)
-    
+
     // Build transcript text including silence tokens
     const clipElements = newClips.map(c => c.elements)
     const transcriptText = buildTranscriptText(clipElements)
+
+    // Track deleted clip ID for persistence
+    const newDeletedClipIds = deletedClipIds.includes(clipId)
+      ? deletedClipIds
+      : [...deletedClipIds, clipId]
 
     set({
       clips: newClips,
       originalWords: newWords,
       elements: newElements,
       editedTranscript: transcriptText,
+      deletedClipIds: newDeletedClipIds,
+    })
+  },
+
+  restoreClip: (clip, transcript, clipIndex) => {
+    const { clips, deletedClipIds } = get()
+
+    // Calculate cumulative offset for the restored clip position
+    let cumulativeOffset = 0
+    for (let i = 0; i < clipIndex && i < clips.length; i++) {
+      cumulativeOffset += clips[i].clip.duration_ms || 0
+    }
+
+    // Build elements with silence detection
+    const transcriptWords = transcript?.content?.words || []
+    const clipDuration = clip.duration_ms || 0
+    const elements = buildElementsFromWords(
+      transcriptWords,
+      clip.id,
+      clipIndex,
+      cumulativeOffset,
+      clipDuration
+    )
+
+    // Build legacy words array for backward compatibility
+    const words = elements
+      .filter(el => el.type === 'word')
+      .map(elementToWord)
+
+    const restoredClip: EditorClipWithTranscript = {
+      clip,
+      transcript,
+      words,
+      elements,
+      color: CLIP_COLORS[clipIndex % CLIP_COLORS.length],
+    }
+
+    // Insert the clip at the specified index
+    const newClips = [...clips]
+    newClips.splice(clipIndex, 0, restoredClip)
+
+    // Recalculate colors for all clips
+    const updatedClips = newClips.map((c, index) => ({
+      ...c,
+      color: CLIP_COLORS[index % CLIP_COLORS.length],
+    }))
+
+    // Rebuild all elements
+    const allElements = updatedClips.flatMap(c => c.elements)
+    const allWords = updatedClips.flatMap(c => c.words)
+
+    // Build transcript text
+    const clipElements = updatedClips.map(c => c.elements)
+    const transcriptText = buildTranscriptText(clipElements)
+
+    // Remove clip ID from deletedClipIds
+    const newDeletedClipIds = deletedClipIds.filter(id => id !== clip.id)
+
+    set({
+      clips: updatedClips,
+      elements: allElements,
+      originalWords: allWords,
+      editedTranscript: transcriptText,
+      deletedClipIds: newDeletedClipIds,
     })
   },
 
@@ -862,7 +949,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
-    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition } = get()
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition, restoreClip, removeClip } = get()
 
     // Calculate current position
     const currentIndex = historyIndex === -1 ? editHistory.length - 1 : historyIndex
@@ -878,6 +965,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     } else if (action.type === 'restore' && action.elementIds) {
       // Re-delete restored elements
       markElementsDeleted(action.elementIds)
+    } else if (action.type === 'delete_clip' && action.deletedClipData) {
+      // Restore deleted clip
+      restoreClip(
+        action.deletedClipData.clip,
+        action.deletedClipData.transcript,
+        action.deletedClipData.clipIndex
+      )
+    } else if (action.type === 'restore_clip' && action.clipId) {
+      // Re-delete restored clip
+      removeClip(action.clipId)
     } else if (action.type === 'add_annotation' && action.annotation) {
       // Remove added annotation
       set({ annotations: annotations.filter(a => a.id !== action.annotation!.id) })
@@ -912,7 +1009,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   redo: () => {
-    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition } = get()
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition, removeClip, restoreClip } = get()
 
     // Calculate next position
     const nextIndex = historyIndex + 1
@@ -926,6 +1023,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       markElementsDeleted(action.elementIds)
     } else if (action.type === 'restore' && action.elementIds) {
       restoreElements(action.elementIds)
+    } else if (action.type === 'delete_clip' && action.clipId) {
+      // Re-delete the clip
+      removeClip(action.clipId)
+    } else if (action.type === 'restore_clip' && action.deletedClipData) {
+      // Re-restore the clip
+      restoreClip(
+        action.deletedClipData.clip,
+        action.deletedClipData.transcript,
+        action.deletedClipData.clipIndex
+      )
     } else if (action.type === 'add_annotation' && action.annotation) {
       set({ annotations: [...annotations, action.annotation] })
       // Also add to clipTransitions if it was a transition

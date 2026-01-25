@@ -360,6 +360,8 @@ export type EditActionType =
   | 'set_transition'
   | 'remove_transition'
   | 'reorder_clips'
+  | 'delete_clip'
+  | 'restore_clip'
 
 export interface EditAction {
   id: string
@@ -386,6 +388,12 @@ export interface EditAction {
   // For reorder_clips actions
   fromIndex?: number
   toIndex?: number
+  // For delete_clip/restore_clip actions
+  deletedClipData?: {
+    clip: Clip
+    transcript: Transcript | null
+    clipIndex: number
+  }
 }
 
 // Style types (for video style cloning feature)

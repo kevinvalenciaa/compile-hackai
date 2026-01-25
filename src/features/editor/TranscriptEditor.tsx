@@ -110,6 +110,7 @@ export const TranscriptEditor = forwardRef<
   const setDropTarget = useEditorStore((state) => state.setDropTarget);
   const setDragState = useEditorStore((state) => state.setDragState);
   const reorderClips = useEditorStore((state) => state.reorderClips);
+  const removeClip = useEditorStore((state) => state.removeClip);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
@@ -882,6 +883,38 @@ export const TranscriptEditor = forwardRef<
     [clipGroups, setDragState]
   );
 
+  // Handle clip deletion
+  const handleDeleteClip = useCallback(
+    (clipId: string) => {
+      // Find the clip data and index to store in edit history
+      const clipIndex = deferredClips.findIndex(c => c.clip.id === clipId);
+      if (clipIndex === -1) return;
+
+      const clipData = deferredClips[clipIndex];
+
+      // Get all element IDs from this clip for the edit action
+      const elementIds = clipData.elements.map(el => el.id);
+
+      // Push edit action for undo/redo support with full clip data
+      pushEditAction({
+        id: `edit_${Date.now()}`,
+        type: "delete_clip",
+        timestamp: Date.now(),
+        clipId,
+        elementIds,
+        deletedClipData: {
+          clip: clipData.clip,
+          transcript: clipData.transcript,
+          clipIndex,
+        },
+      });
+
+      // Remove the clip from the store
+      removeClip(clipId);
+    },
+    [deferredClips, pushEditAction, removeClip]
+  );
+
   // Handle pointer move during drag
   useEffect(() => {
     if (!dragState.isDragging) return;
@@ -1073,6 +1106,7 @@ export const TranscriptEditor = forwardRef<
               isDropTarget={isDropTarget}
               dropPosition={dropPosition}
               onDragStart={handleSceneDragStart}
+              onDeleteClip={handleDeleteClip}
             >
               {group.elements.map(({ element, annotation }, elementIndex) => {
                 const wordState = wordStateMap.get(element.id) || "normal";

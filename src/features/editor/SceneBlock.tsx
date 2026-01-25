@@ -1,8 +1,13 @@
 "use client";
 
-import { memo, useCallback, useRef } from "react";
-import { GripVertical } from "lucide-react";
+import { memo, useCallback, useRef, useState } from "react";
+import { GripVertical, Trash2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/shared/components/ui/tooltip";
 
 interface SceneBlockProps {
   clipId: string;
@@ -13,6 +18,7 @@ interface SceneBlockProps {
   isDropTarget: boolean;
   dropPosition: "before" | "after" | null;
   onDragStart: (clipIndex: number, e: React.PointerEvent) => void;
+  onDeleteClip?: (clipId: string) => void;
   children: React.ReactNode;
 }
 
@@ -25,9 +31,11 @@ export const SceneBlock = memo(function SceneBlock({
   isDropTarget,
   dropPosition,
   onDragStart,
+  onDeleteClip,
   children,
 }: SceneBlockProps) {
   const blockRef = useRef<HTMLDivElement>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -36,6 +44,22 @@ export const SceneBlock = memo(function SceneBlock({
       onDragStart(clipIndex, e);
     },
     [clipIndex, onDragStart]
+  );
+
+  const handleDeleteClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (showDeleteConfirm) {
+        onDeleteClip?.(clipId);
+        setShowDeleteConfirm(false);
+      } else {
+        setShowDeleteConfirm(true);
+        // Auto-reset after 3 seconds if not confirmed
+        setTimeout(() => setShowDeleteConfirm(false), 3000);
+      }
+    },
+    [clipId, onDeleteClip, showDeleteConfirm]
   );
 
   return (
@@ -64,7 +88,7 @@ export const SceneBlock = memo(function SceneBlock({
       {/* Scene container */}
       <div
         className={cn(
-          "relative flex gap-2 rounded-lg transition-all duration-100 p-2 -m-2",
+          "group relative flex gap-2 rounded-lg transition-all duration-100 p-2 -m-2",
           "border-2 border-transparent",
           isDropTarget && "border-primary/40 bg-primary/5"
         )}
@@ -99,6 +123,32 @@ export const SceneBlock = memo(function SceneBlock({
             <span className="text-xs text-muted-foreground/70 font-medium truncate max-w-[200px]" title={clipName}>
               {clipName}
             </span>
+            <div className="flex-1" />
+            {/* Delete clip button */}
+            {onDeleteClip && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={handleDeleteClick}
+                    onMouseLeave={() => setShowDeleteConfirm(false)}
+                    className={cn(
+                      "p-1 rounded transition-all duration-150",
+                      "opacity-0 group-hover:opacity-100 focus:opacity-100",
+                      showDeleteConfirm
+                        ? "bg-destructive/20 text-destructive hover:bg-destructive/30"
+                        : "text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10"
+                    )}
+                    aria-label={showDeleteConfirm ? "Click again to confirm delete" : "Delete clip"}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-xs">
+                  {showDeleteConfirm ? "Click again to confirm" : "Delete clip"}
+                </TooltipContent>
+              </Tooltip>
+            )}
           </div>
 
           {/* Scene content (words) */}
