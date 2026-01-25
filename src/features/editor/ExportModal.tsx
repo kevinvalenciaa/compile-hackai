@@ -309,17 +309,16 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         const clipDuration = c.clip.duration_ms || 0
 
         if (ranges.length > 0) {
-          let url = c.localUrl
-          if (!url) {
-            const { data, error } = await supabase.storage
-              .from('videos')
-              .createSignedUrl(c.clip.file_path, 3600)
+          // IMPORTANT: Always use signed URLs for server-side export
+          // Blob URLs (c.localUrl) only exist in browser memory and cannot be accessed by FFmpeg on the server
+          const { data, error } = await supabase.storage
+            .from('videos')
+            .createSignedUrl(c.clip.file_path, 3600)
 
-            if (error || !data?.signedUrl) {
-              throw new Error(`Failed to get video URL for clip ${c.clip.id}`)
-            }
-            url = data.signedUrl
+          if (error || !data?.signedUrl) {
+            throw new Error(`Failed to get video URL for clip ${c.clip.id}`)
           }
+          const url = data.signedUrl
 
           clipSegments.push({
             clipId: c.clip.id,
