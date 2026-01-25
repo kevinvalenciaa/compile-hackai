@@ -231,8 +231,8 @@ export async function POST(request: NextRequest) {
         .getPublicUrl(thumbnailPath)
 
       // Update project with thumbnail URL
-      await supabase
-        .from('projects')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (supabase.from('projects') as any)
         .update({ thumbnail_url: publicUrl.publicUrl })
         .eq('id', projectId)
 
