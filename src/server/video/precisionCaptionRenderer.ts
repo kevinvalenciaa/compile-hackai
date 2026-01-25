@@ -230,33 +230,79 @@ function generateStrokeCSS(
 }
 
 /**
+ * Estimate text width based on font size and character count
+ * Uses average character width ratio for common fonts
+ */
+function estimateTextWidth(text: string, fontSize: number, fontFamily: string): number {
+  // Average character width ratios for different font types
+  // Most sans-serif fonts: ~0.5-0.6 of font size per character
+  // Most serif fonts: ~0.45-0.55 of font size per character
+  // Condensed fonts: ~0.4 of font size per character
+  const condensedFonts = ['bebas', 'oswald', 'anton', 'impact', 'narrow', 'condensed']
+  const isCondensed = condensedFonts.some(f => fontFamily.toLowerCase().includes(f))
+  const charWidthRatio = isCondensed ? 0.45 : 0.55
+
+  // Account for spaces being narrower
+  const spaceCount = (text.match(/ /g) || []).length
+  const nonSpaceCount = text.length - spaceCount
+  const effectiveWidth = (nonSpaceCount * charWidthRatio + spaceCount * 0.25) * fontSize
+
+  return effectiveWidth
+}
+
+/**
  * Calculate font size from style with precision priority
  *
  * Uses container height as fallback for source height when not available.
+ * Auto-fits text to container width, scaling down only if necessary.
  */
-function calculateFontSize(style: ExtendedCaptionStyle, containerHeight: number): number {
+function calculateFontSize(
+  style: ExtendedCaptionStyle,
+  containerHeight: number,
+  containerWidth?: number,
+  text?: string
+): number {
   // Use source height if available, otherwise use container height (1:1 mapping)
   const sourceHeight = style.sourceVideoHeight || containerHeight
+
+  // Minimum font size for readability
+  const minFontSize = 16
+
+  let fontSize: number
 
   // Priority 1: TRUE precision font height (scale from source to container)
   if (style.precision?.font?.heightPixels) {
     const scaleFactor = containerHeight / sourceHeight
-    return style.precision.font.heightPixels * scaleFactor
+    fontSize = style.precision.font.heightPixels * scaleFactor
   }
-
   // Priority 2: Precision font size percent (percentage of container height)
-  if (style.precision?.font?.sizePercent) {
-    return containerHeight * style.precision.font.sizePercent / 100
+  else if (style.precision?.font?.sizePercent) {
+    fontSize = containerHeight * style.precision.font.sizePercent / 100
   }
-
   // Priority 3: Legacy font size percent (percentage of container height)
-  if (style.fontSizePercent) {
-    return containerHeight * style.fontSizePercent / 100
+  else if (style.fontSizePercent) {
+    fontSize = containerHeight * style.fontSizePercent / 100
+  }
+  // Priority 4: Fixed font size (scale from source to container)
+  else {
+    const scaleFactor = containerHeight / sourceHeight
+    fontSize = style.fontSize * scaleFactor
   }
 
-  // Priority 4: Fixed font size (scale from source to container)
-  const scaleFactor = containerHeight / sourceHeight
-  return style.fontSize * scaleFactor
+  // Auto-fit: if text is provided, ensure it fits within container width
+  if (containerWidth && text) {
+    const maxTextWidth = containerWidth * 0.95 // Allow 95% of width
+    const estimatedWidth = estimateTextWidth(text, fontSize, style.fontFamily || 'sans-serif')
+
+    if (estimatedWidth > maxTextWidth) {
+      // Scale down font to fit
+      const scaleFactor = maxTextWidth / estimatedWidth
+      fontSize = fontSize * scaleFactor * 0.95 // Extra 5% margin
+    }
+  }
+
+  // Ensure minimum font size for readability
+  return Math.max(minFontSize, fontSize)
 }
 
 /**
@@ -450,9 +496,10 @@ function generatePrecisionHTML(
 ): string {
   const { style, text, words } = segment
   const { width, height } = config
-  
+
   // Calculate all style values with precision
-  const fontSize = calculateFontSize(style, height)
+  // Pass text and width to auto-fit font size within bounds
+  const fontSize = calculateFontSize(style, height, width, text)
   const position = calculatePosition(style, width, height)
   const shadowCSS = generateShadowCSS(style.shadow, style.precision?.shadow)
   const strokeCSS = generateStrokeCSS(style.strokeWidth, style.strokeColor, style.precision?.stroke)
@@ -562,9 +609,17 @@ function generatePrecisionHTML(
       ${strokeCSS}
       /* SINGLE LINE: Force caption to stay on one line */
       white-space: nowrap;
-      /* Don't use overflow:hidden - it cuts off letters */
+      /* Constrain to container and scale if needed */
+      max-width: 90%;
       ${backgroundCSS}
       ${animationStyle}
+    }
+
+    /* Auto-fit text within container using CSS containment */
+    .caption-text-wrapper {
+      display: inline-block;
+      max-width: ${width * 0.9}px;
+      transform-origin: center center;
     }
     
     .word {
@@ -578,7 +633,25 @@ function generatePrecisionHTML(
   </style>
 </head>
 <body>
-  <div class="caption-container">${captionContent}</div>
+  <div class="caption-container">
+    <span class="caption-text-wrapper">${captionContent}</span>
+  </div>
+  <script>
+    // Auto-fit: scale text to fit within container bounds
+    (function() {
+      const wrapper = document.querySelector('.caption-text-wrapper');
+      const container = document.body;
+      if (!wrapper) return;
+
+      const maxWidth = ${width} * 0.90;
+      const textWidth = wrapper.offsetWidth;
+
+      if (textWidth > maxWidth) {
+        const scale = maxWidth / textWidth;
+        wrapper.style.transform = 'scale(' + Math.max(0.3, scale) + ')';
+      }
+    })();
+  </script>
 </body>
 </html>`
 }

@@ -117,7 +117,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     quality: 'standard',
     resolution: '1080p',
     format: 'mp4',
-    includeCaptions: captionsEnabled,
+    includeCaptions: true,
     exportMode: hasPrecisionStyles ? 'precision' : 'fast',
   })
 
@@ -316,7 +316,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       // Build request
       const exportRequest: PrecisionExportRequest = {
         sourceVideoUrl,
-        outputFilename: `${project.name.replace(/[^a-z0-9]/gi, '_')}_precision.mp4`,
+        outputFilename: `${project.name.replace(/[^a-z0-9]/gi, '_')}.mp4`,
         style: effectiveCaptionStyle,
         segments: captionSegments,
         options: {
@@ -341,7 +341,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         } : undefined,
       }
 
-      setProgress({ stage: 'processing', progress: 20, message: 'Rendering captions (98%+ accuracy)...' })
+      setProgress({ stage: 'processing', progress: 20, message: 'Rendering captions...' })
 
       // Call precision export API
       const response = await fetch('/api/export/precision', {
@@ -521,10 +521,9 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
   const handleDownload = () => {
     if (!downloadUrl || !project) return
 
-    const suffix = options.exportMode === 'precision' ? '_precision' : ''
     const a = document.createElement('a')
     a.href = downloadUrl
-    a.download = `${project.name.replace(/[^a-z0-9]/gi, '_')}${suffix}.${options.format}`
+    a.download = `${project.name.replace(/[^a-z0-9]/gi, '_')}.${options.format}`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
@@ -586,12 +585,12 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
                 >
                   <Sparkles className={`h-5 w-5 mb-1 ${options.exportMode === 'precision' ? 'text-primary' : 'text-muted-foreground'}`} />
                   <span className="text-sm font-medium">Precision</span>
-                  <span className="text-xs text-muted-foreground">98%+ accurate</span>
+                  <span className="text-xs text-muted-foreground">Best quality</span>
                 </button>
               </div>
               {options.exportMode === 'precision' && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Uses server-side rendering for pixel-perfect style cloning, shadows, and color grading.
+                  Server-side rendering with all styling effects preserved.
                 </p>
               )}
               {hasPrecisionStyles && options.exportMode === 'fast' && (
@@ -671,11 +670,6 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             <div className="text-center">
               <p className="text-sm font-medium">{progress.message}</p>
               <Progress value={progress.progress} className="mt-2" />
-              {options.exportMode === 'precision' && (
-                <p className="text-xs text-muted-foreground mt-2">
-                  Rendering with sub-pixel precision...
-                </p>
-              )}
             </div>
           </div>
         )}
@@ -695,11 +689,6 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
               <p className="text-xs text-muted-foreground mt-1">
                 Your video is ready to download
               </p>
-              {options.exportMode === 'precision' && (
-                <p className="text-xs text-green-600 mt-1">
-                  98%+ style accuracy achieved
-                </p>
-              )}
             </div>
           </div>
         )}

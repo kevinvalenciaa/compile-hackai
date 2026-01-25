@@ -22,6 +22,7 @@ import {
 import { SceneBlock, DragGhost } from "./SceneBlock";
 import { InlineAnnotationChip } from "./InlineAnnotationChip";
 import { cn } from "@/shared/lib/utils";
+import { Image as ImageIcon } from "lucide-react";
 import type { EditorElement, InlineAnnotation, Segment } from "@/shared/types";
 
 // Selection state for multi-word selection
@@ -70,6 +71,7 @@ export const TranscriptEditor = forwardRef<
   // Split store subscriptions for better performance
   // Core data that changes less frequently
   const {
+    project,
     clips,
     segments,
     elements,
@@ -77,6 +79,7 @@ export const TranscriptEditor = forwardRef<
     annotations,
   } = useEditorStore(
     useShallow((state) => ({
+      project: state.project,
       clips: state.clips,
       segments: state.segments,
       elements: state.elements,
@@ -1025,6 +1028,22 @@ export const TranscriptEditor = forwardRef<
       aria-readonly="false"
     >
       <div className="max-w-3xl mx-auto space-y-6">
+        {/* Thumbnail tag at the beginning */}
+        {project?.thumbnail_url && (
+          <div className="flex items-center gap-2 mb-2">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 px-2.5 py-1",
+                "text-xs font-medium rounded-full border",
+                "bg-orange-500/20 text-orange-400 border-orange-500/30",
+              )}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Thumbnail</span>
+            </span>
+          </div>
+        )}
+
         {clipGroups.map((group) => {
           // Determine drop position for this block
           const isBeingDragged = dragClipId === group.clipId;

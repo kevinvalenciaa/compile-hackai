@@ -497,42 +497,49 @@ export async function identifyFontFromFramesWithWhatFontIs(
   const framesToAnalyze = frames.slice(0, 3)
   const allMatches: WhatFontIsMatch[] = []
 
-  for (const frame of framesToAnalyze) {
-    try {
-      let imageToAnalyze = frame.imageBase64
+  // Process all frames in parallel for faster analysis
+  const frameResults = await Promise.all(
+    framesToAnalyze.map(async (frame) => {
+      try {
+        let imageToAnalyze = frame.imageBase64
 
-      // Try to crop to caption region for better API results
-      if (frame.boundingBox) {
-        // Use provided bounding box
-        console.log('[WhatFontIs] Using provided bounding box for cropping')
-        try {
-          imageToAnalyze = await cropCaptionRegion(frame.imageBase64, frame.boundingBox)
-        } catch (cropError) {
-          console.warn('[WhatFontIs] Cropping with provided bbox failed, using original:', cropError)
-        }
-      } else if (autoCrop) {
-        // Try to auto-detect text region
-        console.log('[WhatFontIs] Attempting auto-detection of text region...')
-        const detectedBbox = await detectTextRegion(frame.imageBase64)
-        if (detectedBbox) {
+        // Try to crop to caption region for better API results
+        if (frame.boundingBox) {
+          // Use provided bounding box
+          console.log('[WhatFontIs] Using provided bounding box for cropping')
           try {
-            imageToAnalyze = await cropCaptionRegion(frame.imageBase64, detectedBbox)
+            imageToAnalyze = await cropCaptionRegion(frame.imageBase64, frame.boundingBox)
           } catch (cropError) {
-            console.warn('[WhatFontIs] Cropping with detected bbox failed, using original:', cropError)
+            console.warn('[WhatFontIs] Cropping with provided bbox failed, using original:', cropError)
+          }
+        } else if (autoCrop) {
+          // Try to auto-detect text region
+          console.log('[WhatFontIs] Attempting auto-detection of text region...')
+          const detectedBbox = await detectTextRegion(frame.imageBase64)
+          if (detectedBbox) {
+            try {
+              imageToAnalyze = await cropCaptionRegion(frame.imageBase64, detectedBbox)
+            } catch (cropError) {
+              console.warn('[WhatFontIs] Cropping with detected bbox failed, using original:', cropError)
+            }
           }
         }
-      }
 
-      const result = await identifyFontWithWhatFontIs(imageToAnalyze, options)
-      if (result.success && result.matches.length > 0) {
-        allMatches.push(...result.matches)
+        const result = await identifyFontWithWhatFontIs(imageToAnalyze, options)
+        if (result.success && result.matches.length > 0) {
+          return result.matches
+        }
+        return []
+      } catch (error) {
+        console.warn('[WhatFontIs] Frame analysis failed:', error)
+        return []
       }
-    } catch (error) {
-      console.warn('[WhatFontIs] Frame analysis failed:', error)
-    }
+    })
+  )
 
-    // Small delay to avoid rate limiting
-    await new Promise((resolve) => setTimeout(resolve, 200))
+  // Flatten all matches from parallel results
+  for (const matches of frameResults) {
+    allMatches.push(...matches)
   }
 
   if (allMatches.length === 0) {

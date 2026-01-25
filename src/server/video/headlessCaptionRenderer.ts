@@ -112,10 +112,11 @@ function generateCaptionHTML(
   caption: CaptionForHeadlessRender,
   config: HeadlessRendererConfig
 ): string {
-  const { style } = caption
+  const { style, text } = caption
   const { width, height } = config
 
   // Calculate font size from precision data or percentage
+  const minFontSize = 16
   let fontSize: number
   if (style.precision?.font?.sizePercent) {
     fontSize = height * style.precision.font.sizePercent / 100
@@ -124,6 +125,26 @@ function generateCaptionHTML(
   } else {
     fontSize = style.fontSize
   }
+
+  // Auto-fit: estimate text width and scale down if needed
+  const estimateTextWidth = (text: string, fs: number): number => {
+    const condensedFonts = ['bebas', 'oswald', 'anton', 'impact', 'narrow', 'condensed']
+    const isCondensed = condensedFonts.some(f => (style.fontFamily || '').toLowerCase().includes(f))
+    const charWidthRatio = isCondensed ? 0.45 : 0.55
+    const spaceCount = (text.match(/ /g) || []).length
+    const nonSpaceCount = text.length - spaceCount
+    return (nonSpaceCount * charWidthRatio + spaceCount * 0.25) * fs
+  }
+
+  const maxTextWidth = width * 0.95  // Allow 95% of width
+  const estimatedWidth = estimateTextWidth(text, fontSize)
+  if (estimatedWidth > maxTextWidth) {
+    const scaleFactor = maxTextWidth / estimatedWidth
+    fontSize = fontSize * scaleFactor * 0.95  // Extra 5% margin
+  }
+
+  // Ensure minimum font size for readability
+  fontSize = Math.max(minFontSize, fontSize)
 
   // Calculate position
   let posX = 50  // default center
@@ -213,11 +234,31 @@ function generateCaptionHTML(
     .caption {
       ${captionCSS}
       ${backgroundCSS}
+      max-width: 90%;
+    }
+    .caption-text {
+      display: inline-block;
+      transform-origin: center center;
     }
   </style>
 </head>
 <body>
-  <div class="caption">${escapeHtml(caption.text)}</div>
+  <div class="caption">
+    <span class="caption-text">${escapeHtml(text)}</span>
+  </div>
+  <script>
+    // Auto-fit: scale text to fit within container bounds
+    (function() {
+      var wrapper = document.querySelector('.caption-text');
+      if (!wrapper) return;
+      var maxWidth = ${width} * 0.90;
+      var textWidth = wrapper.offsetWidth;
+      if (textWidth > maxWidth) {
+        var scale = maxWidth / textWidth;
+        wrapper.style.transform = 'scale(' + Math.max(0.3, scale) + ')';
+      }
+    })();
+  </script>
 </body>
 </html>
 `

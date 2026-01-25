@@ -263,8 +263,17 @@ export function EditorHeader({ project }: EditorHeaderProps) {
         <Button
           variant="outline"
           size="sm"
+          onClick={() => setShowThumbnailModal(true)}
+        >
+          <Image className="h-4 w-4" />
+          <span className="ml-2 hidden sm:inline">Thumbnail</span>
+        </Button>
+
+        <Button
+          size="sm"
           onClick={handleSave}
           disabled={isSaving}
+          className="bg-white text-black hover:bg-gray-100 border border-gray-200"
         >
           {isSaving ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -272,15 +281,6 @@ export function EditorHeader({ project }: EditorHeaderProps) {
             <Save className="h-4 w-4" />
           )}
           <span className="ml-2">Save</span>
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setShowThumbnailModal(true)}
-        >
-          <Image className="h-4 w-4" />
-          <span className="ml-2 hidden sm:inline">Thumbnail</span>
         </Button>
 
         <Button size="sm" onClick={handleExport}>

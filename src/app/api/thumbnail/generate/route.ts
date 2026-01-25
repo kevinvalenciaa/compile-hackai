@@ -166,11 +166,61 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // If saveToProject with existing frameBase64, skip regeneration and just save
+    if (saveToProject && frameBase64 && projectId) {
+      console.log('[Thumbnail API] Saving existing thumbnail to project (skipping regeneration)')
+
+      const thumbnailBuffer = Buffer.from(frameBase64, 'base64')
+      const thumbnailPath = `${user.id}/thumbnails/${projectId}.${format}`
+
+      const { error: uploadError } = await supabase.storage
+        .from('videos')
+        .upload(thumbnailPath, thumbnailBuffer, {
+          contentType: `image/${format}`,
+          upsert: true,
+        })
+
+      if (uploadError) {
+        console.error('[Thumbnail API] Failed to upload thumbnail:', uploadError)
+        return NextResponse.json(
+          { error: 'Failed to save thumbnail' },
+          { status: 500 }
+        )
+      }
+
+      // Get public URL
+      const { data: publicUrl } = supabase.storage
+        .from('videos')
+        .getPublicUrl(thumbnailPath)
+
+      // Update project with thumbnail URL
+      await supabase
+        .from('projects')
+        .update({ thumbnail_url: publicUrl.publicUrl })
+        .eq('id', projectId)
+
+      console.log(`[Thumbnail API] Saved thumbnail to project: ${publicUrl.publicUrl}`)
+
+      return NextResponse.json({
+        success: true,
+        imageBase64: `data:image/${format};base64,${frameBase64}`,
+        imageUrl: publicUrl.publicUrl,
+        title,
+        subtitle,
+        metadata: {
+          width,
+          height,
+          format,
+          savedToProject: true,
+        },
+      })
+    }
+
     // Validate we have a source
     if (!projectVideoUrl && !projectFrame) {
       console.error('[Thumbnail API] No video source available')
       return NextResponse.json(
-        { 
+        {
           error: 'No video available for thumbnail generation. Please upload a video to the project first.',
           details: {
             projectId: projectId || null,
