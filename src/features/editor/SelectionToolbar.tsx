@@ -18,8 +18,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 
+// Import types
+import type { CaptionPreset } from "@/shared/types";
+import type { ExtendedCaptionStyle } from "@/shared/types/style";
+
 interface SelectionToolbarProps {
   selectedElementIds: string[];
+  selectedText?: string;
   hasDeletedInSelection: boolean;
   containerRef: React.RefObject<HTMLElement>;
   onDelete: () => void;
@@ -28,6 +33,9 @@ interface SelectionToolbarProps {
   onAddTransition: () => void;
   onRequestAI: () => void;
   onAddCaption: () => void;
+  onApplyCaptionStyle?: (style: ExtendedCaptionStyle, presetName?: string) => void;
+  onSavePreset?: (name: string, style: ExtendedCaptionStyle) => void;
+  customPresets?: CaptionPreset[];
 }
 
 export const SelectionToolbar = memo(function SelectionToolbar({

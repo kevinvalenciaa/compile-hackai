@@ -1,0 +1,221 @@
+/**
+ * Server-side Frame Extraction Utility
+ *
+ * Extracts frames from video files using native FFmpeg (fluent-ffmpeg)
+ * for server-side processing. This is used when processing uploaded files
+ * on the server, as opposed to the client-side FFmpeg WASM version.
+ */
+
+import { writeFile, unlink, mkdir, readFile } from 'fs/promises'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import { nanoid } from 'nanoid'
+import { execSync } from 'child_process'
+import ffmpeg from 'fluent-ffmpeg'
+import ffmpegStaticPath from 'ffmpeg-static'
+
+// Try to find a working FFmpeg path
+function findFFmpegPath(): string | null {
+  // First, try ffmpeg-static
+  if (ffmpegStaticPath) {
+    try {
+      // Verify the binary exists and is executable
+      execSync(`"${ffmpegStaticPath}" -version`, { stdio: 'ignore' })
+      return ffmpegStaticPath
+    } catch {
+      console.warn('ffmpeg-static binary not accessible, trying system FFmpeg')
+    }
+  }
+
+  // Try system FFmpeg
+  try {
+    const systemPath = execSync('which ffmpeg', { encoding: 'utf-8' }).trim()
+    if (systemPath) {
+      execSync(`"${systemPath}" -version`, { stdio: 'ignore' })
+      return systemPath
+    }
+  } catch {
+    console.warn('System FFmpeg not found')
+  }
+
+  // Common FFmpeg locations
+  const commonPaths = [
+    '/opt/homebrew/bin/ffmpeg',
+    '/usr/local/bin/ffmpeg',
+    '/usr/bin/ffmpeg',
+  ]
+
+  for (const path of commonPaths) {
+    try {
+      execSync(`"${path}" -version`, { stdio: 'ignore' })
+      return path
+    } catch {
+      // Continue to next path
+    }
+  }
+
+  return null
+}
+
+// Set FFmpeg path
+const ffmpegPath = findFFmpegPath()
+if (ffmpegPath) {
+  console.log('[ServerFrameExtractor] Using FFmpeg at:', ffmpegPath)
+  ffmpeg.setFfmpegPath(ffmpegPath)
+} else {
+  console.error('[ServerFrameExtractor] No FFmpeg binary found!')
+}
+
+export interface ExtractedFrame {
+  index: number
+  timestampMs: number
+  imageBase64: string
+  width: number
+  height: number
+}
+
+export interface FrameExtractionOptions {
+  frameCount?: number
+  quality?: number
+  maxWidth?: number
+  maxHeight?: number
+}
+
+// FIXED: Higher resolution defaults for better accuracy
+// 1280x720 provides much better detail for font/stroke/shadow detection
+const DEFAULT_OPTIONS: Required<FrameExtractionOptions> = {
+  frameCount: 10,
+  quality: 2,  // Lower number = better quality (1-31 scale, 2 = high quality)
+  maxWidth: 1280,
+  maxHeight: 720,
+}
+
+/**
+ * Get video duration from a file buffer
+ */
+export async function getVideoDurationFromBuffer(buffer: Buffer): Promise<number> {
+  const tempDir = join(tmpdir(), 'compile-style-analysis')
+  await mkdir(tempDir, { recursive: true })
+
+  const inputPath = join(tempDir, `input-${nanoid()}.mp4`)
+
+  try {
+    await writeFile(inputPath, buffer)
+
+    return new Promise<number>((resolve, reject) => {
+      ffmpeg.ffprobe(inputPath, (err, metadata) => {
+        if (err) {
+          reject(err)
+          return
+        }
+
+        const durationSec = metadata.format.duration || 30
+        resolve(Math.round(durationSec * 1000))
+      })
+    })
+  } finally {
+    await unlink(inputPath).catch(() => {})
+  }
+}
+
+/**
+ * Extract frames from a video buffer (server-side)
+ */
+export async function extractFramesFromBuffer(
+  buffer: Buffer,
+  durationMs: number,
+  options: FrameExtractionOptions = {}
+): Promise<ExtractedFrame[]> {
+  const opts = { ...DEFAULT_OPTIONS, ...options }
+
+  const tempDir = join(tmpdir(), 'compile-style-analysis')
+  await mkdir(tempDir, { recursive: true })
+
+  const sessionId = nanoid()
+  const inputPath = join(tempDir, `input-${sessionId}.mp4`)
+  const outputPattern = join(tempDir, `frame-${sessionId}-%03d.jpg`)
+
+  try {
+    // Write input buffer to temp file
+    await writeFile(inputPath, buffer)
+
+    // Calculate frame timestamps (evenly spaced)
+    const interval = durationMs / (opts.frameCount + 1)
+    const frameTimestamps: number[] = []
+
+    for (let i = 1; i <= opts.frameCount; i++) {
+      frameTimestamps.push(Math.round(interval * i))
+    }
+
+    // Extract frames using FFmpeg
+    // Using fps filter to get evenly distributed frames
+    const fps = opts.frameCount / (durationMs / 1000)
+
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg(inputPath)
+        .outputOptions([
+          `-vf fps=${fps.toFixed(4)},scale='min(${opts.maxWidth},iw)':'min(${opts.maxHeight},ih)':force_original_aspect_ratio=decrease`,
+          `-q:v ${opts.quality}`,
+          '-frames:v', opts.frameCount.toString(),
+        ])
+        .output(outputPattern)
+        .on('end', () => resolve())
+        .on('error', (err) => reject(err))
+        .run()
+    })
+
+    // Read extracted frames
+    const frames: ExtractedFrame[] = []
+
+    for (let i = 0; i < opts.frameCount; i++) {
+      const frameNumber = String(i + 1).padStart(3, '0')
+      const framePath = join(tempDir, `frame-${sessionId}-${frameNumber}.jpg`)
+
+      try {
+        const frameData = await readFile(framePath)
+        const base64 = frameData.toString('base64')
+
+        frames.push({
+          index: i,
+          timestampMs: frameTimestamps[i] || Math.round((i + 1) * interval),
+          imageBase64: base64,
+          width: opts.maxWidth,
+          height: opts.maxHeight,
+        })
+
+        // Clean up frame file
+        await unlink(framePath).catch(() => {})
+      } catch {
+        // Frame might not exist if video is shorter than expected
+        console.warn(`Frame ${i} not found, skipping`)
+      }
+    }
+
+    return frames
+  } finally {
+    // Clean up input file
+    await unlink(inputPath).catch(() => {})
+  }
+}
+
+/**
+ * Extract frames from a Blob (server-side)
+ */
+export async function extractFramesFromBlobServer(
+  blob: Blob,
+  durationMs: number,
+  options: FrameExtractionOptions = {}
+): Promise<ExtractedFrame[]> {
+  const arrayBuffer = await blob.arrayBuffer()
+  const buffer = Buffer.from(arrayBuffer)
+  return extractFramesFromBuffer(buffer, durationMs, options)
+}
+
+/**
+ * Get video duration from a Blob (server-side)
+ */
+export async function getVideoDurationFromBlobServer(blob: Blob): Promise<number> {
+  const arrayBuffer = await blob.arrayBuffer()
+  const buffer = Buffer.from(arrayBuffer)
+  return getVideoDurationFromBuffer(buffer)
+}

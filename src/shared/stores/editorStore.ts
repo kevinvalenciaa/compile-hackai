@@ -251,6 +251,10 @@ interface EditorState {
   redo: () => void
   clearHistory: () => void
 
+  // Segment actions (for style application)
+  setSegments: (segments: Segment[]) => void
+  refreshSegments: (projectId: string) => Promise<void>
+
   // Utility
   getClipAtTime: (ms: number) => EditorClipWithTranscript | null
   getWordAtTime: (ms: number) => EditorWord | null
@@ -261,15 +265,20 @@ interface EditorState {
   getBrollSegmentAt: (ms: number) => Segment | null
 }
 
+// Default caption style for NEW projects only
+// IMPORTANT: Cloned styles should use extracted values, NOT these defaults
+// Using 'none' animation to prevent preset behavior from bleeding into cloned styles
 const defaultCaptionStyle: CaptionStyle = {
-  fontFamily: 'Inter, sans-serif',
-  fontSize: 24,
+  fontFamily: 'Inter',
+  fontSize: 28,
   fontWeight: 700,
   color: '#ffffff',
   backgroundColor: 'transparent',
   position: 'bottom',
-  animation: 'highlight',
-  highlightColor: '#3b82f6',
+  // FIXED: Default to 'none' - 'highlight' was causing cloned styles to show blue word animation
+  animation: 'none',
+  // FIXED: No highlight color - prevents blue word highlighting in cloned styles
+  highlightColor: undefined,
 }
 
 export const useEditorStore = create<EditorState>((set, get) => ({
@@ -518,6 +527,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   removeSegment: (segmentId) => {
     const { segments } = get()
     set({ segments: segments.filter(s => s.id !== segmentId) })
+  },
+
+  setSegments: (segments) => {
+    set({ segments: segments.sort((a, b) => a.order_index - b.order_index) })
+  },
+
+  refreshSegments: async (projectId) => {
+    try {
+      const response = await fetch(`/api/projects/${projectId}/segments`)
+      if (!response.ok) {
+        console.error('Failed to fetch segments:', response.statusText)
+        return
+      }
+      const data = await response.json()
+      if (data.segments) {
+        set({ segments: data.segments.sort((a: Segment, b: Segment) => a.order_index - b.order_index) })
+      }
+    } catch (error) {
+      console.error('Error refreshing segments:', error)
+    }
   },
 
   setCaptionsEnabled: (enabled) => set({ captionsEnabled: enabled }),

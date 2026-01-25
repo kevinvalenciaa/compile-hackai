@@ -31,16 +31,18 @@ const LEGACY_CAPTION_PRESETS: Record<string, Partial<CaptionStyle>> = {
     color: '#ffffff',
     backgroundColor: 'transparent',
     position: 'bottom',
+    // This is an EXPLICIT highlight preset - users must opt-in
     animation: 'highlight',
     highlightColor: '#3b82f6',
   },
   tiktok: {
-    fontFamily: 'Inter, sans-serif',
+    fontFamily: 'Inter',
     fontSize: 26,
     fontWeight: 800,
     color: '#ffffff',
     backgroundColor: 'transparent',
     position: 'center',
+    // TikTok style with highlight
     animation: 'highlight',
     highlightColor: '#00f2ea',
   },
@@ -55,15 +57,16 @@ const LEGACY_CAPTION_PRESETS: Record<string, Partial<CaptionStyle>> = {
   },
 }
 
+// FIXED: Default legacy style with 'none' animation to prevent preset behavior
 const DEFAULT_LEGACY_STYLE: CaptionStyle = {
-  fontFamily: 'Inter, sans-serif',
-  fontSize: 24,
+  fontFamily: 'Inter',
+  fontSize: 28,
   fontWeight: 700,
   color: '#ffffff',
   backgroundColor: 'transparent',
   position: 'bottom',
-  animation: 'highlight',
-  highlightColor: '#3b82f6',
+  animation: 'none',
+  highlightColor: undefined,
 }
 
 // Convert ExtendedCaptionStyle to basic CaptionStyle for segment properties
@@ -88,34 +91,42 @@ export async function captionAgent(
 ): Promise<AgentResult> {
   try {
     // Determine style from params
-    const styleKey = params.style?.toLowerCase() || params.query?.toLowerCase() || 'highlight'
+    // FIXED: Default to undefined (use neutral style) instead of 'highlight' preset
+    const styleKey = params.style?.toLowerCase() || params.query?.toLowerCase() || undefined
     
-    // Try to find a system preset first
-    const systemPreset = getPresetByName(styleKey)
+    // Try to find a system preset first (only if styleKey is provided)
+    const systemPreset = styleKey ? getPresetByName(styleKey) : undefined
     
     // Get the extended caption style
     let extendedStyle: ExtendedCaptionStyle
     let presetName: string | undefined
     
     if (systemPreset) {
+      // Use the preset style if explicitly requested
       extendedStyle = { ...systemPreset.style }
       presetName = systemPreset.name
-    } else {
-      // Fall back to legacy presets for backwards compatibility
+    } else if (styleKey) {
+      // Fall back to legacy presets if a specific style was requested
       const legacyPreset = LEGACY_CAPTION_PRESETS[styleKey]
-      extendedStyle = {
-        ...DEFAULT_CAPTION_STYLE,
-        ...(legacyPreset ? {
+      if (legacyPreset) {
+        extendedStyle = {
+          ...DEFAULT_CAPTION_STYLE,
           fontFamily: legacyPreset.fontFamily || DEFAULT_CAPTION_STYLE.fontFamily,
           fontSize: legacyPreset.fontSize || DEFAULT_CAPTION_STYLE.fontSize,
           fontWeight: legacyPreset.fontWeight || DEFAULT_CAPTION_STYLE.fontWeight,
           color: legacyPreset.color || DEFAULT_CAPTION_STYLE.color,
           backgroundColor: legacyPreset.backgroundColor || DEFAULT_CAPTION_STYLE.backgroundColor,
           position: legacyPreset.position || DEFAULT_CAPTION_STYLE.position,
-          animation: (legacyPreset.animation || DEFAULT_CAPTION_STYLE.animation) as ExtendedCaptionStyle['animation'],
-          highlightColor: legacyPreset.highlightColor || DEFAULT_CAPTION_STYLE.highlightColor,
-        } : {}),
+          animation: legacyPreset.animation as ExtendedCaptionStyle['animation'] || 'none',
+          highlightColor: legacyPreset.highlightColor || null,
+        }
+      } else {
+        // Unknown style key - use neutral defaults
+        extendedStyle = { ...DEFAULT_CAPTION_STYLE }
       }
+    } else {
+      // No style specified - use neutral defaults (no preset behavior)
+      extendedStyle = { ...DEFAULT_CAPTION_STYLE }
     }
 
     // Parse additional parameters to override style

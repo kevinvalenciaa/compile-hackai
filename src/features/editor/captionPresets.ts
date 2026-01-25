@@ -178,38 +178,98 @@ export const SYSTEM_CAPTION_PRESETS: CaptionPreset[] = [
 ]
 
 // Default caption style used when no preset is selected
+// IMPORTANT: This is for NEW projects only - cloned styles should NOT use these defaults
+// Using 'none' animation to avoid preset behavior bleeding into cloned styles
 export const DEFAULT_CAPTION_STYLE: ExtendedCaptionStyle = {
-  fontFamily: 'Inter, sans-serif',
-  fontSize: 24,
+  fontFamily: 'Inter',
+  fontSize: 28,
   fontWeight: 700,
   color: '#ffffff',
   strokeColor: null,
   strokeWidth: 0,
   backgroundColor: 'transparent',
   position: 'bottom',
-  animation: 'highlight',
-  highlightColor: '#3b82f6',
+  // FIXED: Default to 'none' - 'highlight' was causing cloned styles to show blue word animation
+  animation: 'none',
+  // FIXED: No highlight color - this was causing cloned styles to show blue word highlighting
+  highlightColor: null,
   letterSpacing: 0,
   textTransform: 'none',
-  shadow: {
-    offsetX: 0,
-    offsetY: 2,
-    blur: 4,
-    color: 'rgba(0, 0, 0, 0.6)',
-  },
+  shadow: null,
   behindSubject: false,
 }
 
-// Font options for the caption style editor
+// Font options for the caption style editor - comprehensive list matching detected fonts
+// This list is used for the font dropdown in the caption style editor
 export const FONT_OPTIONS = [
-  { value: 'Inter, sans-serif', label: 'Inter' },
-  { value: 'Roboto, sans-serif', label: 'Roboto' },
-  { value: 'Montserrat, sans-serif', label: 'Montserrat' },
-  { value: 'Open Sans, sans-serif', label: 'Open Sans' },
-  { value: 'Poppins, sans-serif', label: 'Poppins' },
-  { value: 'Impact, sans-serif', label: 'Impact' },
-  { value: 'Georgia, serif', label: 'Georgia' },
-  { value: 'Courier New, monospace', label: 'Courier New' },
+  // === SANS-SERIF (most common for captions) ===
+  { value: 'Inter', label: 'Inter' },
+  { value: 'Roboto', label: 'Roboto' },
+  { value: 'Montserrat', label: 'Montserrat' },
+  { value: 'Poppins', label: 'Poppins' },
+  { value: 'Open Sans', label: 'Open Sans' },
+  { value: 'Lato', label: 'Lato' },
+  { value: 'Nunito', label: 'Nunito' },
+  { value: 'Work Sans', label: 'Work Sans' },
+  { value: 'DM Sans', label: 'DM Sans' },
+  { value: 'Raleway', label: 'Raleway' },
+  { value: 'Rubik', label: 'Rubik' },
+  { value: 'Source Sans Pro', label: 'Source Sans Pro' },
+  { value: 'Nunito Sans', label: 'Nunito Sans' },
+  { value: 'Space Grotesk', label: 'Space Grotesk' },
+  { value: 'Manrope', label: 'Manrope' },
+  { value: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans' },
+  { value: 'Quicksand', label: 'Quicksand' },
+  { value: 'Josefin Sans', label: 'Josefin Sans' },
+  { value: 'Comfortaa', label: 'Comfortaa' },
+  { value: 'Varela Round', label: 'Varela Round' },
+  { value: 'Mulish', label: 'Mulish' },
+  { value: 'Karla', label: 'Karla' },
+  
+  // === CONDENSED (great for titles) ===
+  { value: 'Oswald', label: 'Oswald' },
+  { value: 'Barlow Condensed', label: 'Barlow Condensed' },
+  { value: 'Roboto Condensed', label: 'Roboto Condensed' },
+  { value: 'Fjalla One', label: 'Fjalla One' },
+  { value: 'League Gothic', label: 'League Gothic' },
+  { value: 'Saira Condensed', label: 'Saira Condensed' },
+  { value: 'Archivo Narrow', label: 'Archivo Narrow' },
+  
+  // === DISPLAY/IMPACT (bold headlines) ===
+  { value: 'Bebas Neue', label: 'Bebas Neue' },
+  { value: 'Anton', label: 'Anton' },
+  { value: 'Bangers', label: 'Bangers' },
+  { value: 'Archivo Black', label: 'Archivo Black' },
+  { value: 'Permanent Marker', label: 'Permanent Marker' },
+  { value: 'Righteous', label: 'Righteous' },
+  { value: 'Black Ops One', label: 'Black Ops One' },
+  { value: 'Titan One', label: 'Titan One' },
+  { value: 'Bungee', label: 'Bungee' },
+  { value: 'Staatliches', label: 'Staatliches' },
+  { value: 'Passion One', label: 'Passion One' },
+  { value: 'Alfa Slab One', label: 'Alfa Slab One' },
+  { value: 'Bowlby One SC', label: 'Bowlby One SC' },
+  
+  // === SERIF (elegant styles) ===
+  { value: 'Playfair Display', label: 'Playfair Display' },
+  { value: 'Merriweather', label: 'Merriweather' },
+  { value: 'Lora', label: 'Lora' },
+  { value: 'Cinzel', label: 'Cinzel' },
+  { value: 'Bodoni Moda', label: 'Bodoni Moda' },
+  { value: 'Abril Fatface', label: 'Abril Fatface' },
+  { value: 'DM Serif Display', label: 'DM Serif Display' },
+  { value: 'Libre Baskerville', label: 'Libre Baskerville' },
+  { value: 'Cormorant Garamond', label: 'Cormorant Garamond' },
+  { value: 'PT Serif', label: 'PT Serif' },
+  { value: 'Source Serif Pro', label: 'Source Serif Pro' },
+  
+  // === SCRIPT/HANDWRITING ===
+  { value: 'Dancing Script', label: 'Dancing Script' },
+  { value: 'Pacifico', label: 'Pacifico' },
+  { value: 'Caveat', label: 'Caveat' },
+  { value: 'Great Vibes', label: 'Great Vibes' },
+  { value: 'Satisfy', label: 'Satisfy' },
+  { value: 'Lobster', label: 'Lobster' },
 ]
 
 // Animation options

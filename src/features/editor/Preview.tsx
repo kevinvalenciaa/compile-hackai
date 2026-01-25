@@ -7,8 +7,151 @@ import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import { Slider } from '@/shared/components/ui/slider'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
-import type { ExtendedCaptionStyle, CaptionAnimationType } from '@/shared/types/style'
+import type { ExtendedCaptionStyle, CaptionAnimationType, TitleOverlayStyle, TitleTextLayer } from '@/shared/types/style'
 import type { CaptionStyle } from '@/shared/types'
+
+// ============================================================================
+// GOOGLE FONTS DYNAMIC LOADING
+// ============================================================================
+
+// Track loaded fonts to avoid duplicate requests
+const loadedFonts = new Set<string>()
+
+// Comprehensive weights for different font types
+// This ensures we load the correct weights for each font from Google Fonts
+const FONT_WEIGHTS_MAP: Record<string, number[]> = {
+  // === DISPLAY FONTS (often only have 400) ===
+  'bebas neue': [400],
+  'anton': [400],
+  'bangers': [400],
+  'permanent marker': [400],
+  'black ops one': [400],
+  'titan one': [400],
+  'bungee': [400],
+  'righteous': [400],
+  'archivo black': [400],
+  'staatliches': [400],
+  'alfa slab one': [400],
+  'fjalla one': [400],
+  'league gothic': [400],
+  'abril fatface': [400],
+  'dm serif display': [400],
+  'pacifico': [400],
+  'satisfy': [400],
+  'great vibes': [400],
+  'lobster': [400],
+  'bowlby one sc': [400],
+  'passion one': [400, 700, 900],
+  
+  // === VARIABLE WEIGHT FONTS ===
+  'inter': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'montserrat': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'poppins': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'raleway': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'work sans': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'nunito': [200, 300, 400, 500, 600, 700, 800, 900],
+  'nunito sans': [200, 300, 400, 500, 600, 700, 800, 900],
+  'oswald': [200, 300, 400, 500, 600, 700],
+  'playfair display': [400, 500, 600, 700, 800, 900],
+  'roboto': [100, 300, 400, 500, 700, 900],
+  'roboto condensed': [300, 400, 700],
+  'open sans': [300, 400, 500, 600, 700, 800],
+  'lato': [100, 300, 400, 700, 900],
+  'source sans pro': [200, 300, 400, 600, 700, 900],
+  'dm sans': [400, 500, 700],
+  'rubik': [300, 400, 500, 600, 700, 800, 900],
+  'barlow condensed': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'merriweather': [300, 400, 700, 900],
+  'lora': [400, 500, 600, 700],
+  'cinzel': [400, 500, 600, 700, 800, 900],
+  'bodoni moda': [400, 500, 600, 700, 800, 900],
+  'space grotesk': [300, 400, 500, 600, 700],
+  'manrope': [200, 300, 400, 500, 600, 700, 800],
+  'plus jakarta sans': [200, 300, 400, 500, 600, 700, 800],
+  'quicksand': [300, 400, 500, 600, 700],
+  'josefin sans': [100, 200, 300, 400, 500, 600, 700],
+  'dancing script': [400, 500, 600, 700],
+  'caveat': [400, 500, 600, 700],
+  'comfortaa': [300, 400, 500, 600, 700],
+  'varela round': [400],
+  'mulish': [200, 300, 400, 500, 600, 700, 800, 900],
+  'karla': [200, 300, 400, 500, 600, 700, 800],
+  'libre baskerville': [400, 700],
+  'cormorant garamond': [300, 400, 500, 600, 700],
+  'pt serif': [400, 700],
+  'source serif pro': [200, 300, 400, 600, 700, 900],
+}
+
+/**
+ * Load a Google Font dynamically
+ * @param fontFamily - The font family name (e.g., "Playfair Display", "Montserrat")
+ * @param weights - Array of weights to load (defaults to common weights)
+ */
+function loadGoogleFont(fontFamily: string, weights?: number[]): void {
+  // Skip if already loaded or a system font
+  if (loadedFonts.has(fontFamily)) return
+  const systemFonts = ['system-ui', 'sans-serif', 'serif', 'monospace', 'Arial', 'Helvetica', 'Times New Roman', 'Impact']
+  if (systemFonts.some(sf => fontFamily.toLowerCase().includes(sf.toLowerCase()))) return
+
+  // Clean font family name (remove fallback fonts like ", sans-serif")
+  const cleanFamily = fontFamily.split(',')[0].trim()
+  if (loadedFonts.has(cleanFamily)) return
+
+  // Mark as loaded (even before load completes to prevent duplicate requests)
+  loadedFonts.add(fontFamily)
+  loadedFonts.add(cleanFamily)
+
+  // Determine weights to load based on font type
+  const fontKey = cleanFamily.toLowerCase()
+  const weightsToLoad = weights || FONT_WEIGHTS_MAP[fontKey] || [400, 500, 600, 700, 800, 900]
+
+  // Create the Google Fonts URL
+  const encodedFamily = encodeURIComponent(cleanFamily)
+  const weightString = weightsToLoad.join(';')
+  const url = `https://fonts.googleapis.com/css2?family=${encodedFamily}:wght@${weightString}&display=swap`
+
+  // Check if link already exists
+  const existingLink = document.querySelector(`link[href*="${encodeURIComponent(cleanFamily)}"]`)
+  if (existingLink) return
+
+  // Create and append the link element
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = url
+  link.crossOrigin = 'anonymous'
+  document.head.appendChild(link)
+
+  console.log(`[Preview] Loading Google Font: ${cleanFamily}`)
+}
+
+/**
+ * Hook to load fonts from caption and title overlay styles
+ */
+function useFontLoader(
+  captionStyle: ExtendedCaptionStyle | null,
+  titleOverlay: TitleOverlayStyle | null
+): void {
+  useEffect(() => {
+    const fontsToLoad = new Set<string>()
+
+    // Collect fonts from caption style
+    if (captionStyle?.fontFamily) {
+      fontsToLoad.add(captionStyle.fontFamily)
+    }
+
+    // Collect fonts from title overlay layers
+    if (titleOverlay?.layers) {
+      for (const layer of titleOverlay.layers) {
+        if (layer.fontFamily) {
+          fontsToLoad.add(layer.fontFamily)
+        }
+      }
+    }
+
+    // Load all fonts
+    fontsToLoad.forEach(font => loadGoogleFont(font))
+  }, [captionStyle, titleOverlay])
+}
 
 // Caption Overlay Component with extended styling support
 interface CaptionOverlayProps {
@@ -33,6 +176,37 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const defaultPaddingX = 20
   const defaultPaddingY = 12
 
+  // TRUE PRECISION MODE: Scale font size based on container dimensions
+  // Uses TRUE precision measurements when available for 1:1 accuracy
+  // NO clamping or rounding - exact values preserved
+  const getScaledFontSize = useCallback(() => {
+    const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
+    const sourceHeight = activeStyle.sourceVideoHeight || 
+      activeStyle.precision?.sourceFrame?.height || 720
+    
+    // PRIORITY 1: Use TRUE precision font height if available
+    if (activeStyle.precision?.font?.heightPixels && sourceHeight > 0) {
+      const scaleFactor = containerHeight / sourceHeight
+      // Preserve sub-pixel precision - NO rounding
+      return activeStyle.precision.font.heightPixels * scaleFactor
+    }
+    
+    // PRIORITY 2: Use precision sizePercent if available
+    if (activeStyle.precision?.font?.sizePercent && activeStyle.precision.font.sizePercent > 0) {
+      return containerHeight * activeStyle.precision.font.sizePercent / 100
+    }
+    
+    // PRIORITY 3: Use fontSizePercent for scaling
+    if (activeStyle.fontSizePercent && activeStyle.fontSizePercent > 0) {
+      // Calculate font size as percentage of container height
+      return containerHeight * activeStyle.fontSizePercent / 100
+    }
+    
+    // PRIORITY 4: Scale the extracted fontSize proportionally
+    const scaleFactor = containerHeight / sourceHeight
+    return activeStyle.fontSize * scaleFactor
+  }, [activeStyle.fontSize, activeStyle.fontSizePercent, activeStyle.sourceVideoHeight, activeStyle.precision?.font?.heightPixels, activeStyle.precision?.font?.sizePercent, activeStyle.precision?.sourceFrame?.height, containerRef])
+
   // Interaction state
   const [isHovered, setIsHovered] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -48,45 +222,128 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const initialPadding = useRef({ x: defaultPaddingX, y: defaultPaddingY })
   const resizeHandle = useRef<string | null>(null)
 
+  // IMPROVED: Use scaled font size based on container
+  const scaledFontSize = getScaledFontSize()
+
   // Sync values with style changes
   useEffect(() => {
-    setCurrentFontSize(activeStyle.fontSize)
+    setCurrentFontSize(scaledFontSize)
     setCurrentPaddingX(activeStyle.paddingX ?? defaultPaddingX)
     setCurrentPaddingY(activeStyle.paddingY ?? defaultPaddingY)
-  }, [activeStyle.fontSize, activeStyle.paddingX, activeStyle.paddingY])
+  }, [scaledFontSize, activeStyle.paddingX, activeStyle.paddingY])
 
-  // Get custom offset from style or use defaults based on position
-  const getDefaultOffset = () => {
+  // TRUE PRECISION MODE: Get position offset using EXACT precision data when available
+  // Returns position as 0-1 values with anchor information - NO hardcoded fallbacks when precision exists
+  const getPositionOffset = () => {
+    // Priority 1: Use positionPercent if available (most accurate)
+    if (activeStyle.precision?.positionPercent) {
+      const anchor = activeStyle.precision.anchor || { x: 'center', y: 'middle' }
+      return { 
+        x: activeStyle.precision.positionPercent.x / 100,  // Convert 0-100 to 0-1
+        y: activeStyle.precision.positionPercent.y / 100,  // Convert 0-100 to 0-1
+        anchor,
+        hasPrecision: true,
+      }
+    }
+    
+    // Priority 2: Use precision bounding box with anchor for pixel-perfect positioning
+    if (activeStyle.precision?.boundingBox) {
+      // Get actual source dimensions from precision data
+      const sourceWidth = activeStyle.sourceVideoWidth || 
+        activeStyle.precision?.sourceFrame?.width || 
+        1920
+      const sourceHeight = activeStyle.sourceVideoHeight || 
+        activeStyle.precision?.sourceFrame?.height || 
+        1080
+      
+      const bb = activeStyle.precision.boundingBox
+      const anchor = activeStyle.precision.anchor || { x: 'center', y: 'middle' }
+      
+      // Calculate position based on anchor point
+      let x: number
+      let y: number
+      
+      // X position - use sub-pixel data if available
+      if (anchor.x === 'left') {
+        x = (bb.x + (bb.xSubPixel || 0)) / sourceWidth
+      } else if (anchor.x === 'right') {
+        x = (bb.x + bb.width + (bb.xSubPixel || 0)) / sourceWidth
+      } else {
+        x = (bb.x + bb.width / 2 + (bb.xSubPixel || 0)) / sourceWidth
+      }
+      
+      // Y position - use sub-pixel data if available
+      if (anchor.y === 'top') {
+        y = (bb.y + (bb.ySubPixel || 0)) / sourceHeight
+      } else if (anchor.y === 'bottom' || anchor.y === 'baseline') {
+        y = (bb.y + bb.height + (bb.ySubPixel || 0)) / sourceHeight
+      } else {
+        y = (bb.y + bb.height / 2 + (bb.ySubPixel || 0)) / sourceHeight
+      }
+      
+      return { 
+        x, 
+        y,
+        anchor,
+        hasPrecision: true,
+      }
+    }
+    
+    // Priority 3: Use customOffsetX/customOffsetY if set (from style extraction)
+    if (activeStyle.customOffsetX !== undefined || activeStyle.customOffsetY !== undefined) {
+      return {
+        x: activeStyle.customOffsetX ?? 0.5,
+        y: activeStyle.customOffsetY ?? 0.85,
+        anchor: { x: 'center' as const, y: 'middle' as const },
+        hasPrecision: true,  // Mark as precision since we have extracted values
+      }
+    }
+    
+    // Priority 4: Convert position category to offset values (only when NO precision data)
     const position = activeStyle.position || 'bottom'
-    let y = 0.88 // bottom default
-    if (position === 'top') y = 0.1
-    else if (position === 'center') y = 0.5
-    return { x: 0.5, y }
+    switch (position) {
+      case 'top':
+        return { x: 0.5, y: 0.12, anchor: { x: 'center' as const, y: 'middle' as const }, hasPrecision: false }
+      case 'center':
+        return { x: 0.5, y: 0.5, anchor: { x: 'center' as const, y: 'middle' as const }, hasPrecision: false }
+      case 'bottom':
+      default:
+        return { x: 0.5, y: 0.85, anchor: { x: 'center' as const, y: 'middle' as const }, hasPrecision: false }
+    }
   }
 
-  const customOffset = {
-    x: activeStyle.customOffsetX ?? getDefaultOffset().x,
-    y: activeStyle.customOffsetY ?? getDefaultOffset().y,
+  const customOffset = getPositionOffset()
+
+  // PRECISION MODE: Use anchor-aware positioning for 1:1 accuracy
+  // Different anchor points require different CSS transforms
+  const getTransformForAnchor = (anchor: { x: 'left' | 'center' | 'right'; y: 'top' | 'middle' | 'bottom' | 'baseline' }) => {
+    // Calculate transform based on anchor
+    let translateX = '-50%' // default center
+    let translateY = '-50%' // default middle
+    
+    if (anchor.x === 'left') translateX = '0%'
+    else if (anchor.x === 'right') translateX = '-100%'
+    
+    if (anchor.y === 'top') translateY = '0%'
+    else if (anchor.y === 'bottom' || anchor.y === 'baseline') translateY = '-100%'
+    
+    return `translate(${translateX}, ${translateY})`
   }
 
-  // Compute position based on custom offset or fall back to position preset
-  const hasCustomPosition = activeStyle.customOffsetX !== undefined || activeStyle.customOffsetY !== undefined
-  const positionStyle: React.CSSProperties = hasCustomPosition || isDragging
+  // Calculate position style with precision anchor support
+  const positionStyle: React.CSSProperties = isDragging
     ? {
-        left: `${((isDragging ? dragOffset.x : customOffset.x)) * 100}%`,
-        top: `${((isDragging ? dragOffset.y : customOffset.y)) * 100}%`,
+        left: `${dragOffset.x * 100}%`,
+        top: `${dragOffset.y * 100}%`,
         transform: 'translate(-50%, -50%)',
       }
-    : (() => {
-        const position = activeStyle.position || defaultStyle.position || 'bottom'
-        return {
-          bottom: position === 'bottom' ? '12%' : undefined,
-          top: position === 'top' ? '10%' : position === 'center' ? '50%' : undefined,
-          transform: position === 'center' ? 'translateY(-50%)' : undefined,
-          left: '50%',
-          ...(position !== 'center' && { transform: 'translateX(-50%)' }),
-        }
-      })()
+    : {
+        left: `${customOffset.x * 100}%`,
+        top: `${customOffset.y * 100}%`,
+        transform: customOffset.anchor 
+          ? getTransformForAnchor(customOffset.anchor)
+          : 'translate(-50%, -50%)',
+      }
 
   // Handle drag start
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -212,40 +469,81 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const isInteracting = isDragging || isResizing
   const showControls = isHovered || isInteracting
 
-  // Compute text shadow from extended style
+  // PRECISION MODE: Compute text shadow using precision data when available
+  // IMPORTANT: Only apply shadows that are explicitly set - no heavy defaults
   const getTextShadow = (style: ExtendedCaptionStyle): string => {
     const shadows: string[] = []
     
+    // Use precision stroke data if available
+    const strokeWidth = style.precision?.stroke?.widthPixels ?? style.strokeWidth
+    const strokeColor = style.precision?.stroke?.color ?? style.strokeColor
+    
     // Add stroke effect using text-shadow technique (for broader browser support)
-    if (style.strokeColor && style.strokeWidth > 0) {
-      const sw = style.strokeWidth
+    if (strokeColor && strokeWidth > 0) {
+      // Scale stroke width based on container vs source ratio for 1:1 appearance
+      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
+      const sourceHeight = style.sourceVideoHeight || 720
+      const scaleFactor = containerHeight / sourceHeight
+      const scaledStroke = strokeWidth * scaleFactor
+      
+      const sw = scaledStroke
       // Create stroke effect with multiple shadows
       shadows.push(
-        `${sw}px 0 0 ${style.strokeColor}`,
-        `${-sw}px 0 0 ${style.strokeColor}`,
-        `0 ${sw}px 0 ${style.strokeColor}`,
-        `0 ${-sw}px 0 ${style.strokeColor}`,
-        `${sw}px ${sw}px 0 ${style.strokeColor}`,
-        `${-sw}px ${sw}px 0 ${style.strokeColor}`,
-        `${sw}px ${-sw}px 0 ${style.strokeColor}`,
-        `${-sw}px ${-sw}px 0 ${style.strokeColor}`
+        `${sw}px 0 0 ${strokeColor}`,
+        `${-sw}px 0 0 ${strokeColor}`,
+        `0 ${sw}px 0 ${strokeColor}`,
+        `0 ${-sw}px 0 ${strokeColor}`,
+        `${sw}px ${sw}px 0 ${strokeColor}`,
+        `${-sw}px ${sw}px 0 ${strokeColor}`,
+        `${sw}px ${-sw}px 0 ${strokeColor}`,
+        `${-sw}px ${-sw}px 0 ${strokeColor}`
       )
     }
     
-    // Add drop shadow
-    if (style.shadow) {
+    // Use precision shadow data if available
+    const precisionShadow = style.precision?.shadow
+    if (precisionShadow) {
+      // Scale shadow values based on container vs source ratio
+      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
+      const sourceHeight = style.sourceVideoHeight || 720
+      const scaleFactor = containerHeight / sourceHeight
+      
       shadows.push(
-        `${style.shadow.offsetX}px ${style.shadow.offsetY}px ${style.shadow.blur}px ${style.shadow.color}`
+        `${precisionShadow.offsetXPixels * scaleFactor}px ${precisionShadow.offsetYPixels * scaleFactor}px ${precisionShadow.blurRadiusPixels * scaleFactor}px ${precisionShadow.color}`
+      )
+    } else if (style.shadow) {
+      // Use legacy shadow data
+      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
+      const sourceHeight = style.sourceVideoHeight || 720
+      const scaleFactor = containerHeight / sourceHeight
+      
+      shadows.push(
+        `${style.shadow.offsetX * scaleFactor}px ${style.shadow.offsetY * scaleFactor}px ${style.shadow.blur * scaleFactor}px ${style.shadow.color}`
       )
     }
     
-    return shadows.length > 0 ? shadows.join(', ') : '0 2px 8px rgba(0,0,0,0.9)'
+    // Only return a subtle default shadow if no stroke/shadow is set
+    // This provides minimal readability without looking like a background
+    if (shadows.length === 0) {
+      // Very subtle shadow for readability - NOT a heavy blur
+      return '1px 1px 2px rgba(0,0,0,0.5), -1px -1px 2px rgba(0,0,0,0.3)'
+    }
+    
+    return shadows.join(', ')
   }
 
-  // Get background color
-  const backgroundColor = activeStyle.backgroundColor !== 'transparent'
-    ? activeStyle.backgroundColor
-    : 'rgba(0, 0, 0, 0.75)'
+  // Get background color - respect transparent when set (no forced fallback)
+  // CRITICAL: Only use actual backgroundColor if it's a valid, visible color
+  // Never force a default background - transparent means NO background
+  const rawBg = activeStyle.backgroundColor
+  const isTransparentBackground = !rawBg || 
+    rawBg === 'transparent' || 
+    rawBg === 'none' || 
+    rawBg === 'null' ||
+    rawBg === '' ||
+    rawBg === 'rgba(0,0,0,0)' ||
+    rawBg === 'rgba(0, 0, 0, 0)'
+  const backgroundColor = isTransparentBackground ? 'transparent' : rawBg
 
   return (
     <div
@@ -360,47 +658,62 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
       )}
 
       <div
-        className="rounded-xl"
+        className={backgroundColor !== 'transparent' ? 'rounded-xl' : ''}
         style={{
           fontFamily: activeStyle.fontFamily,
           fontSize: isResizing ? currentFontSize : activeStyle.fontSize,
           fontWeight: activeStyle.fontWeight as number,
-          backgroundColor,
+          // Only apply background if explicitly set (not transparent)
+          backgroundColor: backgroundColor !== 'transparent' ? backgroundColor : undefined,
           letterSpacing: activeStyle.letterSpacing || 0,
           textTransform: activeStyle.textTransform || 'none',
-          paddingLeft: currentPaddingX,
-          paddingRight: currentPaddingX,
-          paddingTop: currentPaddingY,
-          paddingBottom: currentPaddingY,
+          // Only apply padding if there's a visible background
+          paddingLeft: backgroundColor !== 'transparent' ? currentPaddingX : 0,
+          paddingRight: backgroundColor !== 'transparent' ? currentPaddingX : 0,
+          paddingTop: backgroundColor !== 'transparent' ? currentPaddingY : 0,
+          paddingBottom: backgroundColor !== 'transparent' ? currentPaddingY : 0,
           transition: isInteracting ? 'none' : 'all 0.15s ease-out',
           boxShadow: isInteracting ? '0 4px 20px rgba(0,0,0,0.3)' : undefined,
         }}
       >
         {captionPhrase.words.map((word, idx) => {
           const wordStyle = word.style || activeStyle
-          const animation = wordStyle.animation || 'highlight'
+          // FIXED: Don't default to 'highlight' - use the actual extracted animation
+          // 'none' means no animation effects should be applied
+          const animation = wordStyle.animation || 'none'
           const animationStyles = getAnimationStyle(animation, word.isCurrent)
           
-          // Determine color based on animation type and current state
-          let wordColor = wordStyle.color
-          if (animation === 'highlight' && word.isCurrent && wordStyle.highlightColor) {
+          // PRECISION MODE: Use precision color data when available
+          // FIXED: Only apply highlight color if the animation is explicitly 'highlight'
+          // and a highlightColor was specifically extracted from the source video
+          let wordColor: string = wordStyle.precision?.colors?.primary || wordStyle.color || '#ffffff'
+          const hasHighlightColor = wordStyle.highlightColor && wordStyle.highlightColor !== 'null'
+          const shouldHighlight = animation === 'highlight' && word.isCurrent && hasHighlightColor
+          if (shouldHighlight && wordStyle.highlightColor) {
             wordColor = wordStyle.highlightColor
           }
+
+          // Get scaled font size for this word
+          const scaledFontSize = getScaledFontSize()
 
           return (
             <span
               key={idx}
               style={{
-                color: word.isCurrent && animation === 'highlight'
-                  ? wordStyle.highlightColor || '#3b82f6'
-                  : wordColor,
-                fontWeight: word.isCurrent ? Math.min((wordStyle.fontWeight as number) + 100, 900) : wordStyle.fontWeight as number,
+                // PRECISION: Use precision color if available
+                color: wordColor,
+                // FIXED: Don't increase font weight for current word unless animation requires it
+                fontWeight: (animation === 'highlight' || animation === 'pop') && word.isCurrent 
+                  ? Math.min((wordStyle.fontWeight as number) + 100, 1000) 
+                  : wordStyle.fontWeight as number,
                 textShadow: getTextShadow(wordStyle),
                 letterSpacing: wordStyle.letterSpacing,
                 textTransform: wordStyle.textTransform,
-                transition: 'color 0.1s, font-weight 0.1s, transform 0.2s',
+                transition: animation !== 'none' ? 'color 0.1s, font-weight 0.1s, transform 0.2s' : undefined,
                 display: 'inline-block',
                 marginRight: idx < captionPhrase.words.length - 1 ? '0.3em' : 0,
+                // Apply scaled font size from precision data
+                fontSize: scaledFontSize,
                 ...animationStyles,
               }}
             >
@@ -441,6 +754,110 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   )
 }
 
+// Title Overlay Component for layered thematic text like "PART TIME CREATOR"
+interface TitleOverlayProps {
+  titleOverlay: TitleOverlayStyle
+  containerRef: React.RefObject<HTMLDivElement | null>
+}
+
+function TitleOverlay({ titleOverlay, containerRef }: TitleOverlayProps) {
+  // Get position styles
+  const getPositionStyle = (): React.CSSProperties => {
+    const position = titleOverlay.position || 'top'
+    const customX = titleOverlay.customOffsetX
+    const customY = titleOverlay.customOffsetY
+
+    if (customX !== undefined || customY !== undefined) {
+      return {
+        left: `${(customX ?? 0.5) * 100}%`,
+        top: `${(customY ?? (position === 'top' ? 0.15 : position === 'bottom' ? 0.85 : 0.5)) * 100}%`,
+        transform: 'translate(-50%, -50%)',
+      }
+    }
+
+    return {
+      left: '50%',
+      transform: 'translateX(-50%)',
+      top: position === 'top' ? '15%' : position === 'center' ? '50%' : undefined,
+      bottom: position === 'bottom' ? '15%' : undefined,
+    }
+  }
+
+  // Get text shadow for a layer
+  // IMPORTANT: Only apply shadows that are explicitly set - no heavy defaults
+  const getTextShadow = (layer: TitleTextLayer): string => {
+    const shadows: string[] = []
+
+    // Add stroke effect
+    if (layer.strokeColor && layer.strokeWidth > 0) {
+      const sw = layer.strokeWidth
+      shadows.push(
+        `${sw}px 0 0 ${layer.strokeColor}`,
+        `${-sw}px 0 0 ${layer.strokeColor}`,
+        `0 ${sw}px 0 ${layer.strokeColor}`,
+        `0 ${-sw}px 0 ${layer.strokeColor}`,
+        `${sw}px ${sw}px 0 ${layer.strokeColor}`,
+        `${-sw}px ${sw}px 0 ${layer.strokeColor}`,
+        `${sw}px ${-sw}px 0 ${layer.strokeColor}`,
+        `${-sw}px ${-sw}px 0 ${layer.strokeColor}`
+      )
+    }
+
+    // Add drop shadow ONLY if explicitly set
+    if (layer.shadow) {
+      shadows.push(
+        `${layer.shadow.offsetX}px ${layer.shadow.offsetY}px ${layer.shadow.blur}px ${layer.shadow.color}`
+      )
+    }
+
+    // Only return a subtle default shadow if no stroke/shadow is set
+    if (shadows.length === 0) {
+      return '1px 1px 2px rgba(0,0,0,0.5), -1px -1px 2px rgba(0,0,0,0.3)'
+    }
+
+    return shadows.join(', ')
+  }
+
+  if (titleOverlay.layers.length === 0) return null
+
+  // Only show background if explicitly set and not transparent
+  const showBackground = titleOverlay.backgroundColor &&
+    titleOverlay.backgroundColor !== 'transparent' &&
+    titleOverlay.backgroundColor !== 'none'
+
+  return (
+    <div
+      className="absolute flex flex-col items-center text-center pointer-events-none"
+      style={{
+        ...getPositionStyle(),
+        backgroundColor: showBackground ? titleOverlay.backgroundColor : 'transparent',
+        padding: `${titleOverlay.paddingY}px ${titleOverlay.paddingX}px`,
+        borderRadius: showBackground ? 8 : 0,
+        zIndex: 50,
+      }}
+    >
+      {titleOverlay.layers.map((layer, index) => (
+        <div
+          key={index}
+          style={{
+            fontFamily: layer.fontFamily,
+            fontSize: layer.fontSize,
+            fontWeight: layer.fontWeight as number,
+            color: layer.color,
+            letterSpacing: layer.letterSpacing,
+            textTransform: layer.textTransform,
+            textShadow: getTextShadow(layer),
+            lineHeight: layer.lineHeight,
+            marginTop: index > 0 ? -4 : 0, // Tight line spacing for title overlays
+          }}
+        >
+          {layer.text}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -460,6 +877,7 @@ export function Preview() {
     elements,
     globalCaptionStyle,
     updateSegment,
+    project,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -467,6 +885,116 @@ export function Preview() {
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
   const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
+
+  // Get color grading and title overlay from project settings (applied by style cloning)
+  const { colorGrading, appliedTitleOverlay } = useMemo(() => {
+    const settings = project?.settings as {
+      colorGrading?: {
+        brightness: number
+        contrast: number
+        saturation: number
+        temperature: number
+        intensity: number
+      }
+      titleOverlay?: TitleOverlayStyle
+    } | null
+    return {
+      colorGrading: settings?.colorGrading || null,
+      appliedTitleOverlay: settings?.titleOverlay || null,
+    }
+  }, [project?.settings])
+
+  // Generate CSS filter string from color grading settings
+  const colorGradingFilter = useMemo(() => {
+    if (!colorGrading) return 'none'
+
+    const intensity = colorGrading.intensity ?? 1.0
+    const filters: string[] = []
+
+    // Brightness: -100 to 100 maps to 0.5 to 1.5
+    if (colorGrading.brightness !== 0) {
+      const brightness = 1 + (colorGrading.brightness / 100) * 0.5 * intensity
+      filters.push(`brightness(${brightness.toFixed(2)})`)
+    }
+
+    // Contrast: -100 to 100 maps to 0.5 to 1.5
+    if (colorGrading.contrast !== 0) {
+      const contrast = 1 + (colorGrading.contrast / 100) * 0.5 * intensity
+      filters.push(`contrast(${contrast.toFixed(2)})`)
+    }
+
+    // Saturation: -100 to 100 maps to 0 to 2
+    if (colorGrading.saturation !== 0) {
+      const saturation = 1 + (colorGrading.saturation / 100) * intensity
+      filters.push(`saturate(${saturation.toFixed(2)})`)
+    }
+
+    // Temperature: -100 to 100 - warm (orange) or cool (blue) using sepia + hue-rotate
+    if (colorGrading.temperature !== 0) {
+      const temp = colorGrading.temperature * intensity
+      if (temp > 0) {
+        // Warm - add sepia and slight orange hue
+        const sepiaAmount = (temp / 100) * 0.3
+        filters.push(`sepia(${sepiaAmount.toFixed(2)})`)
+        filters.push(`hue-rotate(-10deg)`)
+      } else {
+        // Cool - shift toward blue
+        const hueShift = (temp / 100) * 30 // -30 degrees toward blue
+        filters.push(`hue-rotate(${hueShift.toFixed(0)}deg)`)
+        // Slight desaturation for cool effect
+        const coolSat = 1 + (temp / 100) * 0.15
+        filters.push(`saturate(${coolSat.toFixed(2)})`)
+      }
+    }
+
+    return filters.length > 0 ? filters.join(' ') : 'none'
+  }, [colorGrading])
+
+  // Get applied caption style from project settings for font loading
+  const appliedCaptionStyle = useMemo(() => {
+    const settings = project?.settings as {
+      captionStyle?: ExtendedCaptionStyle
+    } | null
+    return settings?.captionStyle || null
+  }, [project?.settings])
+
+  // Collect all fonts from segments and load them
+  useEffect(() => {
+    const fontsToLoad = new Set<string>()
+
+    // Get fonts from project settings
+    if (appliedCaptionStyle?.fontFamily) {
+      fontsToLoad.add(appliedCaptionStyle.fontFamily)
+    }
+    if (globalCaptionStyle?.fontFamily) {
+      fontsToLoad.add(globalCaptionStyle.fontFamily)
+    }
+
+    // Get fonts from title overlay layers
+    if (appliedTitleOverlay?.layers) {
+      for (const layer of appliedTitleOverlay.layers) {
+        if (layer.fontFamily) {
+          fontsToLoad.add(layer.fontFamily)
+        }
+      }
+    }
+
+    // Get fonts from all caption segments
+    for (const segment of segments) {
+      if (segment.type === 'caption' && segment.properties.captionStyle) {
+        const style = segment.properties.captionStyle as ExtendedCaptionStyle
+        if (style.fontFamily) {
+          fontsToLoad.add(style.fontFamily)
+        }
+      }
+    }
+
+    // Load all collected fonts
+    fontsToLoad.forEach(font => loadGoogleFont(font))
+  }, [appliedCaptionStyle, globalCaptionStyle, appliedTitleOverlay, segments])
+
+  // Also load fonts via the hook (for initial load)
+  useFontLoader(appliedCaptionStyle || globalCaptionStyle, appliedTitleOverlay)
 
   // B-roll overlay state
   const brollVideoRef = useRef<HTMLVideoElement>(null)
@@ -1033,6 +1561,7 @@ export function Preview() {
               ref={videoRef}
               src={currentClipInfo.url}
               className="max-h-full max-w-full object-contain"
+              style={{ filter: colorGradingFilter }}
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
               onLoadStart={() => {
@@ -1046,7 +1575,7 @@ export function Preview() {
                 const clipName = getClipAtTime(playheadPosition)?.clip.file_name || 'Unknown'
                 const isMovFile = clipName.toLowerCase().endsWith('.mov')
                 const errorMessage = video.error?.message || 'Failed to decode media'
-                const userMessage = isMovFile 
+                const userMessage = isMovFile
                   ? `Cannot play "${clipName}" - MOV files uploaded before conversion fix need to be re-uploaded`
                   : errorMessage
                 setVideoError(userMessage)
@@ -1062,7 +1591,7 @@ export function Preview() {
                 ref={brollVideoRef}
                 src={currentBrollSegment.properties.brollUrl}
                 className="absolute inset-0 w-full h-full object-contain transition-opacity duration-300 pointer-events-none"
-                style={{ opacity: brollOpacity }}
+                style={{ opacity: brollOpacity, filter: colorGradingFilter }}
                 muted
                 playsInline
                 onLoadStart={() => setIsBrollLoading(true)}
@@ -1102,8 +1631,16 @@ export function Preview() {
               </div>
             )}
 
-            {/* Caption overlay - only shows for segments with explicit caption styles */}
-            {currentCaptionSegment && captionPhrase && (
+            {/* Title overlay - for layered thematic text styles */}
+            {appliedTitleOverlay && appliedTitleOverlay.layers.length > 0 && (
+              <TitleOverlay
+                titleOverlay={appliedTitleOverlay}
+                containerRef={videoContainerRef}
+              />
+            )}
+
+            {/* Caption overlay - only shows for segments with explicit caption styles (word-by-word) */}
+            {!appliedTitleOverlay && currentCaptionSegment && captionPhrase && (
               <CaptionOverlay
                 captionPhrase={captionPhrase}
                 defaultStyle={captionStyle}
