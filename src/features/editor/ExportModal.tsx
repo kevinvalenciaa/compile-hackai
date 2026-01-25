@@ -284,20 +284,57 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     try {
       const supabase = createClient()
 
-      // Get source video URL
-      const firstClip = clips[0]
-      let sourceVideoUrl = firstClip.localUrl
+      setProgress({ stage: 'preparing', progress: 2, message: 'Getting video URLs...', eta: null })
 
-      if (!sourceVideoUrl) {
-        setProgress({ stage: 'preparing', progress: 2, message: 'Getting video URL...', eta: null })
-        const { data, error: urlError } = await supabase.storage
-          .from('videos')
-          .createSignedUrl(firstClip.clip.file_path, 3600)
+      // Get effective time ranges grouped by clip (like standard export does)
+      const effectiveRanges = getEffectiveTimeRanges()
+      const rangesByClip = new Map<string, Array<{ startMs: number; endMs: number }>>()
+      for (const range of effectiveRanges) {
+        const existing = rangesByClip.get(range.clipId) || []
+        existing.push({ startMs: range.startMs, endMs: range.endMs })
+        rangesByClip.set(range.clipId, existing)
+      }
 
-        if (urlError || !data?.signedUrl) {
-          throw new Error('Failed to get video URL for export')
+      // Build per-clip video segments with URLs and global offsets
+      // Global offset is needed for caption timestamp remapping
+      const clipSegments: Array<{ clipId: string; url: string; ranges: Array<{ startMs: number; endMs: number }>; globalOffsetMs: number }> = []
+      let cumulativeOffset = 0
+
+      for (const c of clips) {
+        const ranges = rangesByClip.get(c.clip.id) || []
+        const clipDuration = c.clip.duration_ms || 0
+
+        if (ranges.length > 0) {
+          let url = c.localUrl
+          if (!url) {
+            const { data, error } = await supabase.storage
+              .from('videos')
+              .createSignedUrl(c.clip.file_path, 3600)
+
+            if (error || !data?.signedUrl) {
+              throw new Error(`Failed to get video URL for clip ${c.clip.id}`)
+            }
+            url = data.signedUrl
+          }
+
+          clipSegments.push({
+            clipId: c.clip.id,
+            url,
+            ranges,
+            globalOffsetMs: cumulativeOffset,
+          })
         }
-        sourceVideoUrl = data.signedUrl
+
+        cumulativeOffset += clipDuration
+      }
+
+      console.log('[ExportModal] Clip segments for export:', clipSegments.length, 'clips')
+      console.log('[ExportModal] Total ranges:', effectiveRanges.length)
+
+      // Use first clip URL as primary source (for backwards compatibility)
+      const sourceVideoUrl = clipSegments[0]?.url
+      if (!sourceVideoUrl) {
+        throw new Error('No video clips with valid ranges found')
       }
 
       setProgress({ stage: 'preparing', progress: 5, message: 'Building caption segments...', eta: null })
@@ -312,6 +349,13 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       // Get style and color grading
       const baseStyle = getEffectiveCaptionStyle()
       const colorGrading = getColorGradingSettings()
+
+      console.log('[ExportModal] Caption style from getEffectiveCaptionStyle():', JSON.stringify({
+        fontFamily: baseStyle.fontFamily,
+        fontSize: baseStyle.fontSize,
+        fontSizePercent: baseStyle.fontSizePercent,
+        precision: baseStyle.precision,
+      }, null, 2))
 
       // Resolution mapping
       const resolution = options.resolution === '1080p'
@@ -359,10 +403,11 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           lutCubeData: colorGrading.lutCubeData,
           lutSize: colorGrading.lutSize,
         } : undefined,
-        // Include trim ranges to exclude deleted sections from export
-        trimRanges: getEffectiveTimeRanges().map(range => ({
-          startMs: range.startMs,
-          endMs: range.endMs,
+        // Include per-clip video segments with their time ranges and global offsets
+        clipSegments: clipSegments.map(cs => ({
+          url: cs.url,
+          ranges: cs.ranges,
+          globalOffsetMs: cs.globalOffsetMs,
         })),
       }
 

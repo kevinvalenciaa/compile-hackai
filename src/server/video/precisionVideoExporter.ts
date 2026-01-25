@@ -136,10 +136,21 @@ export interface PrecisionExportOptions {
   musicSegments?: MusicSegmentForExport[]
   /**
    * Time ranges to include in the export (for trimming deleted sections)
+   * DEPRECATED: Use clipSegments instead for multi-clip support
    * Each range specifies startMs and endMs relative to the source video
    * If not provided, the entire video is exported
    */
   trimRanges?: Array<{ startMs: number; endMs: number }>
+  /**
+   * Per-clip video segments with their source URLs and time ranges
+   * This is the preferred way to specify video segments for multi-clip export
+   */
+  clipSegments?: Array<{
+    url: string
+    ranges: Array<{ startMs: number; endMs: number }>
+    /** Global timeline offset for this clip (for caption timestamp remapping) */
+    globalOffsetMs?: number
+  }>
 }
 
 /**
@@ -352,6 +363,20 @@ export function convertToPrecisionSegments(
   style: ExtendedCaptionStyle,
   enableWordHighlighting: boolean
 ): PrecisionCaptionSegment[] {
+  console.log('[PrecisionExport] Caption style being used:', JSON.stringify({
+    fontFamily: style.fontFamily,
+    fontSize: style.fontSize,
+    fontSizePercent: style.fontSizePercent,
+    fontWeight: style.fontWeight,
+    color: style.color,
+    backgroundColor: style.backgroundColor,
+    position: style.position,
+    precision: style.precision ? {
+      font: style.precision.font,
+      position: style.precision.position,
+    } : undefined,
+  }, null, 2))
+
   return segments.map(segment => {
     // Convert word timing if available
     let words: CaptionWord[] | undefined
@@ -529,18 +554,61 @@ async function trimVideoToRanges(
 }> {
   const { spawn } = await import('child_process')
 
+  // Get source video info first
+  const videoInfo = await getVideoInfo(sourceVideo)
+  const videoDurationMs = videoInfo.duration * 1000
+
+  console.log(`[FFmpeg] Source video duration: ${videoDurationMs}ms`)
+
   if (trimRanges.length === 0) {
     // No trimming needed
-    const info = await getVideoInfo(sourceVideo)
     return {
       trimmedVideoPath: sourceVideo,
       mapTimestamp: (ms) => ms,
-      totalDuration: info.duration * 1000,
+      totalDuration: videoDurationMs,
     }
   }
 
   // Sort ranges by start time
-  const sortedRanges = [...trimRanges].sort((a, b) => a.startMs - b.startMs)
+  let sortedRanges = [...trimRanges].sort((a, b) => a.startMs - b.startMs)
+
+  // Cap ranges to video duration and filter out invalid ones
+  sortedRanges = sortedRanges
+    .map(r => ({
+      startMs: Math.max(0, r.startMs),
+      endMs: Math.min(r.endMs, videoDurationMs),
+    }))
+    .filter(r => r.startMs < videoDurationMs && r.endMs > r.startMs)
+
+  console.log(`[FFmpeg] Ranges after capping to video duration:`, JSON.stringify(sortedRanges))
+
+  // Merge overlapping ranges
+  const mergedRanges: Array<{ startMs: number; endMs: number }> = []
+  for (const range of sortedRanges) {
+    const last = mergedRanges[mergedRanges.length - 1]
+    if (!last) {
+      mergedRanges.push({ ...range })
+    } else if (range.startMs <= last.endMs) {
+      // Overlapping or adjacent - merge
+      last.endMs = Math.max(last.endMs, range.endMs)
+    } else {
+      mergedRanges.push({ ...range })
+    }
+  }
+
+  console.log(`[FFmpeg] Merged ranges (${mergedRanges.length} total):`, JSON.stringify(mergedRanges))
+
+  if (mergedRanges.length === 0) {
+    // All ranges were invalid
+    return {
+      trimmedVideoPath: sourceVideo,
+      mapTimestamp: (ms) => ms,
+      totalDuration: videoDurationMs,
+    }
+  }
+
+  // Use merged ranges for the rest of the function
+  sortedRanges = mergedRanges
 
   // Build timestamp mapping
   // Maps original timestamps to new trimmed timeline timestamps
@@ -557,6 +625,7 @@ async function trimVideoToRanges(
   }
 
   const totalDuration = newTimeOffset
+  console.log(`[FFmpeg] Expected trimmed duration: ${totalDuration}ms`)
 
   const mapTimestamp = (originalMs: number): number | null => {
     for (const mapping of rangeMapping) {
@@ -573,22 +642,41 @@ async function trimVideoToRanges(
     const range = sortedRanges[0]
     const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
 
+    console.log(`[FFmpeg] Single range trim: ${range.startMs}ms to ${range.endMs}ms (duration: ${range.endMs - range.startMs}ms)`)
+    console.log(`[FFmpeg] Source video: ${sourceVideo}`)
+    console.log(`[FFmpeg] Output path: ${trimmedPath}`)
+
     onProgress?.('Trimming video...')
 
     await new Promise<void>((resolve, reject) => {
-      const ffmpeg = spawn('ffmpeg', [
+      // Use re-encoding for PRECISE cuts (not keyframe-dependent)
+      const ffmpegArgs = [
         '-y',
         '-ss', (range.startMs / 1000).toFixed(3),
         '-i', sourceVideo,
         '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
-        '-c', 'copy',
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '18',  // High quality
+        '-c:a', 'aac',
+        '-b:a', '192k',
         '-avoid_negative_ts', 'make_zero',
         trimmedPath,
-      ])
+      ]
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+
+      let stderrOutput = ''
+      ffmpeg.stderr?.on('data', (data) => {
+        stderrOutput += data.toString()
+      })
 
       ffmpeg.on('close', (code) => {
         if (code === 0) resolve()
-        else reject(new Error(`FFmpeg trim failed with code ${code}`))
+        else {
+          console.error(`[FFmpeg] Trim failed. Args: ${ffmpegArgs.join(' ')}`)
+          console.error(`[FFmpeg] stderr: ${stderrOutput}`)
+          reject(new Error(`FFmpeg trim failed with code ${code}: ${stderrOutput.slice(-500)}`))
+        }
       })
       ffmpeg.on('error', reject)
     })
@@ -599,26 +687,63 @@ async function trimVideoToRanges(
   // Multiple ranges: trim each and concatenate
   onProgress?.('Trimming video segments...')
 
+  // Pre-flight validation
+  console.log('[FFmpeg] Source video:', sourceVideo)
+  console.log('[FFmpeg] Temp dir:', tempDir)
+  console.log('[FFmpeg] Ranges to trim:', JSON.stringify(sortedRanges))
+
+  // Check if source exists (only for local files, not URLs)
+  const isUrl = sourceVideo.startsWith('http://') || sourceVideo.startsWith('https://')
+  if (!isUrl) {
+    try {
+      await fs.access(sourceVideo)
+    } catch {
+      throw new Error(`Source video does not exist: ${sourceVideo}`)
+    }
+  }
+
   const segmentPaths: string[] = []
 
   for (let i = 0; i < sortedRanges.length; i++) {
     const range = sortedRanges[i]
     const segmentPath = path.join(tempDir, `segment_${i}.mp4`)
 
+    // Validate range
+    const durationSec = (range.endMs - range.startMs) / 1000
+    if (durationSec <= 0) {
+      throw new Error(`Invalid range ${i}: startMs=${range.startMs}, endMs=${range.endMs}, duration=${durationSec}s`)
+    }
+    console.log(`[FFmpeg] Segment ${i}: start=${range.startMs}ms, end=${range.endMs}ms, duration=${durationSec.toFixed(3)}s`)
+
     await new Promise<void>((resolve, reject) => {
-      const ffmpeg = spawn('ffmpeg', [
+      // Use re-encoding for PRECISE cuts (not keyframe-dependent)
+      const ffmpegArgs = [
         '-y',
         '-ss', (range.startMs / 1000).toFixed(3),
         '-i', sourceVideo,
         '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
-        '-c', 'copy',
+        '-c:v', 'libx264',
+        '-preset', 'fast',
+        '-crf', '18',  // High quality
+        '-c:a', 'aac',
+        '-b:a', '192k',
         '-avoid_negative_ts', 'make_zero',
         segmentPath,
-      ])
+      ]
+      const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+
+      let stderrOutput = ''
+      ffmpeg.stderr?.on('data', (data) => {
+        stderrOutput += data.toString()
+      })
 
       ffmpeg.on('close', (code) => {
         if (code === 0) resolve()
-        else reject(new Error(`FFmpeg segment trim failed with code ${code}`))
+        else {
+          console.error(`[FFmpeg] Segment trim failed. Args: ${ffmpegArgs.join(' ')}`)
+          console.error(`[FFmpeg] stderr: ${stderrOutput}`)
+          reject(new Error(`FFmpeg segment trim failed with code ${code}: ${stderrOutput.slice(-500)}`))
+        }
       })
       ffmpeg.on('error', reject)
     })
@@ -636,18 +761,28 @@ async function trimVideoToRanges(
   const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
 
   await new Promise<void>((resolve, reject) => {
-    const ffmpeg = spawn('ffmpeg', [
+    const ffmpegArgs = [
       '-y',
       '-f', 'concat',
       '-safe', '0',
       '-i', concatFilePath,
       '-c', 'copy',
       trimmedPath,
-    ])
+    ]
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+
+    let stderrOutput = ''
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
 
     ffmpeg.on('close', (code) => {
       if (code === 0) resolve()
-      else reject(new Error(`FFmpeg concat failed with code ${code}`))
+      else {
+        console.error(`[FFmpeg] Concat failed. Args: ${ffmpegArgs.join(' ')}`)
+        console.error(`[FFmpeg] stderr: ${stderrOutput}`)
+        reject(new Error(`FFmpeg concat failed with code ${code}: ${stderrOutput.slice(-500)}`))
+      }
     })
     ffmpeg.on('error', reject)
   })
@@ -685,8 +820,11 @@ export async function exportVideoPrecision(
   // Create temp directory
   const tempDir = options.tempDir || path.join(os.tmpdir(), `precision-export-${Date.now()}`)
   const captionFramesDir = path.join(tempDir, 'caption_frames')
-  
+
   try {
+    // Ensure temp directory exists
+    await fs.mkdir(tempDir, { recursive: true })
+
     // Check FFmpeg availability
     onProgress?.({
       stage: 'preparing',
@@ -702,16 +840,141 @@ export async function exportVideoPrecision(
       }
     }
 
-    // Trim video if trim ranges are provided (for removing deleted sections)
+    // Process video segments - supports both multi-clip (clipSegments) and single-video (trimRanges)
     let effectiveSourceVideo = options.sourceVideo
     let mapTimestamp: ((ms: number) => number | null) | null = null
+    let totalExpectedDuration = 0
 
-    if (options.trimRanges && options.trimRanges.length > 0) {
+    console.log(`[PrecisionExport] clipSegments received:`, JSON.stringify(options.clipSegments?.length || 0), 'clips')
+    console.log(`[PrecisionExport] trimRanges received:`, JSON.stringify(options.trimRanges))
+    console.log(`[PrecisionExport] Original source video:`, options.sourceVideo)
+
+    // NEW: Multi-clip support via clipSegments
+    if (options.clipSegments && options.clipSegments.length > 0) {
+      onProgress?.({
+        stage: 'preparing',
+        progress: 0.02,
+        message: 'Processing video clips...',
+      })
+
+      console.log(`[PrecisionExport] Processing ${options.clipSegments.length} clip segments`)
+
+      const allSegmentPaths: string[] = []
+      let segmentIndex = 0
+      const rangeMapping: Array<{ originalStart: number; originalEnd: number; newStart: number }> = []
+      let newTimeOffset = 0
+
+      for (let clipIdx = 0; clipIdx < options.clipSegments.length; clipIdx++) {
+        const clipSegment = options.clipSegments[clipIdx]
+        const clipGlobalOffset = clipSegment.globalOffsetMs || 0
+        console.log(`[PrecisionExport] Clip ${clipIdx}: ${clipSegment.ranges.length} ranges, globalOffset=${clipGlobalOffset}ms, url=${clipSegment.url.slice(0, 50)}...`)
+
+        for (const range of clipSegment.ranges) {
+          const segmentPath = path.join(tempDir, `segment_${segmentIndex}.mp4`)
+          const durationMs = range.endMs - range.startMs
+
+          if (durationMs <= 0) {
+            console.warn(`[PrecisionExport] Skipping invalid range: ${range.startMs}-${range.endMs}`)
+            continue
+          }
+
+          // Calculate GLOBAL timeline positions for this range
+          // Ranges are clip-local, but captions use global timestamps
+          const globalStart = clipGlobalOffset + range.startMs
+          const globalEnd = clipGlobalOffset + range.endMs
+
+          console.log(`[PrecisionExport] Segment ${segmentIndex}: clip-local ${range.startMs}ms-${range.endMs}ms, global ${globalStart}ms-${globalEnd}ms (${durationMs}ms)`)
+
+          // Build timestamp mapping using GLOBAL positions for caption remapping
+          rangeMapping.push({
+            originalStart: globalStart,
+            originalEnd: globalEnd,
+            newStart: newTimeOffset,
+          })
+          newTimeOffset += durationMs
+          totalExpectedDuration += durationMs
+
+          // Extract segment with re-encoding for precise cuts
+          const { spawn } = await import('child_process')
+          await new Promise<void>((resolve, reject) => {
+            const ffmpegArgs = [
+              '-y',
+              '-ss', (range.startMs / 1000).toFixed(3),
+              '-i', clipSegment.url,
+              '-t', (durationMs / 1000).toFixed(3),
+              '-c:v', 'libx264',
+              '-preset', 'fast',
+              '-crf', '18',
+              '-c:a', 'aac',
+              '-b:a', '192k',
+              '-avoid_negative_ts', 'make_zero',
+              segmentPath,
+            ]
+            const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+            let stderrOutput = ''
+            ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+            ffmpeg.on('close', (code) => {
+              if (code === 0) resolve()
+              else {
+                console.error(`[FFmpeg] Segment ${segmentIndex} failed:`, stderrOutput.slice(-500))
+                reject(new Error(`FFmpeg segment ${segmentIndex} failed with code ${code}`))
+              }
+            })
+            ffmpeg.on('error', reject)
+          })
+
+          allSegmentPaths.push(segmentPath)
+          segmentIndex++
+        }
+      }
+
+      console.log(`[PrecisionExport] Total segments extracted: ${allSegmentPaths.length}`)
+      console.log(`[PrecisionExport] Expected total duration: ${totalExpectedDuration}ms`)
+
+      // Concatenate all segments
+      if (allSegmentPaths.length > 1) {
+        const concatFilePath = path.join(tempDir, 'concat_list.txt')
+        const concatContent = allSegmentPaths.map(p => `file '${p}'`).join('\n')
+        await fs.writeFile(concatFilePath, concatContent)
+
+        const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+        const { spawn } = await import('child_process')
+        await new Promise<void>((resolve, reject) => {
+          const ffmpeg = spawn('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatFilePath, '-c', 'copy', trimmedPath])
+          let stderrOutput = ''
+          ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+          ffmpeg.on('close', (code) => {
+            if (code === 0) resolve()
+            else reject(new Error(`FFmpeg concat failed: ${stderrOutput.slice(-500)}`))
+          })
+          ffmpeg.on('error', reject)
+        })
+        effectiveSourceVideo = trimmedPath
+      } else if (allSegmentPaths.length === 1) {
+        effectiveSourceVideo = allSegmentPaths[0]
+      }
+
+      // Build timestamp mapper for caption remapping
+      mapTimestamp = (originalMs: number): number | null => {
+        for (const mapping of rangeMapping) {
+          if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
+            return mapping.newStart + (originalMs - mapping.originalStart)
+          }
+        }
+        return null
+      }
+
+      console.log(`[PrecisionExport] Effective source video: ${effectiveSourceVideo}`)
+    }
+    // LEGACY: Single-video support via trimRanges
+    else if (options.trimRanges && options.trimRanges.length > 0) {
       onProgress?.({
         stage: 'preparing',
         progress: 0.02,
         message: 'Trimming deleted sections...',
       })
+
+      console.log(`[PrecisionExport] Calling trimVideoToRanges with ${options.trimRanges.length} ranges`)
 
       const trimResult = await trimVideoToRanges(
         options.sourceVideo,
@@ -723,7 +986,33 @@ export async function exportVideoPrecision(
       effectiveSourceVideo = trimResult.trimmedVideoPath
       mapTimestamp = trimResult.mapTimestamp
 
-      console.log(`[PrecisionExport] Trimmed video to ${trimResult.totalDuration}ms`)
+      console.log(`[PrecisionExport] Trimmed video path: ${effectiveSourceVideo}`)
+      console.log(`[PrecisionExport] Trimmed video duration: ${trimResult.totalDuration}ms`)
+
+      // Verify trimmed video exists and has correct duration
+      try {
+        const trimmedStats = await fs.stat(effectiveSourceVideo)
+        console.log(`[PrecisionExport] Trimmed video file size: ${trimmedStats.size} bytes`)
+        if (trimmedStats.size === 0) {
+          throw new Error('Trimmed video file is empty')
+        }
+
+        // Verify actual duration matches expected
+        const trimmedInfo = await getVideoInfo(effectiveSourceVideo)
+        const actualDurationMs = trimmedInfo.duration * 1000
+        const expectedDurationMs = trimResult.totalDuration
+        console.log(`[PrecisionExport] Trimmed video actual duration: ${actualDurationMs}ms, expected: ${expectedDurationMs}ms`)
+
+        // Allow 500ms tolerance for codec-related duration differences
+        if (Math.abs(actualDurationMs - expectedDurationMs) > 500) {
+          console.warn(`[PrecisionExport] WARNING: Trimmed video duration mismatch! actual=${actualDurationMs}ms, expected=${expectedDurationMs}ms`)
+        }
+      } catch (statError) {
+        console.error(`[PrecisionExport] Failed to verify trimmed video:`, statError)
+        throw new Error(`Trimmed video not created properly: ${effectiveSourceVideo}`)
+      }
+    } else {
+      console.log(`[PrecisionExport] NO TRIM RANGES - using original source video`)
     }
 
     // Get video info if dimensions not provided
@@ -758,8 +1047,12 @@ export async function exportVideoPrecision(
       options.wordHighlighting ?? true
     )
 
+    console.log(`[PrecisionExport] Caption segments BEFORE remapping:`,
+      precisionSegments.slice(0, 3).map(s => ({ startMs: s.startMs, endMs: s.endMs, text: s.text?.slice(0, 30) })))
+
     // If video was trimmed, remap caption timestamps to match trimmed video
     if (mapTimestamp) {
+      console.log(`[PrecisionExport] Remapping ${precisionSegments.length} caption segments to trimmed timeline`)
       precisionSegments = precisionSegments
         .map(segment => {
           const newStartMs = mapTimestamp(segment.startMs)
@@ -788,6 +1081,8 @@ export async function exportVideoPrecision(
         .filter((s): s is NonNullable<typeof s> => s !== null)
 
       console.log(`[PrecisionExport] Remapped ${precisionSegments.length} caption segments to trimmed timeline`)
+      console.log(`[PrecisionExport] Caption segments AFTER remapping:`,
+        precisionSegments.slice(0, 3).map(s => ({ startMs: s.startMs, endMs: s.endMs, text: s.text?.slice(0, 30) })))
     }
 
     if (precisionSegments.length === 0) {
@@ -1018,6 +1313,9 @@ export async function exportVideoPrecision(
     // BUILD FFMPEG COMMAND
     // ========================================================================
 
+    console.log(`[PrecisionExport] FINAL ENCODE - Using video: ${effectiveSourceVideo}`)
+    console.log(`[PrecisionExport] Is this the original? ${effectiveSourceVideo === options.sourceVideo}`)
+
     const ffmpegArgs: string[] = [
       '-i', effectiveSourceVideo,
       // Add caption frames as second input (image sequence) - much faster than movie filter
@@ -1078,13 +1376,27 @@ export async function exportVideoPrecision(
     
     encodeTimeMs = Date.now() - encodeStartTime
     
-    // Get output file size
+    // Get output file size and verify duration
     let fileSizeBytes = 0
     try {
       const stat = await fs.stat(options.outputPath)
       fileSizeBytes = stat.size
-    } catch {
-      // Ignore stat errors
+
+      // Verify final output duration
+      const outputInfo = await getVideoInfo(options.outputPath)
+      const outputDurationMs = outputInfo.duration * 1000
+      console.log(`[PrecisionExport] FINAL OUTPUT video duration: ${outputDurationMs}ms, file size: ${fileSizeBytes} bytes`)
+
+      // Compare with expected duration if we have trimRanges
+      if (options.trimRanges && options.trimRanges.length > 0) {
+        const expectedDurationMs = options.trimRanges.reduce((sum, r) => sum + (r.endMs - r.startMs), 0)
+        console.log(`[PrecisionExport] Expected duration from trimRanges: ${expectedDurationMs}ms`)
+        if (Math.abs(outputDurationMs - expectedDurationMs) > 1000) {
+          console.error(`[PrecisionExport] ERROR: Final output duration doesn't match expected! output=${outputDurationMs}ms, expected=${expectedDurationMs}ms`)
+        }
+      }
+    } catch (e) {
+      console.warn('[PrecisionExport] Failed to get output file info:', e)
     }
     
     // Cleanup temp files

@@ -30,6 +30,13 @@ interface ColorGradingRequest {
   lutSize?: 17 | 33 | 65
 }
 
+interface ClipSegment {
+  url: string
+  ranges: Array<{ startMs: number; endMs: number }>
+  /** Global timeline offset for this clip (for caption timestamp remapping) */
+  globalOffsetMs?: number
+}
+
 interface ExportRequestBody {
   sourceVideoUrl: string
   outputFilename?: string
@@ -51,8 +58,10 @@ interface ExportRequestBody {
   thumbnailUrl?: string
   /** Duration to show thumbnail in seconds (default: 2) */
   thumbnailDuration?: number
-  /** Time ranges to include (for trimming deleted sections) */
+  /** Time ranges to include (for trimming deleted sections) - DEPRECATED, use clipSegments */
   trimRanges?: Array<{ startMs: number; endMs: number }>
+  /** Per-clip video segments with their time ranges (NEW) */
+  clipSegments?: ClipSegment[]
 }
 
 /**
@@ -215,6 +224,8 @@ export async function POST(request: NextRequest) {
         enableAnimations: body.options?.enableAnimations ?? false,
         colorGrading,
         musicSegments: body.musicSegments,
+        // Use clipSegments if available, otherwise fall back to trimRanges for backwards compatibility
+        clipSegments: body.clipSegments,
         trimRanges: body.trimRanges,
       }
 

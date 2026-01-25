@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset, ClipTransition } from '@/shared/types'
+import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset, ClipTransition, TransitionAnnotationData } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 import { DEFAULT_EXTENDED_CAPTION_STYLE } from '@/shared/types/style'
 import { SYSTEM_CAPTION_PRESETS, generatePresetId } from '@/features/editor/captionPresets'
@@ -19,10 +19,10 @@ const CLIP_COLORS = [
 // Silence detection threshold in milliseconds
 const SILENCE_THRESHOLD_MS = 300
 
-// Generate unique ID for elements
-let elementIdCounter = 0
-function generateElementId(): string {
-  return `el_${Date.now()}_${++elementIdCounter}`
+// Generate deterministic ID for elements based on clip and timing
+// This ensures IDs are stable across page loads for save/restore
+function generateElementId(clipId: string, type: 'word' | 'silence', startMs: number): string {
+  return `el_${clipId}_${type}_${startMs}`
 }
 
 // Format duration for silence display
@@ -48,7 +48,7 @@ function buildElementsFromWords(
     // Entire clip is silence
     if (clipDuration > 0) {
       elements.push({
-        id: generateElementId(),
+        id: generateElementId(clipId, 'silence', cumulativeOffset),
         type: 'silence',
         text: formatSilenceDuration(clipDuration),
         start_ms: cumulativeOffset,
@@ -65,7 +65,7 @@ function buildElementsFromWords(
   const firstWord = words[0]
   if (firstWord.start_ms > SILENCE_THRESHOLD_MS) {
     elements.push({
-      id: generateElementId(),
+      id: generateElementId(clipId, 'silence', cumulativeOffset),
       type: 'silence',
       text: formatSilenceDuration(firstWord.start_ms),
       start_ms: cumulativeOffset,
@@ -78,30 +78,34 @@ function buildElementsFromWords(
   
   // Process words and detect inter-word gaps
   words.forEach((word, wordIndex) => {
+    const wordStartMs = word.start_ms + cumulativeOffset
+    const wordEndMs = word.end_ms + cumulativeOffset
+
     // Add the word
     elements.push({
-      id: generateElementId(),
+      id: generateElementId(clipId, 'word', wordStartMs),
       type: 'word',
       text: word.text,
-      start_ms: word.start_ms + cumulativeOffset,
-      end_ms: word.end_ms + cumulativeOffset,
+      start_ms: wordStartMs,
+      end_ms: wordEndMs,
       clipId,
       clipIndex,
       isDeleted: false,
       originalIndex: wordIndex,
       confidence: word.confidence,
     })
-    
+
     // Check for gap after this word (before next word)
     if (wordIndex < words.length - 1) {
       const nextWord = words[wordIndex + 1]
       const gap = nextWord.start_ms - word.end_ms
       if (gap > SILENCE_THRESHOLD_MS) {
+        const silenceStartMs = wordEndMs
         elements.push({
-          id: generateElementId(),
+          id: generateElementId(clipId, 'silence', silenceStartMs),
           type: 'silence',
           text: formatSilenceDuration(gap),
-          start_ms: word.end_ms + cumulativeOffset,
+          start_ms: silenceStartMs,
           end_ms: nextWord.start_ms + cumulativeOffset,
           clipId,
           clipIndex,
@@ -115,11 +119,12 @@ function buildElementsFromWords(
   const lastWord = words[words.length - 1]
   const trailingGap = clipDuration - lastWord.end_ms
   if (trailingGap > SILENCE_THRESHOLD_MS) {
+    const trailingSilenceStartMs = lastWord.end_ms + cumulativeOffset
     elements.push({
-      id: generateElementId(),
+      id: generateElementId(clipId, 'silence', trailingSilenceStartMs),
       type: 'silence',
       text: formatSilenceDuration(trailingGap),
-      start_ms: lastWord.end_ms + cumulativeOffset,
+      start_ms: trailingSilenceStartMs,
       end_ms: cumulativeOffset + clipDuration,
       clipId,
       clipIndex,
@@ -427,6 +432,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ),
     }))
 
+    // Reconstruct clipTransitions Map from saved transition annotations
+    const loadedAnnotations = savedSettings?.annotations || []
+    const restoredTransitions = new Map<string, ClipTransition>()
+    for (const annotation of loadedAnnotations) {
+      if (annotation.type === 'transition' && annotation.data.type === 'transition') {
+        const data = annotation.data as TransitionAnnotationData
+        restoredTransitions.set(annotation.position.clipId, {
+          type: data.transitionType,
+          duration: data.duration,
+        })
+      }
+    }
+
     set({
       project,
       clips: clipsWithDeletedState,
@@ -439,9 +457,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       isInitialized: true,
       isVideoReady: false,
       // Load saved annotations and caption settings
-      annotations: savedSettings?.annotations || [],
+      annotations: loadedAnnotations,
       globalCaptionStyle: savedSettings?.globalCaptionStyle || DEFAULT_EXTENDED_CAPTION_STYLE,
       customCaptionPresets: savedSettings?.customCaptionPresets || [],
+      // Restore clipTransitions from saved transition annotations
+      clipTransitions: restoredTransitions,
     })
   },
 
