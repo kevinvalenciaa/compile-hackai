@@ -418,10 +418,11 @@ export const TranscriptEditor = forwardRef<
         }
       }
 
-      // Default single word click
+      // Default single word click - select the single word immediately
+      // This allows the contextual toolbar to appear for single-word actions
       setSelection({
-        anchorElementId: null,
-        focusElementId: null,
+        anchorElementId: elementId,
+        focusElementId: elementId,
         isSelecting: true,
         hasDragged: false,
       });

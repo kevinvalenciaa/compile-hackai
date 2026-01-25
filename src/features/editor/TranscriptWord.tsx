@@ -107,11 +107,13 @@ export const TranscriptWord = memo(function TranscriptWord({
           "bg-muted/30 rounded px-1.5 py-0.5 mx-0.5",
         ],
 
-        // Deleted state - strike-through with fade
+        // Deleted state - strike-through with improved visibility and click target
         isDeleted && [
-          "line-through opacity-40 text-muted-foreground",
+          "line-through opacity-60 text-muted-foreground",
           "decoration-destructive/60 decoration-2",
-          "hover:opacity-60",
+          "px-1 py-0.5 -my-0.5", // Larger click target for easier selection
+          "hover:opacity-90 hover:bg-destructive/15 hover:ring-1 hover:ring-destructive/30",
+          "cursor-pointer",
         ],
 
         // B-roll state - Subtle background highlight
@@ -134,18 +136,32 @@ export const TranscriptWord = memo(function TranscriptWord({
             "pb-[1px]", // Slight padding to separate underline from text
           ],
 
-        // Selected state - Overrides everything visually to show active selection
+        // Selected state - Visual highlight only, no layout changes
         isSelected &&
-          !hasBroll && [
-            "bg-primary/30 text-foreground ring-1 ring-primary/20 relative z-10",
+          !hasBroll &&
+          !isDeleted && [
+            "bg-amber-500/25 text-amber-50",
+            "rounded-[3px]",
+            "shadow-[0_0_0_1px_rgba(251,191,36,0.4),0_0_8px_rgba(251,191,36,0.15)]",
+            "relative z-10",
           ],
 
-        // Selected state WITH B-roll - Mix blue and primary to preserve "video" feel
+        // Selected + Deleted state - muted selection indicator
+        isSelected &&
+          isDeleted && [
+            "bg-amber-500/15",
+            "rounded-[3px]",
+            "shadow-[0_0_0_1px_rgba(251,191,36,0.25)]",
+          ],
+
+        // Selected state WITH B-roll - Preserve video feel with selection indicator
         isSelected &&
           hasBroll &&
           !isDeleted && [
-            "bg-blue-600/30", // Darker blue mix
-            "text-foreground ring-1 ring-primary/40 relative z-10",
+            "bg-blue-500/35",
+            "text-blue-50",
+            "shadow-[0_0_0_1px_rgba(59,130,246,0.5),0_0_8px_rgba(59,130,246,0.2)]",
+            "relative z-10",
           ],
 
         // Playing/current word state
@@ -159,7 +175,9 @@ export const TranscriptWord = memo(function TranscriptWord({
         !isDeleted &&
           !isPlaying &&
           !isSelected &&
-          !hasBroll && ["hover:bg-muted/50"],
+          !hasBroll && [
+            "hover:bg-white/10 hover:rounded-[3px]",
+          ],
 
         // B-roll specific hover (darker background to show interaction)
         hasBroll &&
@@ -174,12 +192,13 @@ export const TranscriptWord = memo(function TranscriptWord({
           !isPlaying &&
           !isSelected && ["hover:bg-green-500/10 cursor-pointer"],
 
-        // Cursor word emphasis - subtle pulse animation
+        // Cursor word emphasis - subtle indicator without animation
         isCursor &&
           !isDeleted &&
           !isPlaying &&
           !isSelected && [
-            "bg-primary/20 ring-1 ring-primary/30 animate-pulse",
+            "bg-white/10 rounded-[3px]",
+            "ring-1 ring-white/20",
           ],
       )}
       onClick={handleClick}
@@ -197,8 +216,9 @@ export const TranscriptWord = memo(function TranscriptWord({
             : undefined
       }
     >
+      {/* Cursor indicator - subtle vertical line */}
       {isCursor && !isDeleted && !isPlaying && !isSelected && (
-        <span className="absolute right-0 top-[15%] h-[70%] w-[2px] bg-primary animate-pulse rounded-full pointer-events-none z-20" />
+        <span className="absolute -right-[1px] top-[10%] h-[80%] w-[1.5px] bg-amber-400/70 rounded-full pointer-events-none z-20" />
       )}
       {element.text}
     </span>
@@ -233,6 +253,8 @@ export const TranscriptWord = memo(function TranscriptWord({
 }, arePropsEqual);
 
 // Separator between words (space)
+// Spaces are NOT highlighted during selection - only individual words are
+// This creates a cleaner "chip" selection appearance
 export const WordSeparator = memo(function WordSeparator({
   isInSelection,
   hasBroll = false,
@@ -246,17 +268,11 @@ export const WordSeparator = memo(function WordSeparator({
     <span
       className={cn(
         "select-none",
-        "select-none",
-        isInSelection && !hasBroll && "bg-primary/30",
-        isInSelection && hasBroll && "bg-blue-600/30",
+        // Only B-roll segments highlight spaces (continuous visual block)
+        hasBroll && "bg-blue-500/15",
+        hasBroll && isInSelection && "bg-blue-500/25",
 
-        // B-roll background for spaces
-        hasBroll && !isInSelection && "bg-blue-500/15",
-
-        // Separator hover effect if B-roll is present (to match words)
-        hasBroll && !isInSelection && "hover:bg-blue-500/25",
-
-        // Caption underline for spaces
+        // Caption underline extends through spaces for continuity
         hasCaptionStyle && "border-b-2 border-green-500/80 pb-[1px]",
       )}
     >
