@@ -21,7 +21,9 @@ interface EditorLayoutProps {
 const MIN_PANEL_WIDTH = 280;
 const MAX_PANEL_WIDTH = 600;
 const DEFAULT_PANEL_WIDTH = 400;
-const TIMELINE_HEIGHT = 200;
+const MIN_TIMELINE_HEIGHT = 100;
+const MAX_TIMELINE_HEIGHT = 500;
+const DEFAULT_TIMELINE_HEIGHT = 200;
 const TIMELINE_COLLAPSED_HEIGHT = 36;
 
 export function EditorLayout({
@@ -36,9 +38,12 @@ export function EditorLayout({
   );
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
   const [isTimelineCollapsed, setIsTimelineCollapsed] = useState(false);
+  const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT);
 
   const isResizing = useRef(false);
+  const isResizingTimeline = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const mainContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     initializeEditor(project, initialClips, initialSegments);
@@ -51,21 +56,41 @@ export function EditorLayout({
     document.body.style.userSelect = "none";
   }, []);
 
+  const handleTimelineResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizingTimeline.current = true;
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+  }, []);
+
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      if (!isResizing.current || !containerRef.current) return;
+      // Handle right panel (width) resizing
+      if (isResizing.current && containerRef.current) {
+        const containerRect = containerRef.current.getBoundingClientRect();
+        const newWidth = containerRect.right - e.clientX;
+        const clampedWidth = Math.min(
+          Math.max(newWidth, MIN_PANEL_WIDTH),
+          MAX_PANEL_WIDTH,
+        );
+        setPanelWidth(clampedWidth);
+      }
 
-      const containerRect = containerRef.current.getBoundingClientRect();
-      const newWidth = containerRect.right - e.clientX;
-      const clampedWidth = Math.min(
-        Math.max(newWidth, MIN_PANEL_WIDTH),
-        MAX_PANEL_WIDTH,
-      );
-      setPanelWidth(clampedWidth);
+      // Handle timeline (height) resizing
+      if (isResizingTimeline.current && mainContentRef.current) {
+        const mainRect = mainContentRef.current.getBoundingClientRect();
+        const newHeight = mainRect.bottom - e.clientY;
+        const clampedHeight = Math.min(
+          Math.max(newHeight, MIN_TIMELINE_HEIGHT),
+          MAX_TIMELINE_HEIGHT,
+        );
+        setTimelineHeight(clampedHeight);
+      }
     };
 
     const handleMouseUp = () => {
       isResizing.current = false;
+      isResizingTimeline.current = false;
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
     };
@@ -83,7 +108,7 @@ export function EditorLayout({
     <div className="h-screen flex flex-col bg-background">
       <EditorHeader project={project} />
 
-      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div ref={mainContentRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {/* Main content area */}
         <div ref={containerRef} className="flex-1 overflow-hidden flex min-h-0">
         {/* Center Panel - Script Editor */}
@@ -179,13 +204,21 @@ export function EditorLayout({
 
         {/* Timeline panel */}
         <div
-          className="shrink-0 border-t bg-background transition-all duration-200"
+          className="shrink-0 bg-background flex flex-col"
           style={{
-            height: isTimelineCollapsed ? TIMELINE_COLLAPSED_HEIGHT : TIMELINE_HEIGHT
+            height: isTimelineCollapsed ? TIMELINE_COLLAPSED_HEIGHT : timelineHeight
           }}
         >
+          {/* Resize handle (only when not collapsed) */}
+          {!isTimelineCollapsed && (
+            <div
+              onMouseDown={handleTimelineResizeMouseDown}
+              className="h-1 bg-border/40 hover:bg-primary/50 cursor-row-resize transition-colors shrink-0"
+            />
+          )}
+
           {/* Timeline header */}
-          <div className="h-9 px-4 flex items-center justify-between border-b bg-muted/30">
+          <div className="h-9 px-4 flex items-center justify-between border-b bg-muted/30 shrink-0">
             <span className="text-sm font-medium">Timeline</span>
             <Button
               variant="ghost"
@@ -203,7 +236,7 @@ export function EditorLayout({
 
           {/* Timeline content */}
           {!isTimelineCollapsed && (
-            <div className="h-[calc(100%-36px)]">
+            <div className="flex-1 min-h-0 overflow-hidden">
               <Timeline />
             </div>
           )}
