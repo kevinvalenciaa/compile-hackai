@@ -465,6 +465,7 @@ export function Preview() {
     elements,
     globalCaptionStyle,
     updateSegment,
+    setVideoReady,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
@@ -478,6 +479,13 @@ export function Preview() {
   const brollVideoRef = useRef<HTMLVideoElement>(null)
   const [brollOpacity, setBrollOpacity] = useState(0)
   const [isBrollLoading, setIsBrollLoading] = useState(false)
+
+  // Signal video ready immediately if no clips
+  useEffect(() => {
+    if (clips.length === 0) {
+      setVideoReady(true)
+    }
+  }, [clips.length, setVideoReady])
 
   const totalDuration = getTotalDuration()
   const editedDuration = getEditedDuration()
@@ -1158,7 +1166,10 @@ export function Preview() {
                 setIsVideoLoading(true)
                 setVideoError(null)
               }}
-              onCanPlay={() => setIsVideoLoading(false)}
+              onCanPlay={() => {
+                setIsVideoLoading(false)
+                setVideoReady(true)
+              }}
               onError={(e) => {
                 setIsVideoLoading(false)
                 const video = e.currentTarget

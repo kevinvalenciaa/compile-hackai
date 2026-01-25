@@ -172,6 +172,7 @@ interface EditorState {
 
   // UI state
   isInitialized: boolean
+  isVideoReady: boolean
   activeTab: 'script' | 'timeline' | 'preview'
   selectedClipId: string | null
   selectedSegmentId: string | null
@@ -222,6 +223,7 @@ interface EditorState {
   setPlayheadPosition: (ms: number) => void
   setIsPlaying: (playing: boolean) => void
   setIsSaving: (saving: boolean) => void
+  setVideoReady: (ready: boolean) => void
   setEditedTranscript: (text: string) => void
 
   // Clip actions
@@ -314,6 +316,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   clips: [],
   segments: [],
   isInitialized: false,
+  isVideoReady: false,
   activeTab: 'script',
   selectedClipId: null,
   selectedSegmentId: null,
@@ -402,6 +405,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       playheadPosition: 0,
       isPlaying: false,
       isInitialized: true,
+      isVideoReady: false,
       // Load saved annotations and caption settings
       annotations: savedSettings?.annotations || [],
       globalCaptionStyle: savedSettings?.globalCaptionStyle || DEFAULT_EXTENDED_CAPTION_STYLE,
@@ -415,6 +419,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPlayheadPosition: (ms) => set({ playheadPosition: ms }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
   setIsSaving: (saving) => set({ isSaving: saving }),
+  setVideoReady: (ready) => set({ isVideoReady: ready }),
   setEditedTranscript: (text) => set({ editedTranscript: text }),
 
   addClip: (clip, transcript, localUrl) => {

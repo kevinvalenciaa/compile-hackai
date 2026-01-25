@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { EditorHeader } from "./EditorHeader";
+import { EditorLoadingOverlay } from "./EditorLoadingOverlay";
 import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
 import { Preview } from "./Preview";
@@ -31,7 +32,8 @@ export function EditorLayout({
   initialClips,
   initialSegments,
 }: EditorLayoutProps) {
-  const { initializeEditor } = useEditorStore();
+  const { initializeEditor, isInitialized, isVideoReady, clips } = useEditorStore();
+  const isEditorReady = isInitialized && (clips.length === 0 || isVideoReady);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
   const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">(
     "preview",
@@ -105,7 +107,8 @@ export function EditorLayout({
   }, []);
 
   return (
-    <div className="h-screen flex flex-col bg-background">
+    <div className="h-screen flex flex-col bg-background relative">
+      <EditorLoadingOverlay isReady={isEditorReady} />
       <EditorHeader project={project} />
 
       <div ref={mainContentRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
