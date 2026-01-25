@@ -46,6 +46,9 @@ const ffmpegHeaders = [
 ]
 
 const nextConfig: NextConfig = {
+  // Output standalone for Docker deployment
+  output: 'standalone',
+
   // Allow large file uploads for video conversion (500MB)
   serverExternalPackages: ['child_process'],
   
