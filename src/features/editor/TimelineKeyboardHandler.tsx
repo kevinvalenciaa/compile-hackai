@@ -10,12 +10,15 @@ interface TimelineKeyboardHandlerProps {
 export function TimelineKeyboardHandler({ containerRef }: TimelineKeyboardHandlerProps) {
   const {
     selectedTimelineClipId,
+    selectedSegmentId,
     clips,
     playheadPosition,
     removeClip,
+    removeSegment,
     splitClipAtPlayhead,
     clearTimelineSelection,
     setSelectedTimelineClip,
+    setSelectedSegmentId,
     undo,
     redo,
     pushEditAction,
@@ -40,6 +43,14 @@ export function TimelineKeyboardHandler({ containerRef }: TimelineKeyboardHandle
       }
 
       const isMod = e.metaKey || e.ctrlKey
+
+      // Delete selected segment (B-roll or caption)
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedSegmentId) {
+        e.preventDefault()
+        removeSegment(selectedSegmentId)
+        setSelectedSegmentId(null)
+        return
+      }
 
       // Delete selected clip
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedTimelineClipId) {
@@ -66,10 +77,11 @@ export function TimelineKeyboardHandler({ containerRef }: TimelineKeyboardHandle
         redo()
       }
 
-      // Escape - clear selection
+      // Escape - clear selection (both clip and segment)
       if (e.key === 'Escape') {
         e.preventDefault()
         clearTimelineSelection()
+        setSelectedSegmentId(null)
       }
 
       // Arrow keys - navigate between clips
@@ -102,12 +114,15 @@ export function TimelineKeyboardHandler({ containerRef }: TimelineKeyboardHandle
   }, [
     containerRef,
     selectedTimelineClipId,
+    selectedSegmentId,
     clips,
     playheadPosition,
     removeClip,
+    removeSegment,
     splitClipAtPlayhead,
     clearTimelineSelection,
     setSelectedTimelineClip,
+    setSelectedSegmentId,
     undo,
     redo,
     pushEditAction,

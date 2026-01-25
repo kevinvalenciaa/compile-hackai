@@ -111,6 +111,7 @@ export function Timeline() {
     // Clear selection when clicking on empty area
     if (e.target === e.currentTarget) {
       clearTimelineSelection()
+      setSelectedSegmentId(null) // Also clear segment selection
     }
 
     const rect = containerRef.current.getBoundingClientRect()
@@ -119,7 +120,7 @@ export function Timeline() {
 
     const timeMs = Math.max(0, (x / zoom) * 1000)
     setPlayheadPosition(Math.min(timeMs, totalDuration))
-  }, [zoom, totalDuration, setPlayheadPosition, clearTimelineSelection, isDragging])
+  }, [zoom, totalDuration, setPlayheadPosition, clearTimelineSelection, setSelectedSegmentId, isDragging])
 
   const handlePlayheadDrag = useCallback((e: React.MouseEvent) => {
     if (!isDragging || !containerRef.current) return
@@ -392,7 +393,7 @@ export function Timeline() {
                 />
               )}
 
-              {/* Deleted segments overlay */}
+              {/* Deleted segments overlay - visible grey treatment */}
               {deletedRanges.map((range, idx) => {
                 const startX = (range.startMs / 1000) * zoom
                 const width = ((range.endMs - range.startMs) / 1000) * zoom
@@ -400,12 +401,24 @@ export function Timeline() {
                 return (
                   <div
                     key={`deleted-${idx}`}
-                    className="absolute top-1 bottom-1 bg-destructive/30 border-2 border-dashed border-destructive/50 pointer-events-none rounded-sm"
+                    className="absolute top-1 bottom-1 pointer-events-none rounded-sm overflow-hidden"
                     style={{ left: startX, width: Math.max(width, 4) }}
                   >
-                    <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
-                      <div className="w-[200%] h-0.5 bg-destructive/60 -rotate-12" />
-                    </div>
+                    {/* Dark grey background with diagonal stripes pattern */}
+                    <div
+                      className="absolute inset-0 bg-neutral-800/70"
+                      style={{
+                        backgroundImage: `repeating-linear-gradient(
+                          -45deg,
+                          transparent,
+                          transparent 4px,
+                          rgba(80, 80, 80, 0.6) 4px,
+                          rgba(80, 80, 80, 0.6) 8px
+                        )`,
+                      }}
+                    />
+                    {/* Visible border */}
+                    <div className="absolute inset-0 border border-neutral-500/50 rounded-sm" />
                   </div>
                 )
               })}
@@ -424,27 +437,116 @@ export function Timeline() {
                 .map((segment) => {
                   const startX = (segment.start_ms / 1000) * zoom
                   const width = ((segment.end_ms - segment.start_ms) / 1000) * zoom
+                  const isActive = playheadPosition >= segment.start_ms && playheadPosition < segment.end_ms
+                  const isSelected = selectedSegmentId === segment.id
 
                   return (
                     <div
                       key={segment.id}
-                      className="absolute top-1.5 bottom-1.5 rounded-md bg-gradient-to-r from-purple-500/90 to-purple-600/90 overflow-hidden shadow-sm shadow-purple-500/20"
+                      className={cn(
+                        "absolute top-1.5 bottom-1.5 rounded-md overflow-hidden cursor-pointer transition-all shadow-sm shadow-purple-500/20",
+                        isSelected
+                          ? "ring-2 ring-purple-400 z-20 bg-gradient-to-r from-purple-500 to-purple-600"
+                          : isActive
+                            ? "bg-gradient-to-r from-purple-500/90 to-purple-600/90 ring-2 ring-purple-400/50 z-10"
+                            : "bg-gradient-to-r from-purple-500/80 to-purple-600/80 hover:from-purple-500/90 hover:to-purple-600/90"
+                      )}
                       style={{ left: startX, width: Math.max(width, 24) }}
+                      title={`B-Roll: ${segment.properties.pexelsId || 'Custom video'}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedSegmentId(selectedSegmentId === segment.id ? null : segment.id)
+                      }}
                     >
-                      <div className="px-2 py-1 text-[10px] text-white font-medium truncate">
+                      <div className="px-2 py-1 text-[10px] text-white font-medium truncate flex items-center gap-1">
+                        <span className="opacity-70">🎞️</span>
                         B-Roll
                       </div>
+                      {/* Remove button when selected */}
+                      {isSelected && (
+                        <button
+                          className="absolute top-0.5 right-0.5 w-4 h-4 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-[8px] font-bold"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            removeSegment(segment.id)
+                            setSelectedSegmentId(null)
+                          }}
+                          title="Remove B-roll"
+                        >
+                          ×
+                        </button>
+                      )}
                     </div>
                   )
                 })}
             </div>
 
-            {/* Caption track */}
+            {/* Caption track - shows styled caption segments from segments array */}
             <div
               className="relative border-b border-white/5 bg-blue-500/[0.02]"
               style={{ height: TRACK_HEIGHT }}
             >
-              {captionsEnabled && clips.map((clipData) => {
+              {/* Styled caption segments (created via script editor) */}
+              {segments
+                .filter(s => s.type === 'caption' && s.properties.captionStyle)
+                .map((segment) => {
+                  const startX = (segment.start_ms / 1000) * zoom
+                  const width = ((segment.end_ms - segment.start_ms) / 1000) * zoom
+                  const isActive = playheadPosition >= segment.start_ms && playheadPosition < segment.end_ms
+                  const isSelected = selectedSegmentId === segment.id
+
+                  // Get preview text from elements in range
+                  const segmentElements = elements.filter(
+                    el => !el.isDeleted && el.start_ms < segment.end_ms && el.end_ms > segment.start_ms
+                  )
+                  const previewText = segmentElements
+                    .filter(el => el.type === 'word')
+                    .slice(0, 6)
+                    .map(el => el.text)
+                    .join(' ')
+
+                  return (
+                    <div
+                      key={segment.id}
+                      className={cn(
+                        "absolute top-1.5 bottom-1.5 rounded-md overflow-hidden cursor-pointer transition-all",
+                        isSelected
+                          ? "ring-2 ring-blue-400 z-20 bg-gradient-to-r from-blue-500 to-blue-600"
+                          : isActive
+                            ? "bg-blue-500 ring-2 ring-blue-400/50 z-10"
+                            : "bg-blue-500/70 hover:bg-blue-500/90"
+                      )}
+                      style={{ left: startX, width: Math.max(width, 24) }}
+                      title={`Caption: ${segment.properties.presetName || 'Custom Style'}\n${previewText}`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedSegmentId(selectedSegmentId === segment.id ? null : segment.id)
+                      }}
+                    >
+                      <div className="px-2 py-1 text-[10px] text-white font-medium truncate flex items-center gap-1">
+                        <span className="opacity-70">💬</span>
+                        {segment.properties.presetName || previewText || 'Caption'}
+                      </div>
+                      {/* Remove button when selected */}
+                      {isSelected && (
+                        <button
+                          className="absolute top-0.5 right-0.5 w-4 h-4 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center text-white text-[8px] font-bold"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            removeSegment(segment.id)
+                            setSelectedSegmentId(null)
+                          }}
+                          title="Remove caption style"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+
+              {/* Auto-generated caption preview (when no styled segments exist and captions are enabled) */}
+              {captionsEnabled && segments.filter(s => s.type === 'caption').length === 0 && clips.map((clipData) => {
                 // Calculate clip offset
                 let clipOffset = 0
                 for (const c of clips) {
@@ -488,12 +590,12 @@ export function Timeline() {
                     <div
                       key={`${clipData.clip.id}-caption-${idx}`}
                       className={`absolute top-1 bottom-1 rounded-md overflow-hidden transition-all ${
-                        isActive ? 'bg-blue-500 ring-2 ring-blue-400 z-10' : 'bg-blue-500/50'
+                        isActive ? 'bg-blue-500/60 ring-1 ring-blue-400/30 z-10' : 'bg-blue-500/30'
                       }`}
                       style={{ left: startX, width: segmentWidth }}
-                      title={segment.text}
+                      title={`Auto caption: ${segment.text}`}
                     >
-                      <div className="px-1 py-0.5 text-[10px] text-white font-medium truncate leading-tight">
+                      <div className="px-1 py-0.5 text-[10px] text-white/70 font-medium truncate leading-tight">
                         {segment.text}
                       </div>
                     </div>

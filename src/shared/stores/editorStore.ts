@@ -663,18 +663,115 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   reorderClips: (fromIndex, toIndex) => {
-    const { clips } = get()
+    const { clips, segments } = get()
     const newClips = [...clips]
     const [removed] = newClips.splice(fromIndex, 1)
     newClips.splice(toIndex, 0, removed)
 
-    // Update colors and recalculate timings
-    const updatedClips = newClips.map((c, index) => ({
-      ...c,
-      color: CLIP_COLORS[index % CLIP_COLORS.length],
-    }))
+    // Build mapping from old element times to new element times
+    // This is needed to update segment boundaries after reorder
+    const oldElementTimeMap = new Map<string, { start_ms: number; end_ms: number }>()
+    for (const clip of clips) {
+      for (const el of clip.elements) {
+        oldElementTimeMap.set(el.id, { start_ms: el.start_ms, end_ms: el.end_ms })
+      }
+    }
 
-    set({ clips: updatedClips })
+    // Recalculate element timings for each clip based on new order
+    let cumulativeOffset = 0
+    const updatedClips = newClips.map((c, index) => {
+      const clipDuration = c.clip.duration_ms || 0
+      const clipOffset = cumulativeOffset
+
+      // Update elements with new timing offsets
+      const updatedElements = c.elements.map(el => {
+        // Calculate local time within clip (relative to clip start)
+        const oldClipOffset = clips.findIndex(oc => oc.clip.id === c.clip.id)
+        let oldCumulativeOffset = 0
+        for (let i = 0; i < oldClipOffset; i++) {
+          oldCumulativeOffset += clips[i].clip.duration_ms || 0
+        }
+        const localStart = el.start_ms - oldCumulativeOffset
+        const localEnd = el.end_ms - oldCumulativeOffset
+
+        return {
+          ...el,
+          clipIndex: index,
+          start_ms: clipOffset + localStart,
+          end_ms: clipOffset + localEnd,
+        }
+      })
+
+      // Update words with new timing offsets
+      const updatedWords = c.words.map(w => {
+        const oldClipOffset = clips.findIndex(oc => oc.clip.id === c.clip.id)
+        let oldCumulativeOffset = 0
+        for (let i = 0; i < oldClipOffset; i++) {
+          oldCumulativeOffset += clips[i].clip.duration_ms || 0
+        }
+        const localStart = w.start_ms - oldCumulativeOffset
+        const localEnd = w.end_ms - oldCumulativeOffset
+
+        return {
+          ...w,
+          clipIndex: index,
+          start_ms: clipOffset + localStart,
+          end_ms: clipOffset + localEnd,
+        }
+      })
+
+      cumulativeOffset += clipDuration
+
+      return {
+        ...c,
+        color: CLIP_COLORS[index % CLIP_COLORS.length],
+        elements: updatedElements,
+        words: updatedWords,
+      }
+    })
+
+    // Build new element time map
+    const newElementTimeMap = new Map<string, { start_ms: number; end_ms: number }>()
+    for (const clip of updatedClips) {
+      for (const el of clip.elements) {
+        newElementTimeMap.set(el.id, { start_ms: el.start_ms, end_ms: el.end_ms })
+      }
+    }
+
+    // Update all elements array
+    const allElements = updatedClips.flatMap(c => c.elements)
+
+    // SYNC: Update segment boundaries based on new element timings
+    const updatedSegments = segments.map(segment => {
+      // Find all elements that were in this segment's time range
+      const segmentElements = allElements.filter(el => {
+        const oldTime = oldElementTimeMap.get(el.id)
+        if (!oldTime) return false
+        return oldTime.start_ms < segment.end_ms && oldTime.end_ms > segment.start_ms
+      })
+
+      if (segmentElements.length === 0) {
+        return segment // No elements found, keep segment as-is
+      }
+
+      // Recalculate segment boundaries based on new element positions
+      const activeElements = segmentElements.filter(el => !el.isDeleted)
+      if (activeElements.length === 0) {
+        return segment
+      }
+
+      const newStartMs = Math.min(...activeElements.map(el => el.start_ms))
+      const newEndMs = Math.max(...activeElements.map(el => el.end_ms))
+
+      return { ...segment, start_ms: newStartMs, end_ms: newEndMs }
+    })
+
+    set({
+      clips: updatedClips,
+      elements: allElements,
+      segments: updatedSegments,
+      originalWords: updatedClips.flatMap(c => c.words),
+    })
   },
 
   updateClipTranscript: (clipId, transcript) => {
@@ -813,18 +910,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   // Element actions for transcript-driven editing
   markElementsDeleted: (elementIds) => {
-    const { clips, elements } = get()
+    const { clips, elements, segments } = get()
     const idSet = new Set(elementIds)
-    
+
     // Update elements in the flat array
-    const updatedElements = elements.map(el => 
+    const updatedElements = elements.map(el =>
       idSet.has(el.id) ? { ...el, isDeleted: true } : el
     )
-    
+
     // Update elements in each clip
     const updatedClips = clips.map(c => ({
       ...c,
-      elements: c.elements.map(el => 
+      elements: c.elements.map(el =>
         idSet.has(el.id) ? { ...el, isDeleted: true } : el
       ),
       words: c.words.map(w => {
@@ -838,32 +935,60 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return w
       }),
     }))
-    
+
     // Rebuild transcript text
     const clipElements = updatedClips.map(c => c.elements)
     const transcriptText = buildTranscriptText(clipElements)
-    
+
+    // SYNC: Adjust segment boundaries based on remaining active elements
+    // This ensures timeline segments stay in sync with script edits
+    const updatedSegments = segments.map(segment => {
+      // Find all non-deleted elements that overlap with this segment
+      const overlappingElements = updatedElements.filter(
+        el => !el.isDeleted &&
+              el.start_ms < segment.end_ms &&
+              el.end_ms > segment.start_ms
+      )
+
+      if (overlappingElements.length === 0) {
+        // No active elements in segment - mark for removal by setting invalid range
+        return { ...segment, start_ms: 0, end_ms: 0, _shouldRemove: true }
+      }
+
+      // Recalculate segment boundaries based on remaining elements
+      const newStartMs = Math.min(...overlappingElements.map(el => el.start_ms))
+      const newEndMs = Math.max(...overlappingElements.map(el => el.end_ms))
+
+      // Only update if boundaries changed
+      if (newStartMs !== segment.start_ms || newEndMs !== segment.end_ms) {
+        return { ...segment, start_ms: newStartMs, end_ms: newEndMs }
+      }
+
+      return segment
+    }).filter(segment => !(segment as Segment & { _shouldRemove?: boolean })._shouldRemove)
+
     set({
       clips: updatedClips,
       elements: updatedElements,
+      segments: updatedSegments,
       originalWords: updatedClips.flatMap(c => c.words),
       editedTranscript: transcriptText,
     })
   },
 
   restoreElements: (elementIds) => {
-    const { clips, elements } = get()
+    const { clips, elements, segments } = get()
     const idSet = new Set(elementIds)
-    
+
     // Update elements in the flat array
-    const updatedElements = elements.map(el => 
+    const updatedElements = elements.map(el =>
       idSet.has(el.id) ? { ...el, isDeleted: false } : el
     )
-    
+
     // Update elements in each clip
     const updatedClips = clips.map(c => ({
       ...c,
-      elements: c.elements.map(el => 
+      elements: c.elements.map(el =>
         idSet.has(el.id) ? { ...el, isDeleted: false } : el
       ),
       words: c.words.map(w => {
@@ -877,14 +1002,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         return w
       }),
     }))
-    
+
     // Rebuild transcript text
     const clipElements = updatedClips.map(c => c.elements)
     const transcriptText = buildTranscriptText(clipElements)
-    
+
+    // SYNC: Recalculate segment boundaries to include restored elements
+    // This ensures timeline segments expand when script content is restored
+    const updatedSegments = segments.map(segment => {
+      // Find all non-deleted elements that overlap with this segment
+      const overlappingElements = updatedElements.filter(
+        el => !el.isDeleted &&
+              el.start_ms < segment.end_ms &&
+              el.end_ms > segment.start_ms
+      )
+
+      if (overlappingElements.length === 0) {
+        return segment // No change needed
+      }
+
+      // Recalculate segment boundaries based on all active elements
+      const newStartMs = Math.min(...overlappingElements.map(el => el.start_ms))
+      const newEndMs = Math.max(...overlappingElements.map(el => el.end_ms))
+
+      // Only update if boundaries changed
+      if (newStartMs !== segment.start_ms || newEndMs !== segment.end_ms) {
+        return { ...segment, start_ms: newStartMs, end_ms: newEndMs }
+      }
+
+      return segment
+    })
+
     set({
       clips: updatedClips,
       elements: updatedElements,
+      segments: updatedSegments,
       originalWords: updatedClips.flatMap(c => c.words),
       editedTranscript: transcriptText,
     })
