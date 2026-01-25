@@ -153,6 +153,18 @@ export interface PrecisionExportOptions {
     /** Global timeline offset for this clip (for caption timestamp remapping) */
     globalOffsetMs?: number
   }>
+  /**
+   * B-roll video segments to overlay on top of the main video
+   * Each segment specifies a video URL and the timeline range where it should appear
+   */
+  brollSegments?: Array<{
+    /** URL of the b-roll video */
+    url: string
+    /** Start time on the timeline (in ms) when b-roll should appear */
+    startMs: number
+    /** End time on the timeline (in ms) when b-roll should end */
+    endMs: number
+  }>
 }
 
 /**
@@ -1227,23 +1239,135 @@ export async function exportVideoPrecision(
     }
     
     // ========================================================================
+    // B-ROLL SETUP
+    // ========================================================================
+
+    const brollFilenames: string[] = []
+    const brollTimings: Array<{ startSec: number; endSec: number }> = []
+
+    if (options.brollSegments && options.brollSegments.length > 0) {
+      onProgress?.({
+        stage: 'encoding',
+        progress: 0.61,
+        message: 'Preparing B-roll videos...',
+      })
+
+      console.log(`[PrecisionExport] Processing ${options.brollSegments.length} B-roll segments`)
+
+      for (let i = 0; i < options.brollSegments.length; i++) {
+        const segment = options.brollSegments[i]
+        const brollPath = path.join(tempDir, `broll_${i}.mp4`)
+
+        try {
+          // Fetch b-roll video
+          const response = await fetch(segment.url)
+          if (!response.ok) {
+            throw new Error(`Failed to fetch B-roll: ${response.status}`)
+          }
+          const buffer = Buffer.from(await response.arrayBuffer())
+          await fs.writeFile(brollPath, buffer)
+          brollFilenames.push(brollPath)
+
+          // Convert ms to seconds for FFmpeg enable expression
+          // B-roll times are in ORIGINAL timeline space, need to map to EDITED timeline
+          let startMs = segment.startMs
+          let endMs = segment.endMs
+
+          // If we have a timestamp mapper from clip segments, use it to remap
+          if (mapTimestamp) {
+            const mappedStart = mapTimestamp(startMs)
+            const mappedEnd = mapTimestamp(endMs)
+
+            // If the b-roll range was entirely deleted, skip it
+            if (mappedStart === null && mappedEnd === null) {
+              console.log(`[PrecisionExport] Skipping B-roll ${i} - entire range was deleted`)
+              // Remove the downloaded file since we won't use it
+              brollFilenames.pop()
+              continue
+            }
+
+            // Use mapped times, falling back to original if mapping failed
+            if (mappedStart !== null) startMs = mappedStart
+            if (mappedEnd !== null) endMs = mappedEnd
+
+            console.log(`[PrecisionExport] B-roll ${i} remapped: ${segment.startMs}ms->${startMs}ms, ${segment.endMs}ms->${endMs}ms`)
+          }
+
+          const startSec = startMs / 1000
+          const endSec = endMs / 1000
+
+          brollTimings.push({ startSec, endSec })
+          console.log(`[PrecisionExport] Downloaded B-roll ${i + 1}/${options.brollSegments.length}: ${startSec.toFixed(2)}s - ${endSec.toFixed(2)}s`)
+        } catch (error) {
+          console.error(`[PrecisionExport] Failed to download B-roll: ${segment.url}`, error)
+          // Continue without this b-roll
+        }
+      }
+    }
+
+    // ========================================================================
     // BUILD FFMPEG FILTER COMPLEX
     // ========================================================================
-    
+
     // Build FFmpeg command with image sequence as second input
     // This is MUCH faster than using the movie filter
+    //
+    // Input structure:
+    // - Input 0: Source video
+    // - Input 1: Caption frames (image sequence)
+    // - Inputs 2 to 2+N-1: B-roll videos (N = number of b-roll segments)
+    // - Inputs 2+N onwards: Music files
 
     let filterComplex: string
+    const filterParts: string[] = []
 
+    // Step 1: Apply color grading to source video if needed
+    let baseVideoLabel = '[0:v]'
     if (colorGradingFilters.length > 0) {
-      // With color grading: source -> color grade -> overlay captions from input 1
       const colorGradeChain = colorGradingFilters.join(',')
-      filterComplex = `[0:v]${colorGradeChain}[graded];[1:v]format=rgba[captions];[graded][captions]overlay=0:0:format=auto`
-      console.log(`[PrecisionExport] Filter chain: color grading (${colorGradingMethod}) -> caption overlay`)
-    } else {
-      // Without color grading: just overlay captions from input 1
-      filterComplex = `[1:v]format=rgba[captions];[0:v][captions]overlay=0:0:format=auto`
+      filterParts.push(`[0:v]${colorGradeChain}[graded]`)
+      baseVideoLabel = '[graded]'
+      console.log(`[PrecisionExport] Filter chain: color grading (${colorGradingMethod})`)
     }
+
+    // Step 2: Overlay B-roll videos on top of base video
+    // B-roll inputs start at index 2 (after source video and caption frames)
+    const brollInputOffset = 2
+    let currentVideoLabel = baseVideoLabel
+
+    if (brollFilenames.length > 0) {
+      for (let i = 0; i < brollFilenames.length; i++) {
+        const brollInputIndex = brollInputOffset + i
+        const timing = brollTimings[i]
+        const outputLabel = `[broll_out_${i}]`
+
+        // Scale b-roll to match video dimensions, apply color grading if enabled, then overlay with time enable
+        // The b-roll should cover the full frame and only show during its time range
+        let brollFilter = `[${brollInputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`
+
+        // Apply same color grading to b-roll if enabled
+        if (colorGradingFilters.length > 0) {
+          const colorGradeChain = colorGradingFilters.join(',')
+          brollFilter += `,${colorGradeChain}`
+        }
+
+        brollFilter += `[broll_${i}]`
+        filterParts.push(brollFilter)
+
+        // Overlay with time-based enable expression
+        // enable='between(t,start,end)' makes the overlay only visible during that time range
+        filterParts.push(`${currentVideoLabel}[broll_${i}]overlay=0:0:enable='between(t,${timing.startSec.toFixed(3)},${timing.endSec.toFixed(3)})'${outputLabel}`)
+        currentVideoLabel = outputLabel
+      }
+      console.log(`[PrecisionExport] Added ${brollFilenames.length} B-roll overlay(s) to filter chain`)
+    }
+
+    // Step 3: Overlay captions on top of everything
+    filterParts.push(`[1:v]format=rgba[captions]`)
+    filterParts.push(`${currentVideoLabel}[captions]overlay=0:0:format=auto`)
+
+    filterComplex = filterParts.join(';')
+    console.log(`[PrecisionExport] Final filter complex has ${filterParts.length} parts`)
 
     // ========================================================================
     // MUSIC MIXING SETUP
@@ -1299,8 +1423,8 @@ export async function exportVideoPrecision(
 
         // Process each music track
         const musicLabels: string[] = []
-        // Music inputs start after video (0) and caption frames (1)
-        const musicInputOffset = 2
+        // Music inputs start after video (0), caption frames (1), and b-roll videos
+        const musicInputOffset = 2 + brollFilenames.length
         options.musicSegments.forEach((segment, index) => {
           if (index >= musicFilenames.length) return
 
@@ -1353,6 +1477,11 @@ export async function exportVideoPrecision(
       '-framerate', String(fps),
       '-i', `${captionFramesDir}/caption_%06d.png`,
     ]
+
+    // Add b-roll video files as inputs (after caption frames, before music)
+    for (const brollPath of brollFilenames) {
+      ffmpegArgs.push('-i', brollPath)
+    }
 
     // Add music files as inputs
     for (const musicPath of musicFilenames) {

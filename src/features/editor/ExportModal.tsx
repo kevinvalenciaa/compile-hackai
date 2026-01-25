@@ -88,6 +88,12 @@ interface PrecisionExportRequest {
     ranges: Array<{ startMs: number; endMs: number }>
     globalOffsetMs?: number
   }>
+  /** B-roll video segments to overlay on top of the main video */
+  brollSegments?: Array<{
+    url: string
+    startMs: number
+    endMs: number
+  }>
 }
 
 interface ExportModalProps {
@@ -444,6 +450,14 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           ranges: cs.ranges,
           globalOffsetMs: cs.globalOffsetMs,
         })),
+        // Include B-roll video segments
+        brollSegments: segments
+          .filter(s => s.type === 'broll' && s.properties.brollUrl)
+          .map(s => ({
+            url: s.properties.brollUrl as string,
+            startMs: s.start_ms,
+            endMs: s.end_ms,
+          })),
       }
 
       // Use streaming endpoint for real-time progress

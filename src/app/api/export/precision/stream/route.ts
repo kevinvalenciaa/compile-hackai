@@ -62,6 +62,12 @@ interface ExportRequestBody {
   trimRanges?: Array<{ startMs: number; endMs: number }>
   /** Per-clip video segments with their time ranges (NEW) */
   clipSegments?: ClipSegment[]
+  /** B-roll video segments to overlay on top of the main video */
+  brollSegments?: Array<{
+    url: string
+    startMs: number
+    endMs: number
+  }>
 }
 
 /**
@@ -227,6 +233,8 @@ export async function POST(request: NextRequest) {
         // Use clipSegments if available, otherwise fall back to trimRanges for backwards compatibility
         clipSegments: body.clipSegments,
         trimRanges: body.trimRanges,
+        // B-roll video overlays
+        brollSegments: body.brollSegments,
       }
 
       // Validate options
