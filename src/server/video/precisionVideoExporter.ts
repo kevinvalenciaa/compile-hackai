@@ -718,14 +718,15 @@ async function trimVideoToRanges(
       // Use re-encoding for PRECISE cuts (not keyframe-dependent)
       const ffmpegArgs = [
         '-y',
+        '-threads', '2',
         '-ss', (range.startMs / 1000).toFixed(3),
         '-i', sourceVideo,
         '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
         '-c:v', 'libx264',
-        '-preset', 'fast',
-        '-crf', '18',  // High quality
+        '-preset', 'ultrafast',
+        '-crf', '23',
         '-c:a', 'aac',
-        '-b:a', '192k',
+        '-b:a', '128k',
         '-avoid_negative_ts', 'make_zero',
         trimmedPath,
       ]
@@ -785,14 +786,15 @@ async function trimVideoToRanges(
       // Use re-encoding for PRECISE cuts (not keyframe-dependent)
       const ffmpegArgs = [
         '-y',
+        '-threads', '2',
         '-ss', (range.startMs / 1000).toFixed(3),
         '-i', sourceVideo,
         '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
         '-c:v', 'libx264',
-        '-preset', 'fast',
-        '-crf', '18',  // High quality
+        '-preset', 'ultrafast',
+        '-crf', '23',
         '-c:a', 'aac',
-        '-b:a', '192k',
+        '-b:a', '128k',
         '-avoid_negative_ts', 'make_zero',
         segmentPath,
       ]
@@ -945,12 +947,12 @@ async function createVideoFromFrame(
       '-i', framePath,
       '-c:v', 'libx264',
       '-t', durationSec.toFixed(3),
+      '-threads', '2',
       '-pix_fmt', 'yuv420p',
       '-vf', `scale=${width}:${height},fps=${fps}`,
       '-r', String(fps),
-      // Use high quality for the thumbnail portion
-      '-crf', '18',
-      '-preset', 'fast',
+      '-crf', '23',
+      '-preset', 'ultrafast',
       // Force keyframe at the very first frame
       '-force_key_frames', 'expr:eq(n,0)',
       outputPath,
@@ -1049,12 +1051,13 @@ async function prependFirstFrameForThumbnail(
   await new Promise<void>((resolve, reject) => {
     const ffmpegArgs = [
       '-y',
+      '-threads', '2',
       '-i', sourceVideo,
       '-c:v', 'libx264',
-      '-crf', '18',
-      '-preset', 'fast',
+      '-crf', '23',
+      '-preset', 'ultrafast',
       '-c:a', 'aac',
-      '-b:a', '192k',
+      '-b:a', '128k',
       '-r', String(fps),
       '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,
       mainVideoReencodedPath,
@@ -1237,14 +1240,15 @@ export async function exportVideoPrecision(
           await new Promise<void>((resolve, reject) => {
             const ffmpegArgs = [
               '-y',
+              '-threads', '2',  // Limit threads to reduce memory usage
               '-ss', (range.startMs / 1000).toFixed(3),
               '-i', clipSegment.url,
               '-t', (durationMs / 1000).toFixed(3),
               '-c:v', 'libx264',
-              '-preset', 'fast',
-              '-crf', '18',
+              '-preset', 'ultrafast',  // Lower memory usage
+              '-crf', '23',  // Slightly lower quality but much less memory
               '-c:a', 'aac',
-              '-b:a', '192k',
+              '-b:a', '128k',
               '-avoid_negative_ts', 'make_zero',
               segmentPath,
             ]
