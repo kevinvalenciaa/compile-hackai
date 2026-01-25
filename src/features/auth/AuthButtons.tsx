@@ -19,8 +19,9 @@ export function AuthButtons() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center gap-4">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <div className="flex items-center gap-2">
+        <div className="h-9 w-16 animate-pulse rounded-xl bg-white/[0.04]" />
+        <div className="h-9 w-24 animate-pulse rounded-xl bg-white/[0.04]" />
       </div>
     )
   }
@@ -34,18 +35,18 @@ export function AuthButtons() {
       .slice(0, 2) || user.email?.[0]?.toUpperCase() || 'U'
 
     return (
-      <div className="flex items-center gap-4">
-        <Button
-          variant="ghost"
+      <div className="flex items-center gap-2">
+        <button
           onClick={() => router.push('/dashboard')}
+          className="rounded-xl px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
         >
           Dashboard
-        </Button>
+        </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="relative h-9 w-9 rounded-full">
-              <Avatar className="h-9 w-9">
-                <AvatarFallback className="bg-primary text-primary-foreground">
+            <Button variant="ghost" className="relative h-9 w-9 rounded-full border border-white/[0.08] bg-white/[0.02] p-0 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]">
+              <Avatar className="h-8 w-8">
+                <AvatarFallback className="bg-gradient-to-br from-white/20 to-white/5 text-[13px] font-medium text-white/90">
                   {initials}
                 </AvatarFallback>
               </Avatar>
@@ -91,13 +92,19 @@ export function AuthButtons() {
   }
 
   return (
-    <div className="flex items-center gap-4">
-      <Button variant="ghost" onClick={() => openModal('login')}>
+    <div className="flex items-center gap-1">
+      <button
+        onClick={() => openModal('login')}
+        className="rounded-xl px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
+      >
         Log in
-      </Button>
-      <Button onClick={() => openModal('signup')}>
+      </button>
+      <button
+        onClick={() => openModal('signup')}
+        className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/90 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]"
+      >
         Get started
-      </Button>
+      </button>
     </div>
   )
 }
