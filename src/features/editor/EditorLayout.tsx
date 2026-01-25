@@ -11,7 +11,7 @@ import { Timeline } from "./Timeline";
 import { AIChatPanel } from "./AIChatPanel";
 import { StylePanel } from "./StylePanel";
 import { useStyleStore } from "@/shared/stores/styleStore";
-import { MusicPanel } from "./music/MusicPanel";
+// import { MusicPanel } from "./music/MusicPanel"; // TODO: Music functionality not working
 import { Button } from "@/shared/components/ui/button";
 import { PanelRightClose, PanelRight, ChevronDown, ChevronUp, Sparkles, Wand2 } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
@@ -39,7 +39,7 @@ export function EditorLayout({
   const { initializeEditor, isInitialized, isVideoReady, clips } = useEditorStore();
   const isEditorReady = isInitialized && (clips.length === 0 || isVideoReady);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "ai" | "clone" | "music">(
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "ai" | "clone">(
     "preview",
   );
   const { openPanel: openStylePanel } = useStyleStore();
@@ -215,6 +215,7 @@ export function EditorLayout({
                   <Wand2 className="h-3.5 w-3.5" />
                   Clone
                 </button>
+                {/* TODO: Music functionality not working
                 <button
                   onClick={() => setRightPanelTab("music")}
                   className={cn(
@@ -226,6 +227,7 @@ export function EditorLayout({
                 >
                   Music
                 </button>
+                */}
               </div>
               <Button
                 variant="ghost"
@@ -241,7 +243,7 @@ export function EditorLayout({
               {rightPanelTab === "media" && <MediaBrowser projectId={project.id} />}
               {rightPanelTab === "ai" && <AIChatPanel />}
               {rightPanelTab === "clone" && <StylePanel />}
-              {rightPanelTab === "music" && <MusicPanel />}
+              {/* {rightPanelTab === "music" && <MusicPanel />} */}
             </div>
           </div>
         </div>

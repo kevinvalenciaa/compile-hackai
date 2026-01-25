@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
           .from('transcripts')
           .select('full_text, clip_id')
           .in('clip_id', clipIds)
+          .returns<{ full_text: string | null; clip_id: string }[]>()
 
         if (transcriptsError) {
           console.error('[Thumbnail API] Failed to fetch transcripts:', transcriptsError)
