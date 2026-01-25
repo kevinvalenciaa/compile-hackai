@@ -23,6 +23,31 @@ interface TranscriptWordProps {
   onMouseEnter: (elementId: string, event: React.MouseEvent) => void;
 }
 
+// Custom comparison function to prevent re-renders when only callbacks change
+function arePropsEqual(
+  prevProps: TranscriptWordProps,
+  nextProps: TranscriptWordProps,
+): boolean {
+  // Compare visual state - only re-render if these change
+  return (
+    prevProps.element.id === nextProps.element.id &&
+    prevProps.element.text === nextProps.element.text &&
+    prevProps.element.isDeleted === nextProps.element.isDeleted &&
+    prevProps.element.type === nextProps.element.type &&
+    prevProps.state === nextProps.state &&
+    prevProps.isInSelection === nextProps.isInSelection &&
+    prevProps.isCursor === nextProps.isCursor &&
+    prevProps.hasBroll === nextProps.hasBroll &&
+    prevProps.isFirstInBroll === nextProps.isFirstInBroll &&
+    prevProps.isLastInBroll === nextProps.isLastInBroll &&
+    prevProps.hasCaptionStyle === nextProps.hasCaptionStyle &&
+    prevProps.isFirstInCaption === nextProps.isFirstInCaption &&
+    prevProps.isLastInCaption === nextProps.isLastInCaption
+  );
+  // Note: We intentionally skip comparing onClick, onMouseDown, onMouseEnter
+  // because they are stable enough and checking them causes unnecessary re-renders
+}
+
 export const TranscriptWord = memo(function TranscriptWord({
   element,
   state,
@@ -205,7 +230,7 @@ export const TranscriptWord = memo(function TranscriptWord({
   }
 
   return wordElement;
-});
+}, arePropsEqual);
 
 // Separator between words (space)
 export const WordSeparator = memo(function WordSeparator({

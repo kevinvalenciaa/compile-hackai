@@ -6,9 +6,11 @@ import {
   useEffect,
   useState,
   useMemo,
+  useDeferredValue,
   forwardRef,
   useImperativeHandle,
   Fragment,
+  startTransition,
 } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import {
@@ -70,6 +72,7 @@ export const TranscriptEditor = forwardRef<
     elements,
     playheadPosition,
     isPlaying,
+    isInitialized,
     markElementsDeleted,
     restoreElements,
     annotations,
@@ -83,6 +86,27 @@ export const TranscriptEditor = forwardRef<
   const containerRef = useRef<HTMLDivElement>(null);
   const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
   const selectionFinishedRef = useRef(false); // Track if selection just finished to prevent click clearing
+
+  // Track when the editor is ready for interaction
+  const [isReady, setIsReady] = useState(false);
+
+  // Defer expensive elements array to avoid blocking initial render
+  const deferredElements = useDeferredValue(elements);
+  const deferredClips = useDeferredValue(clips);
+  const deferredSegments = useDeferredValue(segments);
+  const deferredAnnotations = useDeferredValue(annotations);
+
+  // Set ready state after initial mount with a short delay for smoother UX
+  useEffect(() => {
+    if (isInitialized && deferredClips.length > 0) {
+      // Use requestAnimationFrame to ensure paint completes before enabling interactions
+      const rafId = requestAnimationFrame(() => {
+        setIsReady(true);
+      });
+      return () => cancelAnimationFrame(rafId);
+    }
+  }, [isInitialized, deferredClips.length]);
+
   const [selection, setSelection] = useState<SelectionState>({
     anchorElementId: null,
     focusElementId: null,
@@ -92,6 +116,7 @@ export const TranscriptEditor = forwardRef<
   const [cursorElementId, setCursorElementId] = useState<string | null>(null);
 
   // Get all non-deleted elements with their clip context
+  // Use deferred values to prevent blocking initial render
   const elementsWithContext = useMemo(() => {
     const result: Array<{
       element: EditorElement;
@@ -101,12 +126,12 @@ export const TranscriptEditor = forwardRef<
       annotation?: InlineAnnotation;
     }> = [];
 
-    clips.forEach((clip, clipIndex) => {
+    deferredClips.forEach((clip, clipIndex) => {
       const clipElements = clip.elements;
 
       clipElements.forEach((element, elementIndex) => {
         // Find any annotation that should appear after this element
-        const annotation = annotations?.find(
+        const annotation = deferredAnnotations?.find(
           (a) => a.position.afterElementId === element.id,
         );
 
@@ -121,7 +146,7 @@ export const TranscriptEditor = forwardRef<
     });
 
     return result;
-  }, [clips, annotations]);
+  }, [deferredClips, deferredAnnotations]);
 
   // Calculate which elements are in the current selection range
   const selectedElementIds = useMemo(() => {
@@ -190,18 +215,18 @@ export const TranscriptEditor = forwardRef<
 
   // Find element at current playhead position
   const currentPlayingElementId = useMemo(() => {
-    const element = elements.find(
+    const element = deferredElements.find(
       (el) =>
         !el.isDeleted &&
         playheadPosition >= el.start_ms &&
         playheadPosition < el.end_ms,
     );
     return element?.id || null;
-  }, [elements, playheadPosition]);
+  }, [deferredElements, playheadPosition]);
 
   // Compute which elements have B-roll applied and track first/last in each segment
   const brollElementInfo = useMemo(() => {
-    const brollSegments = segments.filter(
+    const brollSegments = deferredSegments.filter(
       (s) => s.type === "broll" && s.properties.brollUrl,
     );
     const ids = new Set<string>();
@@ -212,7 +237,7 @@ export const TranscriptEditor = forwardRef<
 
     for (const broll of brollSegments) {
       // Find all elements in this B-roll segment (in order)
-      const brollElements = elements
+      const brollElements = deferredElements
         .filter(
           (el) =>
             !el.isDeleted &&
@@ -232,13 +257,13 @@ export const TranscriptEditor = forwardRef<
     }
 
     return { ids, firstIds, lastIds };
-  }, [elements, segments]);
+  }, [deferredElements, deferredSegments]);
 
   const brollElementIds = brollElementInfo.ids;
 
   // Compute which elements have caption styles applied (from segments, like B-roll)
   const captionElementInfo = useMemo(() => {
-    const captionSegments = segments.filter(
+    const captionSegments = deferredSegments.filter(
       (s) => s.type === "caption" && s.properties.captionStyle,
     );
     const ids = new Set<string>();
@@ -249,7 +274,7 @@ export const TranscriptEditor = forwardRef<
 
     for (const caption of captionSegments) {
       // Find all elements in this caption segment (in order) - like B-roll
-      const captionElements = elements
+      const captionElements = deferredElements
         .filter(
           (el) =>
             !el.isDeleted &&
@@ -269,19 +294,19 @@ export const TranscriptEditor = forwardRef<
     }
 
     return { ids, firstIds, lastIds };
-  }, [elements, segments]);
+  }, [deferredElements, deferredSegments]);
 
   // Determine word state
   const getWordState = useCallback(
     (elementId: string): WordState => {
-      const element = elements.find((e) => e.id === elementId);
+      const element = deferredElements.find((e) => e.id === elementId);
       if (!element) return "normal";
       if (element.isDeleted) return "deleted";
       // Only show "playing" state when video is actually playing
       if (isPlaying && elementId === currentPlayingElementId) return "playing";
       return "normal";
     },
-    [elements, currentPlayingElementId, isPlaying],
+    [deferredElements, currentPlayingElementId, isPlaying],
   );
 
   // Handle mouse down - start selection
@@ -689,6 +714,48 @@ export const TranscriptEditor = forwardRef<
 
   // Render content
   let currentClipIndex = -1;
+
+  // Show loading skeleton for instant feedback before content is ready
+  if (!isInitialized || !isReady) {
+    return (
+      <div
+        className={cn(
+          "h-full overflow-y-auto p-4",
+          "bg-[#181818] text-foreground",
+          "transcript-editor-scroll",
+          className,
+        )}
+      >
+        <div className="max-w-3xl mx-auto leading-loose text-base animate-pulse">
+          {/* Scene header skeleton */}
+          <div className="flex items-center gap-2 mb-6">
+            <div className="w-1 h-4 rounded-full bg-muted/40" />
+            <div className="h-3 w-16 bg-muted/30 rounded" />
+            <div className="flex-1 h-px bg-muted/20" />
+          </div>
+          {/* Paragraph skeleton lines */}
+          {[...Array(8)].map((_, i) => (
+            <div key={i} className="mb-4">
+              <div
+                className="h-5 bg-muted/20 rounded mb-2"
+                style={{ width: `${75 + Math.random() * 20}%` }}
+              />
+              <div
+                className="h-5 bg-muted/20 rounded mb-2"
+                style={{ width: `${60 + Math.random() * 30}%` }}
+              />
+              {i % 2 === 0 && (
+                <div
+                  className="h-5 bg-muted/20 rounded"
+                  style={{ width: `${40 + Math.random() * 30}%` }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

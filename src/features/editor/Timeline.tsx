@@ -30,6 +30,8 @@ export function Timeline() {
     isPlaying,
     setIsPlaying,
     getTotalDuration,
+    getEditedDuration,
+    getEditedTimeFromRaw,
     captionsEnabled,
     selectedTimelineClipId,
     setSelectedTimelineClip,
@@ -42,6 +44,8 @@ export function Timeline() {
   } = useEditorStore()
 
   const totalDuration = getTotalDuration()
+  const editedDuration = getEditedDuration()
+  const editedPlayheadPosition = getEditedTimeFromRaw(playheadPosition)
   const timelineWidth = Math.max((totalDuration / 1000) * zoom, 800)
   const playheadX = (playheadPosition / 1000) * zoom
 
@@ -208,7 +212,7 @@ export function Timeline() {
             )}
           </Button>
           <span className="text-sm text-muted-foreground tabular-nums">
-            {formatTime(playheadPosition / 1000)} / {formatTime(totalDuration / 1000)}
+            {formatTime(editedPlayheadPosition / 1000)} / {formatTime(editedDuration / 1000)}
           </span>
 
           {/* Split button */}

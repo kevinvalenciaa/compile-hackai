@@ -171,6 +171,7 @@ interface EditorState {
   segments: Segment[]
 
   // UI state
+  isInitialized: boolean
   activeTab: 'script' | 'timeline' | 'preview'
   selectedClipId: string | null
   selectedSegmentId: string | null
@@ -289,6 +290,9 @@ interface EditorState {
   getElementsInRange: (startMs: number, endMs: number) => EditorElement[]
   getEffectiveTimeRanges: () => EffectiveTimeRange[]
   getTotalDuration: () => number
+  getEditedDuration: () => number
+  getEditedTimeFromRaw: (rawMs: number) => number
+  getRawTimeFromEdited: (editedMs: number) => number
   getBrollSegmentAt: (ms: number) => Segment | null
   getClipOffset: (clipIndex: number) => number
 }
@@ -309,6 +313,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   project: null,
   clips: [],
   segments: [],
+  isInitialized: false,
   activeTab: 'script',
   selectedClipId: null,
   selectedSegmentId: null,
@@ -396,6 +401,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       editedTranscript: transcriptText,
       playheadPosition: 0,
       isPlaying: false,
+      isInitialized: true,
       // Load saved annotations and caption settings
       annotations: savedSettings?.annotations || [],
       globalCaptionStyle: savedSettings?.globalCaptionStyle || DEFAULT_EXTENDED_CAPTION_STYLE,
@@ -1264,6 +1270,149 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   getTotalDuration: () => {
     const { clips } = get()
     return clips.reduce((total, c) => total + (c.clip.duration_ms || 0), 0)
+  },
+
+  getEditedDuration: () => {
+    const ranges = get().getEffectiveTimeRanges()
+    return ranges.reduce((total, range) => total + (range.endMs - range.startMs), 0)
+  },
+
+  // Convert raw source time to edited timeline time (accounts for deleted sections)
+  getEditedTimeFromRaw: (rawMs) => {
+    const { clips, elements } = get()
+    if (clips.length === 0) return 0
+
+    let editedTime = 0
+    let clipOffset = 0
+
+    for (const clipData of clips) {
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      if (rawMs < clipStart) {
+        // Raw time is before this clip, return accumulated edited time
+        return editedTime
+      }
+
+      // Get deleted ranges for this clip
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      // Merge overlapping deleted ranges
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+        } else if (range.startMs <= last.endMs + 10) {
+          last.endMs = Math.max(last.endMs, range.endMs)
+        } else {
+          mergedDeleted.push({ ...range })
+        }
+      }
+
+      // Calculate edited time up to rawMs within this clip
+      let cursor = clipStart
+      for (const deleted of mergedDeleted) {
+        if (rawMs <= cursor) break
+
+        if (rawMs < deleted.startMs) {
+          // Raw time is in an active section before this deleted range
+          editedTime += rawMs - cursor
+          return editedTime
+        }
+
+        if (rawMs < deleted.endMs) {
+          // Raw time is in a deleted section - return time at start of deleted section
+          editedTime += deleted.startMs - cursor
+          return editedTime
+        }
+
+        // Add the active section before this deleted range
+        editedTime += deleted.startMs - cursor
+        cursor = deleted.endMs
+      }
+
+      // Handle remaining active section after all deleted ranges
+      if (rawMs <= clipEnd) {
+        editedTime += rawMs - cursor
+        return editedTime
+      }
+
+      // Add remaining active duration in this clip
+      editedTime += clipEnd - cursor
+      clipOffset = clipEnd
+    }
+
+    return editedTime
+  },
+
+  // Convert edited timeline time back to raw source time
+  getRawTimeFromEdited: (editedMs) => {
+    const { clips, elements } = get()
+    if (clips.length === 0 || editedMs <= 0) return 0
+
+    let remainingEdited = editedMs
+    let clipOffset = 0
+
+    for (const clipData of clips) {
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      // Get deleted ranges for this clip
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      // Merge overlapping deleted ranges
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+        } else if (range.startMs <= last.endMs + 10) {
+          last.endMs = Math.max(last.endMs, range.endMs)
+        } else {
+          mergedDeleted.push({ ...range })
+        }
+      }
+
+      // Walk through active sections to find where editedMs falls
+      let cursor = clipStart
+      for (const deleted of mergedDeleted) {
+        const activeLength = deleted.startMs - cursor
+        if (remainingEdited <= activeLength) {
+          return cursor + remainingEdited
+        }
+        remainingEdited -= activeLength
+        cursor = deleted.endMs
+      }
+
+      // Handle remaining active section after all deleted ranges
+      const finalActiveLength = clipEnd - cursor
+      if (remainingEdited <= finalActiveLength) {
+        return cursor + remainingEdited
+      }
+      remainingEdited -= finalActiveLength
+
+      clipOffset = clipEnd
+    }
+
+    // If we've exhausted all clips, return the end of the last clip
+    return get().getTotalDuration()
   },
 
   getBrollSegmentAt: (ms) => {

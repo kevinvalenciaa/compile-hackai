@@ -458,6 +458,9 @@ export function Preview() {
     getClipAtTime,
     getElementAtTime,
     getTotalDuration,
+    getEditedDuration,
+    getEditedTimeFromRaw,
+    getRawTimeFromEdited,
     captionStyle,
     elements,
     globalCaptionStyle,
@@ -477,6 +480,8 @@ export function Preview() {
   const [isBrollLoading, setIsBrollLoading] = useState(false)
 
   const totalDuration = getTotalDuration()
+  const editedDuration = getEditedDuration()
+  const editedPlayheadPosition = getEditedTimeFromRaw(playheadPosition)
   const currentElement = getElementAtTime(playheadPosition)
   
   // Get non-deleted word elements only (for captions)
@@ -660,6 +665,26 @@ export function Preview() {
   const isTimeDeleted = useCallback((ms: number): boolean => {
     return !getActiveSegmentAt(ms)
   }, [getActiveSegmentAt])
+
+  // Ensure playhead stays at a valid (non-deleted) position when content is deleted
+  // Only check when not playing (during playback, handleTimeUpdate handles this)
+  useEffect(() => {
+    if (isPlaying || activeSegments.length === 0) return
+
+    // If current playhead position is in a deleted segment, move to nearest active
+    const currentSegment = getActiveSegmentAt(playheadPosition)
+    if (!currentSegment) {
+      const nextSegment = getNextActiveSegment(playheadPosition)
+      if (nextSegment) {
+        setPlayheadPosition(nextSegment.startMs)
+      } else {
+        // No segment after, go to first active segment
+        setPlayheadPosition(activeSegments[0].startMs)
+      }
+    }
+  // Only depend on activeSegments changing - not playheadPosition to avoid loops
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSegments])
 
   // Get caption phrase (current word + surrounding context) - only non-deleted words
   const captionPhrase = useMemo(() => {
@@ -990,24 +1015,28 @@ export function Preview() {
   }
 
   const handlePlayPause = () => {
+    // If starting playback and current position is deleted, jump to first active segment
+    if (!isPlaying && activeSegments.length > 0) {
+      const currentSegment = getActiveSegmentAt(playheadPosition)
+      if (!currentSegment) {
+        // Current position is deleted, find nearest active segment
+        const nextSegment = getNextActiveSegment(playheadPosition)
+        if (nextSegment) {
+          setPlayheadPosition(nextSegment.startMs)
+        } else {
+          // No segment after current position, go to first segment
+          setPlayheadPosition(activeSegments[0].startMs)
+        }
+      }
+    }
     setIsPlaying(!isPlaying)
   }
 
   const handleSeek = (value: number[]) => {
-    let targetTime = value[0]
-    
-    // If seeking to a deleted segment, find the nearest active segment
-    if (isTimeDeleted(targetTime)) {
-      const nextSegment = getNextActiveSegment(targetTime)
-      if (nextSegment) {
-        targetTime = nextSegment.startMs
-      } else if (activeSegments.length > 0) {
-        // No segment after, go to last active segment
-        targetTime = activeSegments[activeSegments.length - 1].startMs
-      }
-    }
-    
-    setPlayheadPosition(targetTime)
+    // Slider value is in edited time, convert to raw time
+    const editedTime = value[0]
+    const rawTime = getRawTimeFromEdited(editedTime)
+    setPlayheadPosition(rawTime)
   }
 
   const handleSkipBack = () => {
@@ -1220,18 +1249,18 @@ export function Preview() {
         {/* Progress bar */}
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground tabular-nums w-12 font-mono">
-            {formatTime(playheadPosition)}
+            {formatTime(editedPlayheadPosition)}
           </span>
           <Slider
-            value={[playheadPosition]}
-            max={totalDuration || 100}
+            value={[editedPlayheadPosition]}
+            max={editedDuration || 100}
             step={100}
             onValueChange={handleSeek}
             disabled={!hasClips}
             className="flex-1"
           />
           <span className="text-xs text-muted-foreground tabular-nums w-12 text-right font-mono">
-            {formatTime(totalDuration)}
+            {formatTime(editedDuration)}
           </span>
         </div>
 
