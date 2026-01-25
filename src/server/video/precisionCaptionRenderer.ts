@@ -25,12 +25,88 @@
  */
 
 import puppeteer, { Browser, Page } from 'puppeteer'
-import type { 
-  ExtendedCaptionStyle, 
-  TextShadow, 
+import type {
+  ExtendedCaptionStyle,
+  TextShadow,
   CaptionAnimationType,
-  TextDecorationType 
+  TextDecorationType
 } from '@/shared/types/style'
+
+// ============================================================================
+// FONT WEIGHTS MAP - Must match Preview.tsx exactly for 1:1 rendering
+// ============================================================================
+
+/**
+ * Map of font families to their available weights
+ * CRITICAL: This MUST match the Preview.tsx FONT_WEIGHTS_MAP exactly
+ * to ensure fonts render identically between preview and export
+ */
+const FONT_WEIGHTS_MAP: Record<string, number[]> = {
+  // === SINGLE WEIGHT FONTS ===
+  'bebas neue': [400],
+  'anton': [400],
+  'black ops one': [400],
+  'bangers': [400],
+  'permanent marker': [400],
+  'righteous': [400],
+  'pacifico': [400],
+  'satisfy': [400],
+  'great vibes': [400],
+  'lobster': [400],
+  'bowlby one sc': [400],
+  'passion one': [400, 700, 900],
+
+  // === VARIABLE WEIGHT FONTS ===
+  'inter': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'montserrat': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'poppins': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'raleway': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'work sans': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'nunito': [200, 300, 400, 500, 600, 700, 800, 900],
+  'nunito sans': [200, 300, 400, 500, 600, 700, 800, 900],
+  'oswald': [200, 300, 400, 500, 600, 700],
+  'playfair display': [400, 500, 600, 700, 800, 900],
+  'roboto': [100, 300, 400, 500, 700, 900],
+  'roboto condensed': [300, 400, 700],
+  'open sans': [300, 400, 500, 600, 700, 800],
+  'lato': [100, 300, 400, 700, 900],
+  'source sans pro': [200, 300, 400, 600, 700, 900],
+  'dm sans': [400, 500, 700],
+  'rubik': [300, 400, 500, 600, 700, 800, 900],
+  'barlow condensed': [100, 200, 300, 400, 500, 600, 700, 800, 900],
+  'merriweather': [300, 400, 700, 900],
+  'lora': [400, 500, 600, 700],
+  'cinzel': [400, 500, 600, 700, 800, 900],
+  'bodoni moda': [400, 500, 600, 700, 800, 900],
+  'space grotesk': [300, 400, 500, 600, 700],
+  'manrope': [200, 300, 400, 500, 600, 700, 800],
+  'plus jakarta sans': [200, 300, 400, 500, 600, 700, 800],
+  'quicksand': [300, 400, 500, 600, 700],
+  'josefin sans': [100, 200, 300, 400, 500, 600, 700],
+  'dancing script': [400, 500, 600, 700],
+  'caveat': [400, 500, 600, 700],
+  'comfortaa': [300, 400, 500, 600, 700],
+  'varela round': [400],
+  'mulish': [200, 300, 400, 500, 600, 700, 800, 900],
+  'karla': [200, 300, 400, 500, 600, 700, 800],
+  'libre baskerville': [400, 700],
+  'cormorant garamond': [300, 400, 500, 600, 700],
+  'pt serif': [400, 700],
+  'source serif pro': [200, 300, 400, 600, 700, 900],
+}
+
+/**
+ * Build Google Fonts URL with correct weight format
+ * MUST match Preview.tsx loadGoogleFont format exactly
+ */
+function buildGoogleFontURL(fontFamily: string): string {
+  const cleanFamily = fontFamily.split(',')[0].trim()
+  const fontKey = cleanFamily.toLowerCase()
+  const weights = FONT_WEIGHTS_MAP[fontKey] || [400, 500, 600, 700, 800, 900]
+  const encodedFamily = encodeURIComponent(cleanFamily)
+  const weightString = weights.join(';')
+  return `https://fonts.googleapis.com/css2?family=${encodedFamily}:wght@${weightString}&display=swap`
+}
 
 // ============================================================================
 // TYPES
@@ -187,12 +263,15 @@ export async function forceCloseBrowser(): Promise<void> {
 // CSS GENERATION - PRECISION MODE
 // ============================================================================
 
+// Type helper for precision sub-properties
+type PrecisionData = NonNullable<ExtendedCaptionStyle['precision']>
+
 /**
  * Generate CSS box-shadow from TextShadow with precision data
  */
 function generateShadowCSS(
   shadow: TextShadow | null,
-  precisionShadow?: ExtendedCaptionStyle['precision']['shadow']
+  precisionShadow?: PrecisionData['shadow']
 ): string {
   // Priority: precision shadow > legacy shadow
   if (precisionShadow) {
@@ -206,27 +285,41 @@ function generateShadowCSS(
 }
 
 /**
- * Generate stroke CSS using text-stroke with proper paint-order
+ * Generate stroke text-shadow using 8-directional technique (matches preview exactly)
+ *
+ * IMPORTANT: We use text-shadow instead of -webkit-text-stroke because:
+ * 1. text-shadow is what the preview uses
+ * 2. -webkit-text-stroke renders differently (cuts into the text)
+ * 3. This ensures 1:1 match between preview and export
  */
-function generateStrokeCSS(
+function generateStrokeTextShadow(
   strokeWidth: number,
   strokeColor: string | null,
-  precisionStroke?: ExtendedCaptionStyle['precision']['stroke']
-): string {
+  precisionStroke?: PrecisionData['stroke'],
+  scaleFactor: number = 1
+): string[] {
   // Priority: precision stroke > legacy stroke
   const width = precisionStroke?.widthPixels ?? strokeWidth
   const color = precisionStroke?.color ?? strokeColor
-  
-  if (!color || width <= 0) return ''
-  
+
+  if (!color || width <= 0) return []
+
   // Include sub-pixel for maximum precision
   const subPixel = precisionStroke?.widthSubPixel || 0
-  const totalWidth = width + subPixel
-  
-  return `
-    -webkit-text-stroke: ${totalWidth}px ${color};
-    paint-order: stroke fill;
-  `
+  const totalWidth = (width + subPixel) * scaleFactor
+
+  // 8-directional stroke using text-shadow (matches preview exactly)
+  const sw = totalWidth
+  return [
+    `${sw}px 0 0 ${color}`,
+    `${-sw}px 0 0 ${color}`,
+    `0 ${sw}px 0 ${color}`,
+    `0 ${-sw}px 0 ${color}`,
+    `${sw}px ${sw}px 0 ${color}`,
+    `${-sw}px ${sw}px 0 ${color}`,
+    `${sw}px ${-sw}px 0 ${color}`,
+    `${-sw}px ${-sw}px 0 ${color}`,
+  ]
 }
 
 /**
@@ -255,6 +348,10 @@ function estimateTextWidth(text: string, fontSize: number, fontFamily: string): 
  *
  * Uses container height as fallback for source height when not available.
  * Auto-fits text to container width, scaling down only if necessary.
+ *
+ * IMPORTANT: Matches preview's clamping logic exactly:
+ * - Maximum: 12% of container height (to ensure text fits)
+ * - Minimum: 12px for readability
  */
 function calculateFontSize(
   style: ExtendedCaptionStyle,
@@ -265,8 +362,11 @@ function calculateFontSize(
   // Use source height if available, otherwise use container height (1:1 mapping)
   const sourceHeight = style.sourceVideoHeight || containerHeight
 
+  // MATCH PREVIEW: Clamp to reasonable bounds
+  // Maximum font size: 12% of container height to ensure text fits (matches preview)
+  const maxFontSize = containerHeight * 0.12
   // Minimum font size for readability
-  const minFontSize = 16
+  const minFontSize = 12
 
   let fontSize: number
 
@@ -276,11 +376,11 @@ function calculateFontSize(
     fontSize = style.precision.font.heightPixels * scaleFactor
   }
   // Priority 2: Precision font size percent (percentage of container height)
-  else if (style.precision?.font?.sizePercent) {
+  else if (style.precision?.font?.sizePercent && style.precision.font.sizePercent > 0) {
     fontSize = containerHeight * style.precision.font.sizePercent / 100
   }
   // Priority 3: Legacy font size percent (percentage of container height)
-  else if (style.fontSizePercent) {
+  else if (style.fontSizePercent && style.fontSizePercent > 0) {
     fontSize = containerHeight * style.fontSizePercent / 100
   }
   // Priority 4: Fixed font size (scale from source to container)
@@ -291,7 +391,7 @@ function calculateFontSize(
 
   // Auto-fit: if text is provided, ensure it fits within container width
   if (containerWidth && text) {
-    const maxTextWidth = containerWidth * 0.95 // Allow 95% of width
+    const maxTextWidth = containerWidth * 0.90 // Allow 90% of width (matches preview)
     const estimatedWidth = estimateTextWidth(text, fontSize, style.fontFamily || 'sans-serif')
 
     if (estimatedWidth > maxTextWidth) {
@@ -301,8 +401,8 @@ function calculateFontSize(
     }
   }
 
-  // Ensure minimum font size for readability
-  return Math.max(minFontSize, fontSize)
+  // MATCH PREVIEW: Clamp font size to reasonable bounds
+  return Math.max(minFontSize, Math.min(maxFontSize, fontSize))
 }
 
 /**
@@ -392,19 +492,25 @@ function calculatePosition(
   }
 
   // Priority 4: Position category (top/center/bottom)
+  // MATCH PREVIEW: Use exact same values as preview component
   posX = 50  // Center horizontally
   switch (style.position) {
     case 'top':
-      posY = 10
+      posY = 12  // Matches preview's 0.12
       break
     case 'center':
-      posY = 50
+      posY = 50  // Matches preview's 0.5
       break
     case 'bottom':
     default:
-      posY = 85
+      posY = 85  // Matches preview's 0.85
       break
   }
+
+  // MATCH PREVIEW: Clamp to safe bounds (5-95% vertically, 10-90% horizontally)
+  // This ensures captions stay within visible area
+  posX = Math.max(10, Math.min(90, posX))
+  posY = Math.max(5, Math.min(95, posY))
 
   return { x: posX, y: posY, translateX, translateY }
 }
@@ -412,7 +518,7 @@ function calculatePosition(
 /**
  * Generate animation CSS keyframes
  */
-function generateAnimationCSS(animation: CaptionAnimationType, animationData?: ExtendedCaptionStyle['precision']['animation']): string {
+function generateAnimationCSS(animation: CaptionAnimationType, animationData?: PrecisionData['animation']): string {
   if (animation === 'none') return ''
   
   // Use extracted keyframes if available
@@ -501,9 +607,41 @@ function generatePrecisionHTML(
   // Pass text and width to auto-fit font size within bounds
   const fontSize = calculateFontSize(style, height, width, text)
   const position = calculatePosition(style, width, height)
-  const shadowCSS = generateShadowCSS(style.shadow, style.precision?.shadow)
-  const strokeCSS = generateStrokeCSS(style.strokeWidth, style.strokeColor, style.precision?.stroke)
-  
+
+  // IMPORTANT: Combine stroke shadows with regular shadow into single text-shadow
+  // This matches the preview rendering exactly (which uses text-shadow for stroke)
+  const allShadows: string[] = []
+
+  // Calculate scale factor for stroke/shadow (same as preview does)
+  // This ensures stroke/shadow scale proportionally with font size
+  const sourceHeight = style.sourceVideoHeight || height
+  const scaleFactor = height / sourceHeight
+
+  // Add stroke shadows first (8-directional, matches preview)
+  const strokeShadows = generateStrokeTextShadow(
+    style.strokeWidth,
+    style.strokeColor,
+    style.precision?.stroke,
+    scaleFactor // Scale stroke to match container/source ratio like preview does
+  )
+  allShadows.push(...strokeShadows)
+
+  // Add regular shadow with scaling
+  if (style.precision?.shadow) {
+    const ps = style.precision.shadow
+    const scaledShadow = `${ps.offsetXPixels * scaleFactor}px ${ps.offsetYPixels * scaleFactor}px ${ps.blurRadiusPixels * scaleFactor}px ${ps.color}`
+    allShadows.push(scaledShadow)
+  } else if (style.shadow) {
+    const s = style.shadow
+    const scaledShadow = `${s.offsetX * scaleFactor}px ${s.offsetY * scaleFactor}px ${s.blur * scaleFactor}px ${s.color}`
+    allShadows.push(scaledShadow)
+  }
+
+  // If no shadows at all, add subtle default for readability (matches preview)
+  const combinedTextShadow = allShadows.length > 0
+    ? allShadows.join(', ')
+    : '1px 1px 2px rgba(0,0,0,0.5), -1px -1px 2px rgba(0,0,0,0.3)'
+
   // Get precision values with fallbacks
   const fontWeight = style.fontWeight || 700
   const fontStyle = style.precision?.font?.style || style.fontStyle || 'normal'
@@ -514,19 +652,18 @@ function generatePrecisionHTML(
   const textDecoration = style.textDecoration || 'none'
   const textColor = style.precision?.colors?.primary || style.color || '#ffffff'
   const highlightColor = style.highlightColor
-  
-  // Build font URL for Google Fonts
-  const fontFamilyEncoded = encodeURIComponent(style.fontFamily)
-  const fontURL = `https://fonts.googleapis.com/css2?family=${fontFamilyEncoded}:ital,wght@0,100..900;1,100..900&display=swap`
-  
+
+  // Build font URL for Google Fonts - MUST match Preview.tsx format exactly
+  const fontURL = buildGoogleFontURL(style.fontFamily)
+
   // Generate animation CSS
   const animation = style.animation || 'none'
   const animationCSS = generateAnimationCSS(animation, style.precision?.animation)
   const animationDuration = style.precision?.animation?.durationMs || 500
-  
+
   // Determine if we're in word-by-word mode
   const hasWordTiming = words && words.length > 0
-  
+
   // Calculate which word should be highlighted at this timestamp
   let highlightedWordIndex = -1
   if (hasWordTiming && highlightColor) {
@@ -534,20 +671,24 @@ function generatePrecisionHTML(
       w => timestampMs >= w.startMs && timestampMs < w.endMs
     )
   }
-  
+
   // Build word spans for word-by-word highlighting
+  // IMPORTANT: Use margin-right: 0.3em between words to match preview exactly
   let captionContent: string
   if (hasWordTiming) {
     captionContent = words.map((word, idx) => {
       const isHighlighted = idx === highlightedWordIndex
       const wordColor = isHighlighted ? highlightColor : textColor
       const wordClass = isHighlighted ? 'word highlighted' : 'word'
-      return `<span class="${wordClass}" style="color: ${wordColor};">${escapeHtml(word.text)}</span>`
-    }).join(' ')
+      const isLastWord = idx === words.length - 1
+      // Match preview's marginRight: '0.3em' for spacing between words
+      const marginStyle = isLastWord ? '' : 'margin-right: 0.3em;'
+      return `<span class="${wordClass}" style="color: ${wordColor}; ${marginStyle}">${escapeHtml(word.text)}</span>`
+    }).join('')  // No space separator - margin handles spacing
   } else {
     captionContent = escapeHtml(text)
   }
-  
+
   // Background CSS
   let backgroundCSS = ''
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
@@ -559,7 +700,7 @@ function generatePrecisionHTML(
       border-radius: 4px;
     `
   }
-  
+
   // Animation style
   let animationStyle = ''
   if (animation !== 'none' && config.enableAnimations) {
@@ -569,7 +710,7 @@ function generatePrecisionHTML(
       --ty: ${position.translateY};
     `
   }
-  
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -587,9 +728,9 @@ function generatePrecisionHTML(
       background: transparent;
       overflow: hidden;
     }
-    
+
     ${animationCSS}
-    
+
     .caption-container {
       position: absolute;
       left: ${position.x}%;
@@ -605,8 +746,7 @@ function generatePrecisionHTML(
       text-align: ${textAlign};
       text-transform: ${textTransform};
       text-decoration: ${textDecoration};
-      text-shadow: ${shadowCSS};
-      ${strokeCSS}
+      text-shadow: ${combinedTextShadow};
       /* SINGLE LINE: Force caption to stay on one line */
       white-space: nowrap;
       /* Constrain to container and scale if needed */
@@ -621,12 +761,12 @@ function generatePrecisionHTML(
       max-width: ${width * 0.9}px;
       transform-origin: center center;
     }
-    
+
     .word {
-      display: inline;
+      display: inline-block;
       transition: color 0.1s ease-out;
     }
-    
+
     .word.highlighted {
       /* Highlight is applied via inline style */
     }
@@ -752,11 +892,15 @@ export async function renderPrecisionCaptionFrames(
     
     onProgress?.(0.05, 'initializing', 'Preloading fonts...')
     
-    // Preload all fonts
+    // Preload all fonts - MUST match Preview.tsx format exactly
     const uniqueFonts = [...new Set(segments.map(s => s.style.fontFamily))]
     for (const font of uniqueFonts) {
-      const fontURL = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:ital,wght@0,100..900;1,100..900&display=swap`
-      await page.addStyleTag({ url: fontURL })
+      const fontURL = buildGoogleFontURL(font)
+      try {
+        await page.addStyleTag({ url: fontURL })
+      } catch (e) {
+        console.warn(`[PrecisionRenderer] Failed to preload font: ${font}`, e)
+      }
     }
     
     await page.evaluate(async () => {
@@ -817,9 +961,9 @@ export async function renderPrecisionCaptionFrames(
       // Report progress
       const progress = 0.1 + (0.85 * (frameIndex + 1) / totalFrames)
       onProgress?.(
-        progress, 
-        'rendering', 
-        `Rendering frame ${frameIndex + 1}/${totalFrames} (${renderedCount} with captions)`
+        progress,
+        'rendering',
+        'Rendering captions...'
       )
     }
     
@@ -902,12 +1046,13 @@ export async function renderPrecisionCaptionsToFiles(
     
     onProgress?.(0.05, 'initializing', 'Preloading fonts...')
     
-    // Preload all fonts
+    // Preload all fonts - MUST match Preview.tsx format exactly
     const uniqueFonts = [...new Set(segments.map(s => s.style.fontFamily))]
     for (const font of uniqueFonts) {
-      const fontURL = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:ital,wght@0,100..900;1,100..900&display=swap`
+      const fontURL = buildGoogleFontURL(font)
       try {
         await page.addStyleTag({ url: fontURL })
+        console.log(`[PrecisionRenderer] Loaded font: ${font}`)
       } catch (e) {
         console.warn(`[PrecisionRenderer] Failed to load font: ${font}`, e)
       }
@@ -993,9 +1138,9 @@ export async function renderPrecisionCaptionsToFiles(
       if (frameIndex % 10 === 0 || frameIndex === totalFrames - 1) {
         const progress = 0.1 + (0.85 * (frameIndex + 1) / totalFrames)
         onProgress?.(
-          progress, 
-          'rendering', 
-          `Frame ${frameIndex + 1}/${totalFrames} (${framesWithContent} captions rendered)`
+          progress,
+          'rendering',
+          'Rendering captions...'
         )
       }
     }
@@ -1162,5 +1307,5 @@ export {
   calculateFontSize,
   calculatePosition,
   generateShadowCSS,
-  generateStrokeCSS,
+  generateStrokeTextShadow,
 }

@@ -32,7 +32,7 @@ export async function initFFmpeg(
     onProgress?.({
       stage: 'processing',
       progress: Math.round(progress * 100),
-      message: `Processing: ${Math.round(progress * 100)}%`,
+      message: 'Processing video...',
     })
   })
 
@@ -107,7 +107,7 @@ export async function transcodeForPlayback(
     // Set up progress listener for this specific transcode
     const progressHandler = ({ progress }: { progress: number }) => {
       const percent = Math.round(20 + progress * 60) // 20-80% range
-      onProgress?.(percent, `Transcoding: ${Math.round(progress * 100)}%`)
+      onProgress?.(percent, 'Transcoding video...')
     }
     ff.on('progress', progressHandler)
 

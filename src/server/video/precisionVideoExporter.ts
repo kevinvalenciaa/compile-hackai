@@ -134,6 +134,12 @@ export interface PrecisionExportOptions {
    * Multiple tracks supported with independent volume/fade settings
    */
   musicSegments?: MusicSegmentForExport[]
+  /**
+   * Time ranges to include in the export (for trimming deleted sections)
+   * Each range specifies startMs and endMs relative to the source video
+   * If not provided, the entire video is exported
+   */
+  trimRanges?: Array<{ startMs: number; endMs: number }>
 }
 
 /**
@@ -409,7 +415,7 @@ async function executeFFmpeg(
         const seconds = parseFloat(timeMatch[3])
         const currentTime = hours * 3600 + minutes * 60 + seconds
         const progress = Math.min(1, currentTime / duration)
-        onProgress?.(progress, `Encoding: ${Math.round(progress * 100)}%`)
+        onProgress?.(progress, 'Encoding video...')
       }
     })
     
@@ -504,16 +510,169 @@ async function getVideoInfo(videoPath: string): Promise<{
 }
 
 // ============================================================================
+// TRIM AND CONCATENATE VIDEO SEGMENTS
+// ============================================================================
+
+/**
+ * Trim video to only include specified time ranges
+ * Returns path to trimmed video and a mapping function for caption timestamps
+ */
+async function trimVideoToRanges(
+  sourceVideo: string,
+  trimRanges: Array<{ startMs: number; endMs: number }>,
+  tempDir: string,
+  onProgress?: (message: string) => void
+): Promise<{
+  trimmedVideoPath: string
+  mapTimestamp: (originalMs: number) => number | null
+  totalDuration: number
+}> {
+  const { spawn } = await import('child_process')
+
+  if (trimRanges.length === 0) {
+    // No trimming needed
+    const info = await getVideoInfo(sourceVideo)
+    return {
+      trimmedVideoPath: sourceVideo,
+      mapTimestamp: (ms) => ms,
+      totalDuration: info.duration * 1000,
+    }
+  }
+
+  // Sort ranges by start time
+  const sortedRanges = [...trimRanges].sort((a, b) => a.startMs - b.startMs)
+
+  // Build timestamp mapping
+  // Maps original timestamps to new trimmed timeline timestamps
+  let newTimeOffset = 0
+  const rangeMapping: Array<{ originalStart: number; originalEnd: number; newStart: number }> = []
+
+  for (const range of sortedRanges) {
+    rangeMapping.push({
+      originalStart: range.startMs,
+      originalEnd: range.endMs,
+      newStart: newTimeOffset,
+    })
+    newTimeOffset += range.endMs - range.startMs
+  }
+
+  const totalDuration = newTimeOffset
+
+  const mapTimestamp = (originalMs: number): number | null => {
+    for (const mapping of rangeMapping) {
+      if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
+        return mapping.newStart + (originalMs - mapping.originalStart)
+      }
+    }
+    // Timestamp is in a deleted section
+    return null
+  }
+
+  // If only one range, just trim directly
+  if (sortedRanges.length === 1) {
+    const range = sortedRanges[0]
+    const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+
+    onProgress?.('Trimming video...')
+
+    await new Promise<void>((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', [
+        '-y',
+        '-ss', (range.startMs / 1000).toFixed(3),
+        '-i', sourceVideo,
+        '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
+        '-c', 'copy',
+        '-avoid_negative_ts', 'make_zero',
+        trimmedPath,
+      ])
+
+      ffmpeg.on('close', (code) => {
+        if (code === 0) resolve()
+        else reject(new Error(`FFmpeg trim failed with code ${code}`))
+      })
+      ffmpeg.on('error', reject)
+    })
+
+    return { trimmedVideoPath: trimmedPath, mapTimestamp, totalDuration }
+  }
+
+  // Multiple ranges: trim each and concatenate
+  onProgress?.('Trimming video segments...')
+
+  const segmentPaths: string[] = []
+
+  for (let i = 0; i < sortedRanges.length; i++) {
+    const range = sortedRanges[i]
+    const segmentPath = path.join(tempDir, `segment_${i}.mp4`)
+
+    await new Promise<void>((resolve, reject) => {
+      const ffmpeg = spawn('ffmpeg', [
+        '-y',
+        '-ss', (range.startMs / 1000).toFixed(3),
+        '-i', sourceVideo,
+        '-t', ((range.endMs - range.startMs) / 1000).toFixed(3),
+        '-c', 'copy',
+        '-avoid_negative_ts', 'make_zero',
+        segmentPath,
+      ])
+
+      ffmpeg.on('close', (code) => {
+        if (code === 0) resolve()
+        else reject(new Error(`FFmpeg segment trim failed with code ${code}`))
+      })
+      ffmpeg.on('error', reject)
+    })
+
+    segmentPaths.push(segmentPath)
+  }
+
+  // Create concat file
+  onProgress?.('Concatenating segments...')
+
+  const concatFilePath = path.join(tempDir, 'concat_list.txt')
+  const concatContent = segmentPaths.map(p => `file '${p}'`).join('\n')
+  await fs.writeFile(concatFilePath, concatContent)
+
+  const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+
+  await new Promise<void>((resolve, reject) => {
+    const ffmpeg = spawn('ffmpeg', [
+      '-y',
+      '-f', 'concat',
+      '-safe', '0',
+      '-i', concatFilePath,
+      '-c', 'copy',
+      trimmedPath,
+    ])
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) resolve()
+      else reject(new Error(`FFmpeg concat failed with code ${code}`))
+    })
+    ffmpeg.on('error', reject)
+  })
+
+  // Cleanup segment files
+  for (const segmentPath of segmentPaths) {
+    try { await fs.unlink(segmentPath) } catch { /* ignore */ }
+  }
+  try { await fs.unlink(concatFilePath) } catch { /* ignore */ }
+
+  return { trimmedVideoPath: trimmedPath, mapTimestamp, totalDuration }
+}
+
+// ============================================================================
 // MAIN EXPORT FUNCTION
 // ============================================================================
 
 /**
  * Export video with precision-rendered captions
- * 
+ *
  * This is the main export function that:
- * 1. Renders caption frames using headless browser (98%+ accurate)
- * 2. Composites them onto the source video using FFmpeg
- * 3. Returns the final video file
+ * 1. Optionally trims video to remove deleted sections
+ * 2. Renders caption frames using headless browser (98%+ accurate)
+ * 3. Composites them onto the source video using FFmpeg
+ * 4. Returns the final video file
  */
 export async function exportVideoPrecision(
   options: PrecisionExportOptions,
@@ -542,17 +701,41 @@ export async function exportVideoPrecision(
         error: 'FFmpeg is not installed or not available in PATH',
       }
     }
-    
+
+    // Trim video if trim ranges are provided (for removing deleted sections)
+    let effectiveSourceVideo = options.sourceVideo
+    let mapTimestamp: ((ms: number) => number | null) | null = null
+
+    if (options.trimRanges && options.trimRanges.length > 0) {
+      onProgress?.({
+        stage: 'preparing',
+        progress: 0.02,
+        message: 'Trimming deleted sections...',
+      })
+
+      const trimResult = await trimVideoToRanges(
+        options.sourceVideo,
+        options.trimRanges,
+        tempDir,
+        (msg) => onProgress?.({ stage: 'preparing', progress: 0.03, message: msg })
+      )
+
+      effectiveSourceVideo = trimResult.trimmedVideoPath
+      mapTimestamp = trimResult.mapTimestamp
+
+      console.log(`[PrecisionExport] Trimmed video to ${trimResult.totalDuration}ms`)
+    }
+
     // Get video info if dimensions not provided
     onProgress?.({
       stage: 'preparing',
       progress: 0.05,
       message: 'Analyzing source video...',
     })
-    
+
     let { width, height, fps } = options
     if (!width || !height) {
-      const videoInfo = await getVideoInfo(options.sourceVideo)
+      const videoInfo = await getVideoInfo(effectiveSourceVideo)
       width = width || videoInfo.width
       height = height || videoInfo.height
       fps = options.fps || videoInfo.fps
@@ -569,12 +752,44 @@ export async function exportVideoPrecision(
     })
     
     // Convert segments to precision format
-    const precisionSegments = convertToPrecisionSegments(
+    let precisionSegments = convertToPrecisionSegments(
       options.segments,
       options.style,
       options.wordHighlighting ?? true
     )
-    
+
+    // If video was trimmed, remap caption timestamps to match trimmed video
+    if (mapTimestamp) {
+      precisionSegments = precisionSegments
+        .map(segment => {
+          const newStartMs = mapTimestamp(segment.startMs)
+          const newEndMs = mapTimestamp(segment.endMs)
+
+          // Skip segments that fall entirely in deleted sections
+          if (newStartMs === null || newEndMs === null) {
+            return null
+          }
+
+          // Also remap word timestamps if present
+          const remappedWords = segment.words?.map(word => {
+            const wordStart = mapTimestamp(word.startMs)
+            const wordEnd = mapTimestamp(word.endMs)
+            if (wordStart === null || wordEnd === null) return null
+            return { ...word, startMs: wordStart, endMs: wordEnd }
+          }).filter((w): w is NonNullable<typeof w> => w !== null)
+
+          return {
+            ...segment,
+            startMs: newStartMs,
+            endMs: newEndMs,
+            words: remappedWords,
+          }
+        })
+        .filter((s): s is NonNullable<typeof s> => s !== null)
+
+      console.log(`[PrecisionExport] Remapped ${precisionSegments.length} caption segments to trimmed timeline`)
+    }
+
     if (precisionSegments.length === 0) {
       return {
         success: false,
@@ -635,9 +850,6 @@ export async function exportVideoPrecision(
     let lutSize: number | undefined
     const colorGradingFilters: string[] = []
     
-    // DISABLED: Color grading is causing blue tint issues on skin tones
-    // TODO: Fix color grading algorithm before re-enabling
-    /*
     if (options.colorGrading?.enabled) {
       onProgress?.({
         stage: 'encoding',
@@ -687,8 +899,6 @@ export async function exportVideoPrecision(
         }
       }
     }
-    */
-    console.log('[PrecisionExport] Color grading DISABLED - skipping to preserve skin tones')
     
     // ========================================================================
     // BUILD FFMPEG FILTER COMPLEX
@@ -747,7 +957,7 @@ export async function exportVideoPrecision(
 
       // Generate audio mix filter if we have music files
       if (musicFilenames.length > 0) {
-        const videoDuration = await getVideoDuration(options.sourceVideo)
+        const videoDuration = await getVideoDuration(effectiveSourceVideo)
 
         // Build audio filter
         const audioFilters: string[] = []
@@ -809,7 +1019,7 @@ export async function exportVideoPrecision(
     // ========================================================================
 
     const ffmpegArgs: string[] = [
-      '-i', options.sourceVideo,
+      '-i', effectiveSourceVideo,
       // Add caption frames as second input (image sequence) - much faster than movie filter
       '-framerate', String(fps),
       '-i', `${captionFramesDir}/caption_%06d.png`,

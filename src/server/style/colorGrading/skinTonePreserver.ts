@@ -14,25 +14,38 @@ import { decodeImageToPixels, rgbToHsl, type PixelData } from './histogramAnalyz
 /**
  * Default skin tone ranges covering various skin tones
  * These are based on the I-line in color theory
+ * EXPANDED ranges to catch more skin tones and prevent purple casts
  */
 export const DEFAULT_SKIN_TONE_RANGES: SkinToneRange[] = [
-  // Light skin tones
+  // Very light/pale skin tones (expanded range)
+  {
+    hue: { min: 0, max: 55 },
+    saturation: { min: 8, max: 55 },
+    luminance: { min: 70, max: 95 },
+  },
+  // Light skin tones (expanded range)
+  {
+    hue: { min: 0, max: 55 },
+    saturation: { min: 12, max: 65 },
+    luminance: { min: 55, max: 85 },
+  },
+  // Medium skin tones (expanded range)
   {
     hue: { min: 0, max: 50 },
-    saturation: { min: 15, max: 60 },
-    luminance: { min: 60, max: 90 },
+    saturation: { min: 18, max: 75 },
+    luminance: { min: 30, max: 60 },
   },
-  // Medium skin tones
+  // Dark skin tones (expanded range)
   {
     hue: { min: 0, max: 45 },
-    saturation: { min: 20, max: 70 },
-    luminance: { min: 35, max: 65 },
+    saturation: { min: 20, max: 85 },
+    luminance: { min: 12, max: 38 },
   },
-  // Dark skin tones
+  // Very dark skin tones (new range)
   {
     hue: { min: 0, max: 40 },
-    saturation: { min: 25, max: 80 },
-    luminance: { min: 15, max: 40 },
+    saturation: { min: 15, max: 80 },
+    luminance: { min: 5, max: 20 },
   },
 ]
 
@@ -49,18 +62,42 @@ export interface SkinToneDetectionResult {
 
 /**
  * Check if a pixel color is likely a skin tone
+ * ENHANCED: Expanded ranges to catch more skin tones across all ethnicities
  */
 export function isSkinTone(hsl: HSL): boolean {
   // Skin tones are typically:
-  // - Hue: 0-50 (red to orange-yellow)
-  // - Saturation: 15-80% (not gray, not oversaturated)
-  // - Luminance: 15-90% (not too dark, not too bright)
+  // - Hue: 0-55 (red to orange-yellow) - expanded from 50
+  // - Saturation: 8-90% (expanded to catch pale and vibrant skin)
+  // - Luminance: 10-95% (expanded range)
 
-  const hueValid = hsl.h >= 0 && hsl.h <= 50
-  const satValid = hsl.s >= 15 && hsl.s <= 80
-  const lumValid = hsl.l >= 15 && hsl.l <= 90
+  const hueValid = hsl.h >= 0 && hsl.h <= 55
+  const satValid = hsl.s >= 8 && hsl.s <= 90
+  const lumValid = hsl.l >= 10 && hsl.l <= 95
 
   return hueValid && satValid && lumValid
+}
+
+/**
+ * Check if a pixel color is likely a skin tone using RGB values
+ * This is more reliable than HSL for certain skin tones
+ */
+export function isSkinToneRGB(rgb: RGB): boolean {
+  // Universal skin tone detection using RGB relationships
+  // Skin tones across all ethnicities have: R > G >= B (with some tolerance)
+  const hasRGBSkinPattern = rgb.r > rgb.g && rgb.g >= rgb.b - 15
+
+  // Check RGB ratios typical of skin
+  const rgDiff = rgb.r - rgb.g
+  const gbDiff = rgb.g - rgb.b
+
+  // Expanded ranges for better detection
+  const hasRGBSkinRatios = rgDiff > 3 && rgDiff < 130 && gbDiff > -20 && gbDiff < 110
+
+  // Check luminance range
+  const luminance = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b
+  const inSkinLuminanceRange = luminance > 25 && luminance < 240
+
+  return hasRGBSkinPattern && hasRGBSkinRatios && inSkinLuminanceRange
 }
 
 /**
@@ -334,6 +371,7 @@ export function calculateSkinToneLineAngle(
 
 /**
  * Determine if skin tones are being preserved well in a color grade
+ * ENHANCED: More sensitive detection of purple/magenta shifts
  */
 export function assessSkinTonePreservation(
   originalHSL: HSL,
@@ -344,35 +382,48 @@ export function assessSkinTonePreservation(
   saturationShift: number
   luminanceShift: number
   issues: string[]
+  severity: 'none' | 'minor' | 'moderate' | 'severe'
 } {
   const hueShift = gradedHSL.h - originalHSL.h
   const saturationShift = gradedHSL.s - originalHSL.s
   const luminanceShift = gradedHSL.l - originalHSL.l
 
   const issues: string[] = []
+  let severity: 'none' | 'minor' | 'moderate' | 'severe' = 'none'
 
-  // Check for problematic shifts
-  if (Math.abs(hueShift) > 15) {
-    issues.push('Significant hue shift detected - skin may appear unnatural')
+  // Check for problematic shifts - REDUCED THRESHOLDS for earlier detection
+  if (Math.abs(hueShift) > 10) {
+    issues.push('Hue shift detected - skin may appear unnatural')
+    severity = Math.abs(hueShift) > 20 ? 'severe' : 'moderate'
   }
 
-  if (saturationShift > 20) {
+  if (saturationShift > 15) {
     issues.push('Oversaturation detected - skin may appear too vivid')
+    severity = saturationShift > 30 ? 'severe' : severity === 'none' ? 'minor' : severity
   }
 
-  if (saturationShift < -30) {
+  if (saturationShift < -25) {
     issues.push('Desaturation detected - skin may appear too pale/gray')
+    severity = saturationShift < -40 ? 'severe' : severity === 'none' ? 'minor' : severity
   }
 
-  if (gradedHSL.h > 60) {
+  // CRITICAL: Check for purple/magenta shift (hue > 300 or shifted towards blue)
+  if (gradedHSL.h > 300 || gradedHSL.h > 320) {
+    issues.push('CRITICAL: Purple/magenta shift detected - skin looks unnatural')
+    severity = 'severe'
+  }
+
+  // Check for hue pushed outside natural skin range
+  if (gradedHSL.h > 55 && gradedHSL.h < 300) {
     issues.push('Hue pushed outside skin tone range - may appear green/yellow')
+    severity = gradedHSL.h > 80 ? 'severe' : 'moderate'
   }
 
-  if (gradedHSL.h < 0 || gradedHSL.h > 50) {
-    // Hue could have shifted to magenta (high values) which is bad for skin
-    if (gradedHSL.h > 300) {
-      issues.push('Hue shifted to magenta - skin may appear unnatural')
-    }
+  // Check for negative hue wrap (shifted to magenta from red)
+  // Hue 350-360 is very close to magenta territory for skin
+  if (gradedHSL.h > 340 && gradedHSL.h <= 360) {
+    issues.push('Hue shifted towards magenta/purple - skin may look bruised')
+    severity = 'moderate'
   }
 
   return {
@@ -381,5 +432,6 @@ export function assessSkinTonePreservation(
     saturationShift,
     luminanceShift,
     issues,
+    severity,
   }
 }
