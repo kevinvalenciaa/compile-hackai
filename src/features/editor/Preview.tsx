@@ -663,9 +663,15 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
           fontFamily: activeStyle.fontFamily,
           fontSize: isResizing ? currentFontSize : activeStyle.fontSize,
           fontWeight: activeStyle.fontWeight as number,
+          // NEW: Font style (italic/oblique) support for 1:1 cloning
+          fontStyle: activeStyle.precision?.font?.style || activeStyle.fontStyle || 'normal',
           // Only apply background if explicitly set (not transparent)
           backgroundColor: backgroundColor !== 'transparent' ? backgroundColor : undefined,
           letterSpacing: activeStyle.letterSpacing || 0,
+          // NEW: Line height support for 1:1 cloning
+          lineHeight: activeStyle.precision?.font?.lineHeightMultiplier || activeStyle.lineHeight || 1.2,
+          // NEW: Text alignment support for 1:1 cloning
+          textAlign: (activeStyle.precision?.textAlign?.detected || activeStyle.textAlign || 'center') as React.CSSProperties['textAlign'],
           textTransform: activeStyle.textTransform || 'none',
           // Only apply padding if there's a visible background
           paddingLeft: backgroundColor !== 'transparent' ? currentPaddingX : 0,
@@ -843,9 +849,13 @@ function TitleOverlay({ titleOverlay, containerRef }: TitleOverlayProps) {
             fontFamily: layer.fontFamily,
             fontSize: layer.fontSize,
             fontWeight: layer.fontWeight as number,
+            // NEW: Font style support for title overlays
+            fontStyle: layer.fontStyle || 'normal',
             color: layer.color,
             letterSpacing: layer.letterSpacing,
             textTransform: layer.textTransform,
+            // NEW: Text alignment support for title overlays
+            textAlign: (layer.textAlign || 'center') as React.CSSProperties['textAlign'],
             textShadow: getTextShadow(layer),
             lineHeight: layer.lineHeight,
             marginTop: index > 0 ? -4 : 0, // Tight line spacing for title overlays

@@ -53,6 +53,7 @@ interface CaptionAnalysisRaw {
   // PRECISE measurements
   fontSizePercent?: number      // Font size as % of video height (e.g., 5 = 5% of height)
   fontWeight?: number           // Actual CSS weight: 400, 500, 600, 700, 800, 900
+  fontStyle?: 'normal' | 'italic' | 'oblique'  // NEW: Font style (italic detection)
   textColor?: string
   hasStroke?: boolean
   strokeColor?: string
@@ -64,6 +65,7 @@ interface CaptionAnalysisRaw {
   positionX?: number            // X position as % from left (0-100, 50 = centered)
   positionY?: number            // Y position as % from top (0-100, 85 = near bottom)
   position?: 'top' | 'center' | 'bottom'  // Fallback category
+  textAlign?: 'left' | 'center' | 'right'  // NEW: Text alignment
   animation?: string
   highlightColor?: string
   textTransform?: 'none' | 'uppercase' | 'lowercase'
@@ -73,6 +75,7 @@ interface CaptionAnalysisRaw {
   shadowBlur?: number           // Shadow blur radius in pixels
   shadowColor?: string          // Shadow color
   letterSpacing?: 'normal' | 'wide' | 'tight' | number  // Can be descriptive or em value
+  lineHeight?: number           // NEW: Line height multiplier (e.g., 1.2)
   behindSubject?: boolean
 }
 
@@ -163,6 +166,28 @@ fontWeight must be a NUMBER:
 - 800 = Extra Bold
 - 900 = Black/Heavy
 
+=== CRITICAL - FONT STYLE (ITALIC) ===
+Detect if text is italic or oblique:
+- fontStyle: "normal" = upright text (most common)
+- fontStyle: "italic" = slanted text designed to be italic (characters lean right, different letter shapes like 'a')
+- fontStyle: "oblique" = mechanically slanted text (same letter shapes, just tilted)
+Look at character slant - italic text leans to the right typically 10-15 degrees.
+
+=== CRITICAL - TEXT ALIGNMENT ===
+Detect how text is aligned within its container:
+- textAlign: "center" = text is centered horizontally (most common for captions)
+- textAlign: "left" = text is left-aligned (starts from left margin)
+- textAlign: "right" = text is right-aligned (ends at right margin)
+Look at multiple lines if visible, or margin distances from frame edges.
+
+=== CRITICAL - LINE HEIGHT ===
+If multiple lines of text are visible, estimate the line height:
+- lineHeight: multiplier relative to font size (e.g., 1.2 = 120% of font size)
+- 1.0-1.2 = tight line spacing
+- 1.3-1.5 = normal line spacing
+- 1.6-2.0 = loose line spacing
+Default to 1.2 if single line or uncertain.
+
 === CRITICAL - BACKGROUND DETECTION ===
 - hasBackground = true ONLY if you see an actual colored box/pill/rectangle BEHIND the text
 - Text with shadow or stroke DOES NOT have a background - these are different effects
@@ -189,6 +214,7 @@ Return JSON only (no markdown):
   "fontFamily": "EXACT Google Font name. NEVER describe it!",
   "fontSizePercent": number (2-15, text height as % of video height),
   "fontWeight": number (400|500|600|700|800|900),
+  "fontStyle": "normal|italic|oblique" (NEW: detect slanted text),
   "textColor": "#hexcolor",
   "hasStroke": boolean,
   "strokeColor": "#hexcolor or null",
@@ -199,6 +225,7 @@ Return JSON only (no markdown):
   "positionX": number (0-100, horizontal center position %),
   "positionY": number (0-100, vertical center position %),
   "position": "top|center|bottom" (fallback category),
+  "textAlign": "left|center|right" (NEW: text alignment),
   "animation": "none|highlight|pop|fade",
   "highlightColor": "#hexcolor or null",
   "textTransform": "none|uppercase|lowercase",
@@ -208,6 +235,7 @@ Return JSON only (no markdown):
   "shadowBlur": number or null,
   "shadowColor": "rgba() or null",
   "letterSpacing": number (in em units, e.g., 0.05 for tight, 0.1 for normal, 0.2 for wide),
+  "lineHeight": number (NEW: line height multiplier, e.g., 1.2),
   "behindSubject": boolean
 }
 
@@ -585,14 +613,17 @@ function rawToExtendedStyle(
     fontFamily: mapFontFamily(raw.fontFamily),
     fontSize,
     fontWeight: mapFontWeight(raw.fontWeight),
+    fontStyle: raw.fontStyle || 'normal',  // NEW: Font style (italic/oblique)
     color: textColor,
     strokeColor: hasStroke ? strokeColor : null,
     strokeWidth: hasStroke ? strokeWidth : 0,
     backgroundColor,
     position: positionCategory,
+    textAlign: raw.textAlign || 'center',  // NEW: Text alignment
     animation: mapAnimation(raw.animation),
     highlightColor: raw.highlightColor || null,
     letterSpacing: mapLetterSpacing(raw.letterSpacing),
+    lineHeight: raw.lineHeight || 1.2,  // NEW: Line height multiplier
     textTransform: raw.textTransform || 'none',
     shadow,
     behindSubject: raw.behindSubject || false,
@@ -758,19 +789,31 @@ function rawToExtendedStyleWithTruePrecision(
     ? truePrecision.letterSpacing.averageEm
     : mapLetterSpacing(raw.letterSpacing)
 
+  // Use TRUE precision font style if available, else fall back to Claude Vision
+  const fontStyle = truePrecision?.font?.style || raw.fontStyle || 'normal'
+  
+  // Use TRUE precision text alignment if available, else fall back to Claude Vision
+  const textAlign = truePrecision?.textAlign?.detected || raw.textAlign || 'center'
+  
+  // Use TRUE precision line height if available, else fall back to Claude Vision
+  const lineHeight = truePrecision?.font?.lineHeightMultiplier || raw.lineHeight || 1.2
+
   // Build the style with TRUE precision data
   const style: ExtendedCaptionStyle = {
     fontFamily: mapFontFamily(raw.fontFamily),
     fontSize,
     fontWeight: mapFontWeight(raw.fontWeight),
+    fontStyle,  // NEW: Font style from TRUE precision or Claude Vision
     color: textColor,
     strokeColor: hasStroke ? strokeColor : null,
     strokeWidth: hasStroke ? strokeWidth : 0,
     backgroundColor,
     position: positionCategory,
+    textAlign,  // NEW: Text alignment from TRUE precision or Claude Vision
     animation: mapAnimation(raw.animation),
     highlightColor: raw.highlightColor || null,
     letterSpacing,
+    lineHeight,  // NEW: Line height from TRUE precision or Claude Vision
     textTransform: raw.textTransform || 'none',
     shadow,
     behindSubject: raw.behindSubject || false,
@@ -818,7 +861,16 @@ function rawToExtendedStyleWithTruePrecision(
         ascender: truePrecision.font.ascender,
         descender: truePrecision.font.descender,
         lineHeight: truePrecision.font.lineHeight,
+        lineHeightMultiplier: truePrecision.font.lineHeightMultiplier,  // NEW: Actual measured line height
         estimatedPointSize: truePrecision.font.estimatedPointSize,
+        style: truePrecision.font.style,  // NEW: Detected font style (italic/oblique)
+      } : undefined,
+      // NEW: Text alignment from TRUE precision measurement
+      textAlign: truePrecision.textAlign ? {
+        detected: truePrecision.textAlign.detected,
+        confidence: truePrecision.textAlign.confidence,
+        leftMarginPercent: truePrecision.textAlign.leftMarginPercent,
+        rightMarginPercent: truePrecision.textAlign.rightMarginPercent,
       } : undefined,
       colors: truePrecision.colors ? {
         primary: truePrecision.colors.primary,
@@ -938,6 +990,10 @@ function aggregateAnalyses(analyses: CaptionAnalysisRaw[]): ExtendedCaptionStyle
   const positions = analyses.map(a => a.position).filter(Boolean)
   const animations = analyses.map(a => a.animation).filter(Boolean)
   const textTransforms = analyses.map(a => a.textTransform).filter(Boolean)
+  // NEW: Aggregate fontStyle, textAlign, lineHeight
+  const fontStyles = analyses.map(a => a.fontStyle).filter(Boolean) as ('normal' | 'italic' | 'oblique')[]
+  const textAligns = analyses.map(a => a.textAlign).filter(Boolean) as ('left' | 'center' | 'right')[]
+  const lineHeights = analyses.map(a => a.lineHeight).filter((v): v is number => typeof v === 'number' && v > 0)
 
   // Aggregate PRECISE numerical values (use median for robustness)
   const fontSizePercents = analyses.map(a => a.fontSizePercent).filter((v): v is number => typeof v === 'number' && v > 0)
@@ -1030,6 +1086,8 @@ function aggregateAnalyses(analyses: CaptionAnalysisRaw[]): ExtendedCaptionStyle
     fontWeight: fontWeights.length > 0 
       ? mapFontWeight(Math.round(median(fontWeights)))
       : mapFontWeight(undefined),
+    // NEW: Aggregate font style (use mode - most common)
+    fontStyle: mode(fontStyles) || 'normal',
     color: mode(textColors) || '#ffffff',
     strokeColor: hasStrokeCount > majorityThreshold ? (mode(strokeColors) || '#000000') : null,
     // Use precise median stroke width if available
@@ -1038,9 +1096,13 @@ function aggregateAnalyses(analyses: CaptionAnalysisRaw[]): ExtendedCaptionStyle
       : 0,
     backgroundColor,
     position: positionCategory,
+    // NEW: Aggregate text alignment (use mode - most common)
+    textAlign: mode(textAligns) || 'center',
     animation: mapAnimation(mode(animations)),
     highlightColor: mode(highlightColors) || null,
     letterSpacing: letterSpacings.length > 0 ? median(letterSpacings) : 0,
+    // NEW: Aggregate line height (use median)
+    lineHeight: lineHeights.length > 0 ? median(lineHeights) : 1.2,
     textTransform: (mode(textTransforms) as 'none' | 'uppercase' | 'lowercase') || 'none',
     shadow,
     behindSubject: behindSubjectCount > majorityThreshold,

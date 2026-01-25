@@ -59,6 +59,16 @@ const VALID_FONT_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as cons
 const VALID_POSITIONS = ['top', 'center', 'bottom'] as const
 
 /**
+ * Valid text alignments
+ */
+const VALID_TEXT_ALIGNS = ['left', 'center', 'right'] as const
+
+/**
+ * Valid font styles
+ */
+const VALID_FONT_STYLES = ['normal', 'italic', 'oblique'] as const
+
+/**
  * Valid animation types
  */
 const VALID_ANIMATIONS = ['none', 'highlight', 'pop', 'fade', 'typewriter', 'bounce', 'slide'] as const
@@ -487,6 +497,88 @@ export function validatePosition(value: string | undefined): ValidationResult {
 }
 
 /**
+ * Validate text alignment
+ */
+export function validateTextAlign(value: string | undefined): ValidationResult {
+  const errors: string[] = []
+  const warnings: string[] = []
+
+  if (value === undefined || value === null || value === '') {
+    return { isValid: true, errors, warnings, sanitizedValue: 'center' }
+  }
+
+  const normalized = value.toLowerCase() as typeof VALID_TEXT_ALIGNS[number]
+  
+  if (!VALID_TEXT_ALIGNS.includes(normalized)) {
+    warnings.push(`textAlign "${value}" is not recognized, defaulting to "center"`)
+    return { isValid: true, errors, warnings, sanitizedValue: 'center' }
+  }
+
+  return { isValid: true, errors, warnings, sanitizedValue: normalized }
+}
+
+/**
+ * Validate font style (normal, italic, oblique)
+ */
+export function validateFontStyle(value: string | undefined): ValidationResult {
+  const errors: string[] = []
+  const warnings: string[] = []
+
+  if (value === undefined || value === null || value === '') {
+    return { isValid: true, errors, warnings, sanitizedValue: 'normal' }
+  }
+
+  const normalized = value.toLowerCase() as typeof VALID_FONT_STYLES[number]
+  
+  if (!VALID_FONT_STYLES.includes(normalized)) {
+    warnings.push(`fontStyle "${value}" is not recognized, defaulting to "normal"`)
+    return { isValid: true, errors, warnings, sanitizedValue: 'normal' }
+  }
+
+  return { isValid: true, errors, warnings, sanitizedValue: normalized }
+}
+
+/**
+ * Validate line height (multiplier, typically 1.0-3.0)
+ * In true_precision mode, NO clamping - exact value preserved
+ */
+export function validateLineHeight(value: number | undefined): ValidationResult {
+  const errors: string[] = []
+  const warnings: string[] = []
+
+  if (value === undefined || value === null) {
+    return { isValid: true, errors, warnings, sanitizedValue: 1.2 }
+  }
+
+  if (isNaN(value)) {
+    errors.push('lineHeight is not a valid number')
+    return { isValid: false, errors, warnings, sanitizedValue: 1.2 }
+  }
+
+  // TRUE PRECISION MODE: NO CLAMPING - preserve exact value
+  if (globalValidationMode === 'true_precision') {
+    return { isValid: true, errors, warnings, sanitizedValue: value, originalValue: value }
+  }
+
+  // Precision mode: allow wider range
+  if (globalValidationMode === 'precision') {
+    if (value < 0.5 || value > 5.0) {
+      warnings.push(`lineHeight (${value}) was clamped to 0.5-5.0 range`)
+      return { isValid: true, errors, warnings, sanitizedValue: Math.max(0.5, Math.min(5.0, value)), originalValue: value }
+    }
+    return { isValid: true, errors, warnings, sanitizedValue: value, originalValue: value }
+  }
+
+  // Strict mode: typical line height range
+  if (value < 1.0 || value > 3.0) {
+    warnings.push(`lineHeight (${value}) was clamped to 1.0-3.0 range`)
+    return { isValid: true, errors, warnings, sanitizedValue: clampNumber(value, 1.0, 3.0, 1.2), originalValue: value }
+  }
+
+  return { isValid: true, errors, warnings, sanitizedValue: value, originalValue: value }
+}
+
+/**
  * Validate text transform
  */
 export function validateTextTransform(value: string | undefined): ValidationResult {
@@ -584,24 +676,27 @@ export function validateExtendedCaptionStyle(style: Partial<ExtendedCaptionStyle
   // Validate each field
   const fontSizeResult = validateFontSize(style.fontSize)
   const fontWeightResult = validateFontWeight(style.fontWeight)
+  const fontStyleResult = validateFontStyle(style.fontStyle)  // NEW
   const fontSizePercentResult = validateFontSizePercent(style.fontSizePercent)
   const colorResult = validateHexColor(style.color, 'color')
   const strokeColorResult = validateHexColor(style.strokeColor as string, 'strokeColor')
   const strokeWidthResult = validateStrokeWidth(style.strokeWidth)
   const highlightColorResult = validateHexColor(style.highlightColor as string, 'highlightColor')
   const positionResult = validatePosition(style.position)
+  const textAlignResult = validateTextAlign(style.textAlign)  // NEW
   const animationResult = validateAnimation(style.animation)
   const textTransformResult = validateTextTransform(style.textTransform)
   const letterSpacingResult = validateLetterSpacing(style.letterSpacing)
+  const lineHeightResult = validateLineHeight(style.lineHeight)  // NEW
   const shadowResult = validateTextShadow(style.shadow)
   const customOffsetXResult = validatePositionOffset(style.customOffsetX, 'customOffsetX')
   const customOffsetYResult = validatePositionOffset(style.customOffsetY, 'customOffsetY')
 
   // Collect errors and warnings
   const results = [
-    fontSizeResult, fontWeightResult, fontSizePercentResult, colorResult,
-    strokeColorResult, strokeWidthResult, highlightColorResult, positionResult,
-    animationResult, textTransformResult, letterSpacingResult, shadowResult,
+    fontSizeResult, fontWeightResult, fontStyleResult, fontSizePercentResult, colorResult,
+    strokeColorResult, strokeWidthResult, highlightColorResult, positionResult, textAlignResult,
+    animationResult, textTransformResult, letterSpacingResult, lineHeightResult, shadowResult,
     customOffsetXResult, customOffsetYResult,
   ]
 
@@ -616,14 +711,17 @@ export function validateExtendedCaptionStyle(style: Partial<ExtendedCaptionStyle
     fontFamily: style.fontFamily || 'Inter',
     fontSize: fontSizeResult.sanitizedValue as number,
     fontWeight: fontWeightResult.sanitizedValue as number,
+    fontStyle: fontStyleResult.sanitizedValue as 'normal' | 'italic' | 'oblique',  // NEW
     color: (colorResult.sanitizedValue as string) || '#ffffff',
     strokeColor: strokeColorResult.sanitizedValue as string | null,
     strokeWidth: strokeWidthResult.sanitizedValue as number,
     backgroundColor: style.backgroundColor || 'transparent',
     position: positionResult.sanitizedValue as 'top' | 'center' | 'bottom',
+    textAlign: textAlignResult.sanitizedValue as 'left' | 'center' | 'right',  // NEW
     animation: animationResult.sanitizedValue as ExtendedCaptionStyle['animation'],
     highlightColor: highlightColorResult.sanitizedValue as string | null,
     letterSpacing: letterSpacingResult.sanitizedValue as number,
+    lineHeight: lineHeightResult.sanitizedValue as number,  // NEW
     textTransform: textTransformResult.sanitizedValue as 'none' | 'uppercase' | 'lowercase',
     shadow: shadowResult.sanitizedValue as TextShadow | null,
     behindSubject: style.behindSubject || false,
@@ -662,6 +760,18 @@ export function validateExtendedCaptionStyle(style: Partial<ExtendedCaptionStyle
     // Use precision letter spacing if available
     if (style.precision.letterSpacing?.detected) {
       sanitizedStyle.letterSpacing = style.precision.letterSpacing.averageEm
+    }
+    // NEW: Use precision font style if available
+    if (style.precision.font?.style) {
+      sanitizedStyle.fontStyle = style.precision.font.style
+    }
+    // NEW: Use precision text alignment if available
+    if (style.precision.textAlign?.detected) {
+      sanitizedStyle.textAlign = style.precision.textAlign.detected
+    }
+    // NEW: Use precision line height if available
+    if (style.precision.font?.lineHeightMultiplier) {
+      sanitizedStyle.lineHeight = style.precision.font.lineHeightMultiplier
     }
     // Build precision shadow
     if (style.precision.shadow) {

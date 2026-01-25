@@ -53,6 +53,13 @@ export interface TruePrecisionMeasurement {
     anchorX: 'left' | 'center' | 'right'
     anchorY: 'top' | 'middle' | 'bottom' | 'baseline'
   }
+  // NEW: Text alignment detection
+  textAlign: {
+    detected: 'left' | 'center' | 'right'
+    confidence: number        // 0-1 confidence in detection
+    leftMarginPercent: number // Distance from left edge as %
+    rightMarginPercent: number // Distance from right edge as %
+  }
   // Exact font measurements
   font: {
     heightPixels: number      // Exact measured text height
@@ -63,8 +70,10 @@ export interface TruePrecisionMeasurement {
     baseline: number          // Baseline Y position in pixels
     ascender: number          // Ascender height
     descender: number         // Descender depth
-    lineHeight: number        // Line height in pixels
+    lineHeight: number        // Line height in pixels (actual measured)
+    lineHeightMultiplier: number  // NEW: Line height as multiplier (e.g., 1.2)
     estimatedPointSize: number
+    style: 'normal' | 'italic' | 'oblique'  // NEW: Detected font style
   }
   // Exact colors - NO quantization
   colors: {
@@ -124,6 +133,9 @@ export interface TruePrecisionMeasurement {
     stroke: number            // 0-1
     shadow: number            // 0-1
     letterSpacing: number     // 0-1
+    fontStyle: number         // 0-1 NEW: Font style detection confidence
+    textAlign: number         // 0-1 NEW: Text alignment detection confidence
+    lineHeight: number        // 0-1 NEW: Line height measurement confidence
     overall: number           // 0-1
   }
   // Raw measurement data for debugging
@@ -768,6 +780,282 @@ async function detectShadowWithBlur(
 }
 
 /**
+ * Detect font style (normal, italic, oblique) using slant analysis
+ * Italic/oblique text has characters that lean to the right
+ */
+async function detectFontStyle(
+  imageBuffer: Buffer,
+  region: { left: number; top: number; width: number; height: number }
+): Promise<{
+  style: 'normal' | 'italic' | 'oblique'
+  slantAngle: number  // Degrees from vertical (0 = upright, positive = leaning right)
+  confidence: number
+}> {
+  try {
+    const { data, info } = await sharp(imageBuffer)
+      .greyscale()
+      .extract({
+        left: Math.max(0, Math.round(region.left)),
+        top: Math.max(0, Math.round(region.top)),
+        width: Math.max(1, Math.round(region.width)),
+        height: Math.max(1, Math.round(region.height)),
+      })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+
+    const width = info.width
+    const height = info.height
+
+    // Apply edge detection to find character edges
+    const edges: Array<{ x: number; y: number }> = []
+    const threshold = 50
+
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const idx = y * width + x
+        const current = data[idx]
+        const left = data[idx - 1]
+        const right = data[idx + 1]
+
+        // Detect horizontal edges (transitions from dark to light or vice versa)
+        if (Math.abs(current - left) > threshold || Math.abs(current - right) > threshold) {
+          edges.push({ x, y })
+        }
+      }
+    }
+
+    if (edges.length < 20) {
+      return { style: 'normal', slantAngle: 0, confidence: 0.5 }
+    }
+
+    // Analyze the slant by looking at left edges of characters
+    // For each row, find the leftmost edge point
+    const rowLeftEdges: Map<number, number> = new Map()
+    for (const edge of edges) {
+      const current = rowLeftEdges.get(edge.y)
+      if (current === undefined || edge.x < current) {
+        rowLeftEdges.set(edge.y, edge.x)
+      }
+    }
+
+    // Calculate the average slant using linear regression on left edges
+    const points = Array.from(rowLeftEdges.entries())
+      .filter(([y]) => y > height * 0.1 && y < height * 0.9) // Exclude top/bottom 10%
+      .sort((a, b) => a[0] - b[0])
+
+    if (points.length < 5) {
+      return { style: 'normal', slantAngle: 0, confidence: 0.5 }
+    }
+
+    // Calculate slope using least squares
+    const n = points.length
+    let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0
+    for (const [y, x] of points) {
+      sumX += y
+      sumY += x
+      sumXY += y * x
+      sumXX += y * y
+    }
+
+    const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX)
+    const slantAngle = Math.atan(slope) * (180 / Math.PI)
+
+    // Calculate R-squared for confidence
+    const meanY = sumY / n
+    let ssRes = 0, ssTot = 0
+    const intercept = (sumY - slope * sumX) / n
+    for (const [y, x] of points) {
+      const predicted = slope * y + intercept
+      ssRes += (x - predicted) ** 2
+      ssTot += (x - meanY) ** 2
+    }
+    const rSquared = ssTot > 0 ? 1 - (ssRes / ssTot) : 0
+    const confidence = Math.min(1, Math.max(0, rSquared))
+
+    // Determine style based on slant angle
+    // Typical italic slant is 10-15 degrees
+    let style: 'normal' | 'italic' | 'oblique' = 'normal'
+    if (Math.abs(slantAngle) > 5) {
+      // Positive slant = leaning right = italic
+      style = slantAngle > 0 ? 'italic' : 'oblique'
+    }
+
+    return { style, slantAngle, confidence }
+  } catch (error) {
+    console.error('Font style detection error:', error)
+    return { style: 'normal', slantAngle: 0, confidence: 0 }
+  }
+}
+
+/**
+ * Measure actual line height from multi-line text
+ * Analyzes vertical spacing between text lines
+ */
+async function measureLineHeight(
+  imageBuffer: Buffer,
+  region: { left: number; top: number; width: number; height: number },
+  fontHeight: number
+): Promise<{
+  lineHeightPixels: number
+  lineHeightMultiplier: number
+  lineCount: number
+  confidence: number
+}> {
+  try {
+    const { data, info } = await sharp(imageBuffer)
+      .greyscale()
+      .extract({
+        left: Math.max(0, Math.round(region.left)),
+        top: Math.max(0, Math.round(region.top)),
+        width: Math.max(1, Math.round(region.width)),
+        height: Math.max(1, Math.round(region.height)),
+      })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+
+    const width = info.width
+    const height = info.height
+
+    // Calculate row-wise luminance variance to find text lines
+    const rowVariance: number[] = []
+    for (let y = 0; y < height; y++) {
+      let sum = 0
+      const values: number[] = []
+      for (let x = 0; x < width; x++) {
+        const lum = data[y * width + x]
+        sum += lum
+        values.push(lum)
+      }
+      const mean = sum / width
+      let variance = 0
+      for (const v of values) {
+        variance += (v - mean) ** 2
+      }
+      rowVariance.push(Math.sqrt(variance / width))
+    }
+
+    // Find peaks in variance (text lines have high variance)
+    const maxVariance = Math.max(...rowVariance)
+    const threshold = maxVariance * 0.3
+
+    // Find line centers by looking for groups of high-variance rows
+    const lineCenters: number[] = []
+    let inLine = false
+    let lineStart = 0
+
+    for (let y = 0; y < height; y++) {
+      if (rowVariance[y] > threshold) {
+        if (!inLine) {
+          inLine = true
+          lineStart = y
+        }
+      } else {
+        if (inLine) {
+          const lineCenter = (lineStart + y) / 2
+          lineCenters.push(lineCenter)
+          inLine = false
+        }
+      }
+    }
+    // Handle case where line extends to bottom
+    if (inLine) {
+      lineCenters.push((lineStart + height) / 2)
+    }
+
+    if (lineCenters.length < 2) {
+      // Single line - estimate based on typical line height
+      const estimatedMultiplier = 1.2
+      return {
+        lineHeightPixels: fontHeight * estimatedMultiplier,
+        lineHeightMultiplier: estimatedMultiplier,
+        lineCount: 1,
+        confidence: 0.5,
+      }
+    }
+
+    // Calculate line spacing from center-to-center distance
+    const spacings: number[] = []
+    for (let i = 1; i < lineCenters.length; i++) {
+      spacings.push(lineCenters[i] - lineCenters[i - 1])
+    }
+
+    const avgSpacing = spacings.reduce((a, b) => a + b, 0) / spacings.length
+    const lineHeightMultiplier = fontHeight > 0 ? avgSpacing / fontHeight : 1.2
+
+    // Calculate confidence based on spacing consistency
+    const variance = spacings.reduce((sum, s) => sum + (s - avgSpacing) ** 2, 0) / spacings.length
+    const stdDev = Math.sqrt(variance)
+    const consistency = avgSpacing > 0 ? Math.max(0, 1 - stdDev / avgSpacing) : 0
+
+    return {
+      lineHeightPixels: avgSpacing,
+      lineHeightMultiplier: Math.round(lineHeightMultiplier * 100) / 100,
+      lineCount: lineCenters.length,
+      confidence: consistency,
+    }
+  } catch (error) {
+    console.error('Line height measurement error:', error)
+    return {
+      lineHeightPixels: fontHeight * 1.2,
+      lineHeightMultiplier: 1.2,
+      lineCount: 1,
+      confidence: 0,
+    }
+  }
+}
+
+/**
+ * Detect text alignment (left, center, right) from bounding box position
+ */
+function detectTextAlignment(
+  boundingBox: { left: number; right: number; width: number },
+  frameWidth: number
+): {
+  alignment: 'left' | 'center' | 'right'
+  confidence: number
+  leftMarginPercent: number
+  rightMarginPercent: number
+} {
+  const leftMargin = boundingBox.left
+  const rightMargin = frameWidth - boundingBox.right
+
+  const leftMarginPercent = (leftMargin / frameWidth) * 100
+  const rightMarginPercent = (rightMargin / frameWidth) * 100
+
+  // Calculate how centered the text is
+  const marginDiff = Math.abs(leftMarginPercent - rightMarginPercent)
+  const totalMargin = leftMarginPercent + rightMarginPercent
+
+  let alignment: 'left' | 'center' | 'right' = 'center'
+  let confidence = 0
+
+  if (marginDiff < 5) {
+    // Margins are within 5% of each other - likely centered
+    alignment = 'center'
+    confidence = 1 - (marginDiff / 5)
+  } else if (leftMarginPercent < rightMarginPercent * 0.5) {
+    // Left margin is much smaller - left aligned
+    alignment = 'left'
+    confidence = Math.min(1, (rightMarginPercent - leftMarginPercent) / totalMargin)
+  } else if (rightMarginPercent < leftMarginPercent * 0.5) {
+    // Right margin is much smaller - right aligned
+    alignment = 'right'
+    confidence = Math.min(1, (leftMarginPercent - rightMarginPercent) / totalMargin)
+  } else {
+    // Default to center with lower confidence
+    alignment = 'center'
+    confidence = 0.5
+  }
+
+  return {
+    alignment,
+    confidence,
+    leftMarginPercent,
+    rightMarginPercent,
+  }
+}
+
+/**
  * Measure letter spacing by detecting character boundaries
  */
 async function measureLetterSpacing(
@@ -1029,6 +1317,25 @@ export async function measureTextTruePrecision(
       heightPx
     )
 
+    // Step 7: Detect font style (italic/oblique)
+    const fontStyleResult = await detectFontStyle(
+      imageBuffer,
+      { left: leftPx, top: topPx, width: widthPx, height: heightPx }
+    )
+
+    // Step 8: Measure actual line height
+    const lineHeightResult = await measureLineHeight(
+      imageBuffer,
+      { left: leftPx, top: topPx, width: widthPx, height: heightPx },
+      heightPx
+    )
+
+    // Step 9: Detect text alignment
+    const textAlignResult = detectTextAlignment(
+      { left: leftPx, right: rightPx, width: widthPx },
+      frameWidth
+    )
+
     // Calculate derived values
     const centerX = leftPx + widthPx / 2
     const centerY = topPx + heightPx / 2
@@ -1079,6 +1386,13 @@ export async function measureTextTruePrecision(
         anchorX,
         anchorY,
       },
+      // NEW: Text alignment detection
+      textAlign: {
+        detected: textAlignResult.alignment,
+        confidence: textAlignResult.confidence,
+        leftMarginPercent: textAlignResult.leftMarginPercent,
+        rightMarginPercent: textAlignResult.rightMarginPercent,
+      },
       font: {
         heightPixels: heightPx,
         widthPixels: widthPx,
@@ -1088,8 +1402,12 @@ export async function measureTextTruePrecision(
         baseline,
         ascender: capHeight * 0.1,
         descender: heightPx - baseline + topPx,
-        lineHeight: heightPx * 1.2,
+        // NEW: Actual measured line height instead of estimated
+        lineHeight: lineHeightResult.lineHeightPixels,
+        lineHeightMultiplier: lineHeightResult.lineHeightMultiplier,
         estimatedPointSize: heightPx * 0.75,
+        // NEW: Detected font style (italic/oblique)
+        style: fontStyleResult.style,
       },
       colors: {
         primary: primaryHex,
@@ -1137,18 +1455,24 @@ export async function measureTextTruePrecision(
         stroke: strokeResult.detected ? strokeResult.consistency : 0.9,
         shadow: shadowResult.detected ? 0.85 : 0.95,
         letterSpacing: letterSpacingResult.detected ? 0.8 : 0.5,
+        fontStyle: fontStyleResult.confidence,
+        textAlign: textAlignResult.confidence,
+        lineHeight: lineHeightResult.confidence,
         overall: 0,
       },
     }
 
-    // Calculate overall confidence
+    // Calculate overall confidence (updated weights to include new detections)
     result.confidence.overall = (
-      result.confidence.boundingBox * 0.25 +
-      result.confidence.fontSize * 0.2 +
-      result.confidence.color * 0.2 +
-      result.confidence.stroke * 0.15 +
-      result.confidence.shadow * 0.1 +
-      result.confidence.letterSpacing * 0.1
+      result.confidence.boundingBox * 0.20 +
+      result.confidence.fontSize * 0.15 +
+      result.confidence.color * 0.15 +
+      result.confidence.stroke * 0.12 +
+      result.confidence.shadow * 0.08 +
+      result.confidence.letterSpacing * 0.08 +
+      result.confidence.fontStyle * 0.08 +
+      result.confidence.textAlign * 0.07 +
+      result.confidence.lineHeight * 0.07
     )
 
     return result
@@ -1234,6 +1558,13 @@ export function aggregateTruePrecisionMeasurements(
       anchorX: mode(m => m.positionPercent.anchorX),
       anchorY: mode(m => m.positionPercent.anchorY),
     },
+    // NEW: Text alignment aggregation
+    textAlign: {
+      detected: mode(m => m.textAlign.detected),
+      confidence: weightedAvg(m => m.textAlign.confidence),
+      leftMarginPercent: weightedAvg(m => m.textAlign.leftMarginPercent),
+      rightMarginPercent: weightedAvg(m => m.textAlign.rightMarginPercent),
+    },
     font: {
       heightPixels: weightedAvg(m => m.font.heightPixels),
       widthPixels: weightedAvg(m => m.font.widthPixels),
@@ -1244,7 +1575,10 @@ export function aggregateTruePrecisionMeasurements(
       ascender: weightedAvg(m => m.font.ascender),
       descender: weightedAvg(m => m.font.descender),
       lineHeight: weightedAvg(m => m.font.lineHeight),
+      lineHeightMultiplier: weightedAvg(m => m.font.lineHeightMultiplier),
       estimatedPointSize: weightedAvg(m => m.font.estimatedPointSize),
+      // NEW: Font style aggregation (use mode for categorical value)
+      style: mode(m => m.font.style),
     },
     colors: {
       primary: rgbToHex(avgR, avgG, avgB),
@@ -1288,6 +1622,9 @@ export function aggregateTruePrecisionMeasurements(
       stroke: weightedAvg(m => m.confidence.stroke),
       shadow: weightedAvg(m => m.confidence.shadow),
       letterSpacing: weightedAvg(m => m.confidence.letterSpacing),
+      fontStyle: weightedAvg(m => m.confidence.fontStyle),
+      textAlign: weightedAvg(m => m.confidence.textAlign),
+      lineHeight: weightedAvg(m => m.confidence.lineHeight),
       overall: weightedAvg(m => m.confidence.overall),
     },
   }

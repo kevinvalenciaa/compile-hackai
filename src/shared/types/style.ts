@@ -32,14 +32,17 @@ export interface ExtendedCaptionStyle {
   fontFamily: string
   fontSize: number
   fontWeight: number | string
+  fontStyle: 'normal' | 'italic' | 'oblique'  // NEW: Font style for italic text
   color: string
   strokeColor: string | null
   strokeWidth: number
   backgroundColor: string
   position: 'top' | 'center' | 'bottom'
+  textAlign: 'left' | 'center' | 'right'  // NEW: Text alignment
   animation: CaptionAnimationType
   highlightColor: string | null
   letterSpacing: number
+  lineHeight: number  // NEW: Actual line height multiplier (e.g., 1.2, 1.5)
   textTransform: 'none' | 'uppercase' | 'lowercase'
   shadow: TextShadow | null
   behindSubject: boolean  // KEY FEATURE: render text behind the subject
@@ -98,8 +101,17 @@ export interface ExtendedCaptionStyle {
       baseline?: number         // Baseline Y position
       ascender?: number         // Ascender height
       descender?: number        // Descender depth
-      lineHeight?: number       // Line height in pixels
+      lineHeight?: number       // Line height in pixels (actual measured)
+      lineHeightMultiplier?: number  // NEW: Line height as multiplier (e.g., 1.2)
       estimatedPointSize?: number
+      style?: 'normal' | 'italic' | 'oblique'  // NEW: Detected font style
+    }
+    // NEW: Text alignment detection
+    textAlign?: {
+      detected: 'left' | 'center' | 'right'
+      confidence: number        // 0-1 confidence in detection
+      leftMarginPercent: number // Distance from left edge as %
+      rightMarginPercent: number // Distance from right edge as %
     }
     // Exact colors from pixel sampling - NO quantization
     colors?: {
@@ -172,6 +184,9 @@ export interface ExtendedCaptionStyle {
       stroke: number
       shadow: number
       letterSpacing?: number
+      fontStyle?: number        // NEW: Font style detection confidence
+      textAlign?: number        // NEW: Text alignment detection confidence
+      lineHeight?: number       // NEW: Line height measurement confidence
     }
   }
 }
@@ -590,16 +605,19 @@ export const DEFAULT_EXTENDED_CAPTION_STYLE: ExtendedCaptionStyle = {
   fontFamily: 'Inter',
   fontSize: 28,
   fontWeight: 700,
+  fontStyle: 'normal',  // NEW: Default font style
   color: '#ffffff',
   strokeColor: null,
   strokeWidth: 0,
   backgroundColor: 'transparent',
   position: 'bottom',
+  textAlign: 'center',  // NEW: Default text alignment
   // FIXED: Default to 'none' - 'highlight' was causing cloned styles to show blue word animation
   animation: 'none',
   // FIXED: No default highlight color - this was causing cloned styles to show blue word highlighting
   highlightColor: null,
   letterSpacing: 0,
+  lineHeight: 1.2,  // NEW: Default line height multiplier
   textTransform: 'none',
   shadow: null,
   behindSubject: false,
@@ -648,11 +666,13 @@ export interface TitleTextLayer {
   fontFamily: string
   fontSize: number
   fontWeight: number | string
+  fontStyle: 'normal' | 'italic' | 'oblique'  // NEW: Font style
   color: string
   strokeColor: string | null
   strokeWidth: number
   letterSpacing: number
   textTransform: 'none' | 'uppercase' | 'lowercase'
+  textAlign: 'left' | 'center' | 'right'  // NEW: Text alignment
   shadow: TextShadow | null
   relativeY: number              // Relative Y position within the title block (0-1)
   lineHeight: number             // Line height multiplier (e.g., 1.2)
