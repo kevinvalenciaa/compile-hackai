@@ -1906,8 +1906,11 @@ export async function exportVideoPrecision(
     }
 
     // Step 3: Overlay captions on top of everything
+    // CRITICAL: eof_action=pass ensures the video continues WITHOUT the caption overlay
+    // when the caption sequence ends. Without this, FFmpeg holds the last caption frame
+    // for the remainder of the video, causing captions to persist when they shouldn't.
     filterParts.push(`[1:v]format=rgba[captions]`)
-    filterParts.push(`${currentVideoLabel}[captions]overlay=0:0:format=auto`)
+    filterParts.push(`${currentVideoLabel}[captions]overlay=0:0:format=auto:eof_action=pass`)
 
     filterComplex = filterParts.join(';')
     console.log(`[PrecisionExport] Final filter complex has ${filterParts.length} parts`)
