@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useEffect, useState, useCallback } from 'react'
+import { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import { useEditorStore } from '@/shared/stores/editorStore'
 import { ScrollArea, ScrollBar } from '@/shared/components/ui/scroll-area'
 import { Button } from '@/shared/components/ui/button'
@@ -19,6 +19,7 @@ export function Timeline() {
   const {
     clips,
     segments,
+    elements,
     playheadPosition,
     setPlayheadPosition,
     isPlaying,
@@ -30,6 +31,28 @@ export function Timeline() {
   const totalDuration = getTotalDuration()
   const timelineWidth = Math.max((totalDuration / 1000) * zoom, 800)
   const playheadX = (playheadPosition / 1000) * zoom
+
+  // Compute deleted time ranges for visualization
+  const deletedRanges = useMemo(() => {
+    const ranges: Array<{ startMs: number; endMs: number; clipId: string }> = []
+
+    for (const clipData of clips) {
+      // Get deleted elements for this clip
+      const deletedElements = elements.filter(
+        el => el.clipId === clipData.clip.id && el.isDeleted
+      )
+
+      for (const el of deletedElements) {
+        ranges.push({
+          startMs: el.start_ms,
+          endMs: el.end_ms,
+          clipId: clipData.clip.id,
+        })
+      }
+    }
+
+    return ranges
+  }, [clips, elements])
 
   // Generate ruler marks
   const rulerMarks = []
@@ -200,6 +223,23 @@ export function Timeline() {
                   >
                     <div className="px-2 py-1 text-xs text-white font-medium truncate">
                       {clipData.clip.file_name}
+                    </div>
+                  </div>
+                )
+              })}
+              {/* Deleted segments overlay */}
+              {deletedRanges.map((range, idx) => {
+                const startX = (range.startMs / 1000) * zoom
+                const width = ((range.endMs - range.startMs) / 1000) * zoom
+
+                return (
+                  <div
+                    key={`deleted-${idx}`}
+                    className="absolute top-1 bottom-1 bg-destructive/30 border-2 border-dashed border-destructive/50 pointer-events-none rounded-sm"
+                    style={{ left: startX, width: Math.max(width, 4) }}
+                  >
+                    <div className="absolute inset-0 flex items-center justify-center overflow-hidden">
+                      <div className="w-[200%] h-0.5 bg-destructive/60 -rotate-12" />
                     </div>
                   </div>
                 )

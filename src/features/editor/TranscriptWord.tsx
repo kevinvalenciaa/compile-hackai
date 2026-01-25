@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useState } from "react";
 import { cn } from "@/shared/lib/utils";
-import { Film } from "lucide-react";
+import { Film, Type } from "lucide-react";
 import type { EditorElement } from "@/shared/types";
 
 export type WordState = "normal" | "selected" | "deleted" | "playing";
@@ -63,7 +63,7 @@ export const TranscriptWord = memo(function TranscriptWord({
   const isPlaying = state === "playing";
   const isSelected = isInSelection || state === "selected";
   const isSilence = element.type === "silence";
-  const [showBrollTooltip, setShowBrollTooltip] = useState(false);
+  const [showTooltip, setShowTooltip] = useState(false);
 
   const wordElement = (
     <span
@@ -89,61 +89,81 @@ export const TranscriptWord = memo(function TranscriptWord({
           "hover:opacity-60",
         ],
 
-        // B-roll state - blue highlight (seamless across words)
-        // Wins background priority
+        // B-roll state - Subtle background highlight
         hasBroll &&
           !isDeleted && [
+            "bg-blue-500/15", // Background for video
+            "mx-0 px-0",
+            // Remove default roundedness to allow continuous flow
             "rounded-none",
-            "border-t border-blue-500/50", // Always blue top
-            // If caption exists, use Green bottom border (solid bar), no underline
-            hasCaptionStyle
-              ? "border-b-2 border-b-green-500"
-              : "border-b border-blue-500/50",
-            "mx-0 px-0",
           ],
-        // First word in B-roll
-        hasBroll &&
-          !isDeleted &&
-          isFirstInBroll && ["border-l border-blue-500/50 rounded-l"],
-        // Last word in B-roll
-        hasBroll &&
-          !isDeleted &&
-          isLastInBroll && ["border-r border-blue-500/50 rounded-r"],
 
-        // Caption style (only if NO B-roll) - Green highlight (Reverting to highlight for consistency or just Text Change? User liked 'elegant'. Let's do Green Text + Border Bottom for consistency with Overlap)
-        // Actually, user said 'underlines look a little off'. Let's use Border Bottom for standalone captions too, to match overlap.
+        // Rounded corners for start/end of B-roll segments
+        hasBroll && !isDeleted && isFirstInBroll && "rounded-l-sm",
+        hasBroll && !isDeleted && isLastInBroll && "rounded-r-sm",
+
+        // Caption style - Green Underline
         hasCaptionStyle &&
-          !hasBroll &&
           !isDeleted && [
-            "text-green-500",
-            "border-b-2 border-green-500/50", // Use border instead of underline for smoothness
-            "mx-0 px-0",
+            "border-b-2 border-green-500/80", // Explicit underline
+            "pb-[1px]", // Slight padding to separate underline from text
           ],
 
-        // Selected state
-        isSelected && ["bg-primary/40 text-white"],
+        // Selected state - Overrides everything visually to show active selection
+        isSelected &&
+          !hasBroll && [
+            "bg-primary/30 text-foreground ring-1 ring-primary/20 relative z-10",
+          ],
+
+        // Selected state WITH B-roll - Mix blue and primary to preserve "video" feel
+        isSelected &&
+          hasBroll &&
+          !isDeleted && [
+            "bg-blue-600/30", // Darker blue mix
+            "text-foreground ring-1 ring-primary/40 relative z-10",
+          ],
 
         // Playing/current word state
         isPlaying &&
           !isDeleted && [
             "bg-primary/30 font-semibold",
-            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background z-20",
           ],
 
-        // Normal hover state (when not deleted or playing)
+        // Normal hover state (when not deleted or playing or selected)
         !isDeleted &&
           !isPlaying &&
           !isSelected &&
+          !hasBroll && ["hover:bg-muted/50"],
+
+        // B-roll specific hover (darker background to show interaction)
+        hasBroll &&
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && ["hover:bg-blue-500/25 cursor-pointer"],
+
+        // Caption specific hover (if only caption)
+        hasCaptionStyle &&
           !hasBroll &&
-          !hasCaptionStyle && ["hover:bg-muted/50"],
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && ["hover:bg-green-500/10 cursor-pointer"],
+
+        // Cursor word emphasis - subtle pulse animation
+        isCursor &&
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && [
+            "bg-primary/20 ring-1 ring-primary/30 animate-pulse",
+          ],
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
       onMouseEnter={(e) => {
         handleMouseEnter(e);
-        if (hasBroll && !isDeleted) setShowBrollTooltip(true);
+        if ((hasBroll || hasCaptionStyle) && !isDeleted) setShowTooltip(true);
       }}
-      onMouseLeave={() => setShowBrollTooltip(false)}
+      onMouseLeave={() => setShowTooltip(false)}
       title={
         isSilence
           ? `Silence: ${element.text} - Click to select, Delete to trim`
@@ -153,23 +173,31 @@ export const TranscriptWord = memo(function TranscriptWord({
       }
     >
       {isCursor && !isDeleted && !isPlaying && !isSelected && (
-        <span className="absolute -left-[1px] top-[15%] h-[70%] w-[2px] bg-primary animate-pulse rounded-full pointer-events-none" />
+        <span className="absolute right-0 top-[15%] h-[70%] w-[2px] bg-primary animate-pulse rounded-full pointer-events-none z-20" />
       )}
       {element.text}
     </span>
   );
 
-  // Wrap B-roll words with a tooltip container
-  if (hasBroll && !isDeleted) {
+  // Wrap words with a tooltip container if they have special nodes
+  if ((hasBroll || hasCaptionStyle) && !isDeleted) {
     return (
       <span className="relative inline">
         {wordElement}
-        {showBrollTooltip && (
-          <span className="absolute -top-7 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
-            <span className="flex items-center gap-1 px-2 py-1 bg-blue-500 text-white text-xs font-medium rounded shadow-lg whitespace-nowrap">
-              <Film className="h-3 w-3" />
-              B-roll
-            </span>
+        {showTooltip && (
+          <span className="absolute -top-8 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex gap-1 animate-in fade-in zoom-in-95 duration-100">
+            {hasBroll && (
+              <span className="flex items-center gap-1 px-1.5 py-0.5 bg-blue-500 text-white text-[10px] font-medium rounded shadow-sm whitespace-nowrap">
+                <Film className="h-3 w-3" />
+                B-roll
+              </span>
+            )}
+            {hasCaptionStyle && (
+              <span className="flex items-center gap-1 px-1.5 py-0.5 bg-green-600 text-white text-[10px] font-medium rounded shadow-sm whitespace-nowrap">
+                <Type className="h-3 w-3" />
+                Caption
+              </span>
+            )}
           </span>
         )}
       </span>
@@ -193,14 +221,18 @@ export const WordSeparator = memo(function WordSeparator({
     <span
       className={cn(
         "select-none",
-        isInSelection && "bg-primary/20",
-        hasBroll && [
-          "shadow-none border-t border-blue-500/50",
-          hasCaptionStyle
-            ? "border-b-2 border-b-green-500"
-            : "border-b border-blue-500/50",
-        ],
-        hasCaptionStyle && !hasBroll && "border-b-2 border-green-500/50", // Match standalone caption style
+        "select-none",
+        isInSelection && !hasBroll && "bg-primary/30",
+        isInSelection && hasBroll && "bg-blue-600/30",
+
+        // B-roll background for spaces
+        hasBroll && !isInSelection && "bg-blue-500/15",
+
+        // Separator hover effect if B-roll is present (to match words)
+        hasBroll && !isInSelection && "hover:bg-blue-500/25",
+
+        // Caption underline for spaces
+        hasCaptionStyle && "border-b-2 border-green-500/80 pb-[1px]",
       )}
     >
       {" "}

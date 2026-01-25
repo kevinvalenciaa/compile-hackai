@@ -82,6 +82,7 @@ export const TranscriptEditor = forwardRef<
 
   const containerRef = useRef<HTMLDivElement>(null);
   const hasDraggedRef = useRef(false); // Track drag state immediately (refs don't have async issues)
+  const selectionFinishedRef = useRef(false); // Track if selection just finished to prevent click clearing
   const [selection, setSelection] = useState<SelectionState>({
     anchorElementId: null,
     focusElementId: null,
@@ -237,7 +238,9 @@ export const TranscriptEditor = forwardRef<
 
   // Compute which elements have caption styles applied (from segments, like B-roll)
   const captionElementInfo = useMemo(() => {
-    const captionSegments = segments.filter(s => s.type === 'caption' && s.properties.captionStyle);
+    const captionSegments = segments.filter(
+      (s) => s.type === "caption" && s.properties.captionStyle,
+    );
     const ids = new Set<string>();
     const firstIds = new Set<string>();
     const lastIds = new Set<string>();
@@ -247,7 +250,12 @@ export const TranscriptEditor = forwardRef<
     for (const caption of captionSegments) {
       // Find all elements in this caption segment (in order) - like B-roll
       const captionElements = elements
-        .filter(el => !el.isDeleted && el.start_ms < caption.end_ms && el.end_ms > caption.start_ms)
+        .filter(
+          (el) =>
+            !el.isDeleted &&
+            el.start_ms < caption.end_ms &&
+            el.end_ms > caption.start_ms,
+        )
         .sort((a, b) => a.start_ms - b.start_ms);
 
       for (const el of captionElements) {
@@ -288,123 +296,111 @@ export const TranscriptEditor = forwardRef<
         return;
       }
 
+      // Default: If Shift is held, extend selection
       if (event.shiftKey && selection.anchorElementId) {
-        // Extend selection
         setSelection((prev) => ({
           ...prev,
           focusElementId: elementId,
         }));
-      } else {
-        // Check if this element has B-roll
-        const hasBroll = brollElementIds.has(elementId);
+        return;
+      }
 
-        if (hasBroll) {
-          // Find all elements in the same B-roll segment
-          const clickedElement = elements.find((e) => e.id === elementId);
-          if (clickedElement) {
-            // Find which B-roll segment this element belongs to
-            const brollSegments = segments.filter(
-              (s) => s.type === "broll" && s.properties.brollUrl,
-            );
-            const containingBroll = brollSegments.find(
-              (s) =>
-                clickedElement.start_ms < s.end_ms &&
-                clickedElement.end_ms > s.start_ms,
-            );
+      // Standard selection logic - handle click on word to select/cursor
+      // Reset drag tracking
+      hasDraggedRef.current = false;
 
-            if (containingBroll) {
-              // Find first and last elements in this B-roll segment
-              const brollElements = elementsWithContext
-                .filter(
-                  ({ element }) =>
-                    !element.isDeleted &&
-                    element.start_ms < containingBroll.end_ms &&
-                    element.end_ms > containingBroll.start_ms,
-                )
-                .map(({ element }) => element);
+      // If clicking a word that is part of a B-roll or Caption segment, we want to select the WHOLE segment by default
+      // to allow the toolbar to show the context actions (Edit/Remove)
 
-              if (brollElements.length > 0) {
-                // Select from first to last B-roll element
-                hasDraggedRef.current = false; // Reset drag tracking
-                setSelection({
-                  anchorElementId: brollElements[0].id,
-                  focusElementId: brollElements[brollElements.length - 1].id,
-                  isSelecting: false, // Not selecting, just selected
-                  hasDragged: false,
-                });
-                setCursorElementId(elementId);
+      // Check B-roll context
+      const hasBroll = brollElementIds.has(elementId);
+      if (hasBroll) {
+        const clickedElement = elements.find((e) => e.id === elementId);
+        if (clickedElement) {
+          const brollSegments = segments.filter(
+            (s) => s.type === "broll" && s.properties.brollUrl,
+          );
+          const containingBroll = brollSegments.find(
+            (s) =>
+              clickedElement.start_ms < s.end_ms &&
+              clickedElement.end_ms > s.start_ms,
+          );
 
-                // Get the text content of the B-roll elements
-                const brollText = brollElements
-                  .filter((el) => el.type === "word")
-                  .map((el) => el.text)
-                  .join(" ");
+          if (containingBroll) {
+            // Select the whole B-roll segment
+            const brollElements = elementsWithContext
+              .filter(
+                ({ element }) =>
+                  !element.isDeleted &&
+                  element.start_ms < containingBroll.end_ms &&
+                  element.end_ms > containingBroll.start_ms,
+              )
+              .map(({ element }) => element);
 
-                // Notify parent that user clicked on B-roll with the text
-                onBrollClick?.(containingBroll, brollText);
-                return;
-              }
+            if (brollElements.length > 0) {
+              setSelection({
+                anchorElementId: brollElements[0].id,
+                focusElementId: brollElements[brollElements.length - 1].id,
+                isSelecting: false,
+                hasDragged: false,
+              });
+              setCursorElementId(elementId);
+              return;
             }
           }
         }
+      }
 
-        // Check if this element has caption style
-        const hasCaption = captionElementInfo.ids.has(elementId);
+      // Check Caption context (if not B-roll, or prioritize B-roll?)
+      // User might want to edit caption. Let's prioritize B-roll selection if both exist for now,
+      // or check if we can select based on what was "clicked" more precisely?
+      // Actually, if we just select the word, the toolbar might not know it's part of a segment.
+      // Let's replicate the "Select Whole Segment" logic for Caption too if no B-roll.
+      const hasCaption = captionElementInfo.ids.has(elementId);
+      if (hasCaption && !hasBroll) {
+        const clickedElement = elements.find((e) => e.id === elementId);
+        if (clickedElement) {
+          const captionSegments = segments.filter(
+            (s) => s.type === "caption" && s.properties.captionStyle,
+          );
+          const containingCaption = captionSegments.find(
+            (s) =>
+              clickedElement.start_ms < s.end_ms &&
+              clickedElement.end_ms > s.start_ms,
+          );
 
-        if (hasCaption) {
-          // Find the caption segment containing this element (like B-roll)
-          const clickedElement = elements.find(e => e.id === elementId);
-          if (clickedElement) {
-            const captionSegments = segments.filter(s => s.type === 'caption' && s.properties.captionStyle);
-            const containingCaption = captionSegments.find(
-              s => clickedElement.start_ms < s.end_ms && clickedElement.end_ms > s.start_ms
-            );
-
-            if (containingCaption) {
-              // Find all elements in this caption segment
-              const captionElements = elementsWithContext
-                .filter(({ element }) =>
+          if (containingCaption) {
+            const captionElements = elementsWithContext
+              .filter(
+                ({ element }) =>
                   !element.isDeleted &&
                   element.start_ms < containingCaption.end_ms &&
-                  element.end_ms > containingCaption.start_ms
-                )
-                .map(({ element }) => element);
+                  element.end_ms > containingCaption.start_ms,
+              )
+              .map(({ element }) => element);
 
-              if (captionElements.length > 0) {
-                // Select all elements in caption range
-                hasDraggedRef.current = false;
-                setSelection({
-                  anchorElementId: captionElements[0].id,
-                  focusElementId: captionElements[captionElements.length - 1].id,
-                  isSelecting: false,
-                  hasDragged: false,
-                });
-                setCursorElementId(elementId);
-
-                // Get the text content
-                const captionText = captionElements
-                  .filter(el => el.type === 'word')
-                  .map(el => el.text)
-                  .join(' ');
-
-                // Notify parent that user clicked on caption segment
-                onCaptionClick?.(containingCaption, captionText);
-                return;
-              }
+            if (captionElements.length > 0) {
+              setSelection({
+                anchorElementId: captionElements[0].id,
+                focusElementId: captionElements[captionElements.length - 1].id,
+                isSelecting: false,
+                hasDragged: false,
+              });
+              setCursorElementId(elementId);
+              return;
             }
           }
         }
-
-        // Default: Just set cursor, no selection highlight for single word clicks
-        hasDraggedRef.current = false; // Reset drag tracking
-        setSelection({
-          anchorElementId: null,
-          focusElementId: null,
-          isSelecting: true,
-          hasDragged: false,
-        });
-        setCursorElementId(elementId);
       }
+
+      // Default single word click
+      setSelection({
+        anchorElementId: null,
+        focusElementId: null,
+        isSelecting: true,
+        hasDragged: false,
+      });
+      setCursorElementId(elementId);
     },
     [
       selection.anchorElementId,
@@ -446,6 +442,10 @@ export const TranscriptEditor = forwardRef<
       selection.anchorElementId &&
       selection.focusElementId
     ) {
+      // Mark that we just finished a drag selection to prevent onClick from clearing it
+      // (if mouse up happens on container background)
+      selectionFinishedRef.current = true;
+
       // Calculate selected elements
       const anchorIndex = elementsWithContext.findIndex(
         (e) => e.element.id === selection.anchorElementId,
@@ -467,6 +467,11 @@ export const TranscriptEditor = forwardRef<
           onDragSelectComplete?.(selectedIds);
         }
       }
+
+      // Reset the flag after a short delay since click fires right after mouseup
+      setTimeout(() => {
+        selectionFinishedRef.current = false;
+      }, 100);
     }
 
     hasDraggedRef.current = false; // Reset ref
@@ -642,6 +647,11 @@ export const TranscriptEditor = forwardRef<
 
   // Handle container click (clear selection if clicking empty space)
   const handleContainerClick = useCallback((event: React.MouseEvent) => {
+    if (selectionFinishedRef.current) {
+      selectionFinishedRef.current = false;
+      return;
+    }
+
     if (event.target === containerRef.current) {
       setSelection({
         anchorElementId: null,
@@ -733,8 +743,14 @@ export const TranscriptEditor = forwardRef<
 
             // Check if both current and previous elements have caption styles (for continuous highlight)
             const currentHasCaption = captionElementInfo.ids.has(element.id);
-            const prevHasCaption = prevElement ? captionElementInfo.ids.has(prevElement.element.id) : false;
-            const separatorHasCaptionStyle = currentHasCaption && prevHasCaption && !element.isDeleted && !prevElement?.element.isDeleted;
+            const prevHasCaption = prevElement
+              ? captionElementInfo.ids.has(prevElement.element.id)
+              : false;
+            const separatorHasCaptionStyle =
+              currentHasCaption &&
+              prevHasCaption &&
+              !element.isDeleted &&
+              !prevElement?.element.isDeleted;
 
             return (
               <Fragment key={element.id}>

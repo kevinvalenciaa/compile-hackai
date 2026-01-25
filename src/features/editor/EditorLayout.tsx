@@ -2,23 +2,13 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
-import { useBrollStore } from "@/shared/stores/brollStore";
-import { useStyleStore } from "@/shared/stores/styleStore";
 import { EditorHeader } from "./EditorHeader";
 import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
-import { Timeline } from "./Timeline";
 import { Preview } from "./Preview";
-import { BrollGalleryPanel } from "./BrollGalleryPanel";
-import { StylePanel } from "./StylePanel";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/shared/components/ui/tabs";
+import { Timeline } from "./Timeline";
 import { Button } from "@/shared/components/ui/button";
-import { PanelRightClose, PanelRight } from "lucide-react";
+import { PanelRightClose, PanelRight, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import type { Project, Clip, Segment, Transcript } from "@/shared/types";
 
@@ -31,20 +21,21 @@ interface EditorLayoutProps {
 const MIN_PANEL_WIDTH = 280;
 const MAX_PANEL_WIDTH = 600;
 const DEFAULT_PANEL_WIDTH = 400;
+const TIMELINE_HEIGHT = 200;
+const TIMELINE_COLLAPSED_HEIGHT = 36;
 
 export function EditorLayout({
   project,
   initialClips,
   initialSegments,
 }: EditorLayoutProps) {
-  const { initializeEditor, activeTab, setActiveTab } = useEditorStore();
-  const { isPanelOpen: isBrollPanelOpen } = useBrollStore();
-  const { isPanelOpen: isStylePanelOpen } = useStyleStore();
+  const { initializeEditor } = useEditorStore();
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
   const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">(
     "preview",
   );
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
+  const [isTimelineCollapsed, setIsTimelineCollapsed] = useState(false);
 
   const isResizing = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -92,62 +83,28 @@ export function EditorLayout({
     <div className="h-screen flex flex-col bg-background">
       <EditorHeader project={project} />
 
-      <div ref={containerRef} className="flex-1 overflow-hidden flex">
-        {/* Center Panel - Editor Tabs */}
+      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        {/* Main content area */}
+        <div ref={containerRef} className="flex-1 overflow-hidden flex min-h-0">
+        {/* Center Panel - Script Editor */}
         <div className="flex-1 min-w-0 h-full flex flex-col">
-          <Tabs
-            value={activeTab}
-            onValueChange={(v) =>
-              setActiveTab(v as "script" | "timeline" | "preview")
-            }
-            className="h-full flex flex-col gap-0"
-          >
-            <div className="flex items-stretch justify-between bg-background border-b">
-              <TabsList
-                variant="line"
-                className="h-auto p-0 bg-transparent gap-0"
+          <div className="flex items-stretch justify-between bg-background border-b">
+            <div className="px-4 py-2 text-sm font-medium">Script</div>
+            {isPreviewCollapsed && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 mr-2 text-muted-foreground hover:text-foreground"
+                onClick={() => setIsPreviewCollapsed(false)}
+                title="Show Preview Panel"
               >
-                <TabsTrigger
-                  value="script"
-                  className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
-                >
-                  Script
-                </TabsTrigger>
-                <div className="w-px bg-border self-stretch my-1.5" />
-                <TabsTrigger
-                  value="timeline"
-                  className="relative px-4 py-2 rounded-none border-0 bg-background shadow-none after:hidden data-[state=inactive]:text-muted-foreground"
-                >
-                  Timeline
-                </TabsTrigger>
-              </TabsList>
-              {isPreviewCollapsed && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 mr-2 text-muted-foreground hover:text-foreground"
-                  onClick={() => setIsPreviewCollapsed(false)}
-                  title="Show Preview Panel"
-                >
-                  <PanelRight className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-
-            <TabsContent
-              value="script"
-              className="flex-1 m-0 overflow-hidden bg-background"
-            >
-              <ScriptEditor />
-            </TabsContent>
-
-            <TabsContent
-              value="timeline"
-              className="flex-1 m-0 overflow-hidden bg-background"
-            >
-              <Timeline />
-            </TabsContent>
-          </Tabs>
+                <PanelRight className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 overflow-hidden bg-background">
+            <ScriptEditor />
+          </div>
         </div>
 
         {/* Right Panel - Preview & Media Tabs (Sliding) */}
@@ -218,28 +175,38 @@ export function EditorLayout({
           </div>
         </div>
 
-        {/* B-Roll Gallery Panel - Slides in from right */}
-        <div
-          className={cn(
-            "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
-            isBrollPanelOpen
-              ? "translate-x-0 opacity-100"
-              : "translate-x-full opacity-0 w-0 border-0",
-          )}
-        >
-          {isBrollPanelOpen && <BrollGalleryPanel />}
         </div>
 
-        {/* Style Cloning Panel - Slides in from right */}
+        {/* Timeline panel */}
         <div
-          className={cn(
-            "w-[400px] border-l bg-background transition-all duration-300 ease-in-out shrink-0",
-            isStylePanelOpen
-              ? "translate-x-0 opacity-100"
-              : "translate-x-full opacity-0 w-0 border-0",
-          )}
+          className="shrink-0 border-t bg-background transition-all duration-200"
+          style={{
+            height: isTimelineCollapsed ? TIMELINE_COLLAPSED_HEIGHT : TIMELINE_HEIGHT
+          }}
         >
-          {isStylePanelOpen && <StylePanel />}
+          {/* Timeline header */}
+          <div className="h-9 px-4 flex items-center justify-between border-b bg-muted/30">
+            <span className="text-sm font-medium">Timeline</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              onClick={() => setIsTimelineCollapsed(!isTimelineCollapsed)}
+            >
+              {isTimelineCollapsed ? (
+                <ChevronUp className="h-4 w-4" />
+              ) : (
+                <ChevronDown className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
+
+          {/* Timeline content */}
+          {!isTimelineCollapsed && (
+            <div className="h-[calc(100%-36px)]">
+              <Timeline />
+            </div>
+          )}
         </div>
       </div>
     </div>
