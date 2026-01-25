@@ -16,12 +16,8 @@
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const sharp = require('sharp')
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '../integrations/anthropic'
 import type { ExtractedFrame } from './frameExtractor'
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 /**
  * True precision measurement result - NO approximations
@@ -428,13 +424,34 @@ async function detectStrokeSubPixel(
   consistency: number
 }> {
   try {
+    // Get image dimensions first
+    const metadata = await sharp(imageBuffer).metadata()
+    const imgWidth = metadata.width || 0
+    const imgHeight = metadata.height || 0
+
+    if (imgWidth === 0 || imgHeight === 0) {
+      throw new Error('Invalid image dimensions')
+    }
+
     // Expand region to capture stroke
     const expandPx = 15
+    const left = Math.max(0, Math.round(region.left - expandPx))
+    const top = Math.max(0, Math.round(region.top - expandPx))
+    const right = Math.min(imgWidth, Math.round(region.left + region.width + expandPx))
+    const bottom = Math.min(imgHeight, Math.round(region.top + region.height + expandPx))
+
     const extractRegion = {
-      left: Math.max(0, Math.round(region.left - expandPx)),
-      top: Math.max(0, Math.round(region.top - expandPx)),
-      width: Math.round(region.width + expandPx * 2),
-      height: Math.round(region.height + expandPx * 2),
+      left,
+      top,
+      width: Math.max(1, right - left),
+      height: Math.max(1, bottom - top),
+    }
+
+    // Validate extract region is within bounds
+    if (extractRegion.left < 0 || extractRegion.top < 0 ||
+        extractRegion.left + extractRegion.width > imgWidth ||
+        extractRegion.top + extractRegion.height > imgHeight) {
+      throw new Error(`Extract region out of bounds: ${JSON.stringify(extractRegion)} for image ${imgWidth}x${imgHeight}`)
     }
 
     const { data, info } = await sharp(imageBuffer)
@@ -627,13 +644,34 @@ async function detectShadowWithBlur(
   distance: number
 }> {
   try {
+    // Get image dimensions first
+    const metadata = await sharp(imageBuffer).metadata()
+    const imgWidth = metadata.width || 0
+    const imgHeight = metadata.height || 0
+
+    if (imgWidth === 0 || imgHeight === 0) {
+      throw new Error('Invalid image dimensions')
+    }
+
     // Expand region significantly to capture shadow
     const expandPx = 30
+    const left = Math.max(0, Math.round(region.left - expandPx))
+    const top = Math.max(0, Math.round(region.top - expandPx))
+    const right = Math.min(imgWidth, Math.round(region.left + region.width + expandPx))
+    const bottom = Math.min(imgHeight, Math.round(region.top + region.height + expandPx))
+
     const extractRegion = {
-      left: Math.max(0, Math.round(region.left - expandPx)),
-      top: Math.max(0, Math.round(region.top - expandPx)),
-      width: Math.round(region.width + expandPx * 2),
-      height: Math.round(region.height + expandPx * 2),
+      left,
+      top,
+      width: Math.max(1, right - left),
+      height: Math.max(1, bottom - top),
+    }
+
+    // Validate extract region is within bounds
+    if (extractRegion.left < 0 || extractRegion.top < 0 ||
+        extractRegion.left + extractRegion.width > imgWidth ||
+        extractRegion.top + extractRegion.height > imgHeight) {
+      throw new Error(`Extract region out of bounds: ${JSON.stringify(extractRegion)} for image ${imgWidth}x${imgHeight}`)
     }
 
     const { data, info } = await sharp(imageBuffer)
@@ -726,7 +764,11 @@ async function detectShadowWithBlur(
     distancesFromCenter.sort((a, b) => a.dist - b.dist)
 
     // Find the distance at which darkness drops to 50%
-    const maxDarkness = Math.max(...shadowPixels.map(p => p.darkness))
+    // Use loop to avoid stack overflow with large arrays
+    let maxDarkness = 0
+    for (const p of shadowPixels) {
+      if (p.darkness > maxDarkness) maxDarkness = p.darkness
+    }
     const halfMaxDarkness = maxDarkness / 2
 
     let blurRadius = 4 // default
@@ -1172,7 +1214,7 @@ async function getTextRegionFromVision(frameBase64: string): Promise<{
   confidence: number
 } | null> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 1024,
       messages: [
@@ -1218,8 +1260,18 @@ Return ONLY valid JSON.`,
     if (content.type !== 'text') return null
 
     let jsonStr = content.text.trim()
+
+    // Remove markdown code blocks if present
     if (jsonStr.startsWith('```')) {
       jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
+    }
+
+    // Try to extract JSON object if Claude added explanation text
+    if (!jsonStr.startsWith('{')) {
+      const jsonMatch = jsonStr.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        jsonStr = jsonMatch[0]
+      }
     }
 
     const parsed = JSON.parse(jsonStr)

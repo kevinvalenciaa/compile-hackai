@@ -9,7 +9,7 @@
  * 2. Title overlays - layered thematic text like "PART TIME CREATOR"
  */
 
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
 import type {
   ExtendedCaptionStyle,
   CaptionAnimationType,
@@ -22,10 +22,10 @@ import type {
 import { DEFAULT_EXTENDED_CAPTION_STYLE, DEFAULT_TITLE_OVERLAY } from '@/shared/types/style'
 import { base64ToDataUrl, type ExtractedFrame } from './frameExtractor'
 import { GOOGLE_FONTS_DATABASE, type GoogleFontInfo } from './typography/fontIdentifier'
-import { 
-  measureTextPrecision, 
+import {
+  measureTextPrecision,
   aggregatePrecisionMeasurements,
-  type PrecisionTextMeasurement 
+  type PrecisionTextMeasurement
 } from './precisionTextMeasurement'
 import {
   measureTextTruePrecision,
@@ -37,11 +37,6 @@ import {
   type ExtractedAnimation,
 } from './animationExtractor'
 import { detectVideoResolution, type VideoResolution } from './videoResolutionDetector'
-
-// Initialize Anthropic client
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 /**
  * Raw caption analysis result from Claude Vision
@@ -87,7 +82,7 @@ async function analyzeFrameForCaptions(
   frameBase64: string
 ): Promise<CaptionAnalysisRaw | null> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 1024,
       messages: [
@@ -270,6 +265,14 @@ Return ONLY the JSON object.`,
     // Remove markdown code blocks if present
     if (jsonStr.startsWith('```')) {
       jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
+    }
+
+    // Try to extract JSON object if Claude added explanation text
+    if (!jsonStr.startsWith('{')) {
+      const jsonMatch = jsonStr.match(/\{[\s\S]*\}/)
+      if (jsonMatch) {
+        jsonStr = jsonMatch[0]
+      }
     }
 
     try {
@@ -1390,7 +1393,7 @@ export async function hasVisibleCaptions(
  */
 async function quickTextCheck(frameBase64: string): Promise<boolean> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 10,
       messages: [
@@ -1522,7 +1525,7 @@ async function analyzeFrameForTitleOverlay(
   frameBase64: string
 ): Promise<TitleOverlayAnalysisRaw | null> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 2048,
       messages: [

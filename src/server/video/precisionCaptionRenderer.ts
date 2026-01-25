@@ -231,35 +231,45 @@ function generateStrokeCSS(
 
 /**
  * Calculate font size from style with precision priority
+ *
+ * Uses container height as fallback for source height when not available.
  */
 function calculateFontSize(style: ExtendedCaptionStyle, containerHeight: number): number {
-  // Priority 1: TRUE precision font height
-  if (style.precision?.font?.heightPixels && style.sourceVideoHeight) {
-    const scaleFactor = containerHeight / style.sourceVideoHeight
+  // Use source height if available, otherwise use container height (1:1 mapping)
+  const sourceHeight = style.sourceVideoHeight || containerHeight
+
+  // Priority 1: TRUE precision font height (scale from source to container)
+  if (style.precision?.font?.heightPixels) {
+    const scaleFactor = containerHeight / sourceHeight
     return style.precision.font.heightPixels * scaleFactor
   }
-  
-  // Priority 2: Precision font size percent
+
+  // Priority 2: Precision font size percent (percentage of container height)
   if (style.precision?.font?.sizePercent) {
     return containerHeight * style.precision.font.sizePercent / 100
   }
-  
-  // Priority 3: Legacy font size percent
+
+  // Priority 3: Legacy font size percent (percentage of container height)
   if (style.fontSizePercent) {
     return containerHeight * style.fontSizePercent / 100
   }
-  
-  // Priority 4: Fixed font size (scaled if source height available)
-  if (style.sourceVideoHeight) {
-    const scaleFactor = containerHeight / style.sourceVideoHeight
-    return style.fontSize * scaleFactor
-  }
-  
-  return style.fontSize
+
+  // Priority 4: Fixed font size (scale from source to container)
+  const scaleFactor = containerHeight / sourceHeight
+  return style.fontSize * scaleFactor
 }
 
 /**
  * Calculate position from style with precision priority
+ *
+ * IMPORTANT: This function handles multiple positioning methods with the following priority:
+ * 1. Precision bounding box with source dimensions
+ * 2. Position percent (already in percentage format)
+ * 3. Custom offset (0-1 range)
+ * 4. Position category (top/center/bottom)
+ *
+ * When precision bounding box is used, the source video dimensions are required for proper
+ * scaling. If not provided, we fall back to the container dimensions (assuming 1:1 mapping).
  */
 function calculatePosition(
   style: ExtendedCaptionStyle,
@@ -272,16 +282,21 @@ function calculatePosition(
   let translateY = '-50%'
 
   // Priority 1: TRUE precision bounding box
-  if (style.precision?.boundingBox && style.sourceVideoWidth && style.sourceVideoHeight) {
+  // Use container dimensions as fallback if source dimensions not provided
+  if (style.precision?.boundingBox) {
     const bb = style.precision.boundingBox
     const anchor = style.precision.anchor || { x: 'center', y: 'middle' }
-    
-    const scaleX = containerWidth / style.sourceVideoWidth
-    const scaleY = containerHeight / style.sourceVideoHeight
-    
+
+    // Use source dimensions if available, otherwise assume container dimensions
+    const sourceWidth = style.sourceVideoWidth || containerWidth
+    const sourceHeight = style.sourceVideoHeight || containerHeight
+
+    const scaleX = containerWidth / sourceWidth
+    const scaleY = containerHeight / sourceHeight
+
     const subPixelX = bb.xSubPixel || 0
     const subPixelY = bb.ySubPixel || 0
-    
+
     // Calculate position based on anchor
     if (anchor.x === 'left') {
       posX = ((bb.x + subPixelX) * scaleX / containerWidth) * 100
@@ -293,7 +308,7 @@ function calculatePosition(
       posX = ((bb.x + bb.width / 2 + subPixelX) * scaleX / containerWidth) * 100
       translateX = '-50%'
     }
-    
+
     if (anchor.y === 'top') {
       posY = ((bb.y + subPixelY) * scaleY / containerHeight) * 100
       translateY = '0%'
@@ -304,42 +319,45 @@ function calculatePosition(
       posY = ((bb.y + bb.height / 2 + subPixelY) * scaleY / containerHeight) * 100
       translateY = '-50%'
     }
-    
+
     return { x: posX, y: posY, translateX, translateY }
   }
 
-  // Priority 2: Position percent
+  // Priority 2: Position percent (already in percentage format 0-100)
   if (style.precision?.positionPercent) {
     posX = style.precision.positionPercent.x
     posY = style.precision.positionPercent.y
-    
+
     // Set transform based on anchor
     const anchor = style.precision.anchor || { x: 'center', y: 'middle' }
     if (anchor.x === 'left') translateX = '0%'
     if (anchor.x === 'right') translateX = '-100%'
     if (anchor.y === 'top') translateY = '0%'
     if (anchor.y === 'bottom' || anchor.y === 'baseline') translateY = '-100%'
+
+    return { x: posX, y: posY, translateX, translateY }
   }
-  // Priority 3: Custom offset
-  else if (style.customOffsetX !== undefined && style.customOffsetY !== undefined) {
+
+  // Priority 3: Custom offset (0-1 range, convert to percentage)
+  if (style.customOffsetX !== undefined && style.customOffsetY !== undefined) {
     posX = style.customOffsetX * 100
     posY = style.customOffsetY * 100
+    return { x: posX, y: posY, translateX, translateY }
   }
-  // Priority 4: Position category
-  else {
-    posX = 50  // Center horizontally
-    switch (style.position) {
-      case 'top':
-        posY = 10
-        break
-      case 'center':
-        posY = 50
-        break
-      case 'bottom':
-      default:
-        posY = 85
-        break
-    }
+
+  // Priority 4: Position category (top/center/bottom)
+  posX = 50  // Center horizontally
+  switch (style.position) {
+    case 'top':
+      posY = 10
+      break
+    case 'center':
+      posY = 50
+      break
+    case 'bottom':
+    default:
+      posY = 85
+      break
   }
 
   return { x: posX, y: posY, translateX, translateY }
@@ -542,9 +560,9 @@ function generatePrecisionHTML(
       text-decoration: ${textDecoration};
       text-shadow: ${shadowCSS};
       ${strokeCSS}
-      white-space: pre-wrap;
-      word-wrap: break-word;
-      max-width: 90%;
+      /* SINGLE LINE: Force caption to stay on one line */
+      white-space: nowrap;
+      /* Don't use overflow:hidden - it cuts off letters */
       ${backgroundCSS}
       ${animationStyle}
     }
@@ -827,10 +845,21 @@ export async function renderPrecisionCaptionsToFiles(
     })
     
     onProgress?.(0.1, 'rendering', 'Rendering caption frames to disk...')
-    
+
     let lastHTML = ''
     let framesWithContent = 0
-    
+
+    // Pre-create transparent PNG buffer for frames without captions (much faster than rendering each)
+    const sharp = require('sharp')
+    const transparentPngBuffer = await sharp({
+      create: {
+        width: config.width,
+        height: config.height,
+        channels: 4,
+        background: { r: 0, g: 0, b: 0, alpha: 0 }
+      }
+    }).png().toBuffer()
+
     for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
       const timestampMs = frameIndex * frameIntervalMs
       
@@ -870,12 +899,20 @@ export async function renderPrecisionCaptionsToFiles(
           filename,
         })
       } else {
-        // No caption - don't write file but track in metadata
-        outputFiles.push('')
+        // No caption - write pre-created transparent frame for FFmpeg sequence
+        // FFmpeg's movie filter requires continuous frame sequence
+        const frameNumber = String(frameIndex).padStart(6, '0')
+        const filename = `caption_${frameNumber}.png`
+        const filepath = path.join(outputDir, filename)
+
+        // Write pre-created transparent PNG buffer (fast)
+        await fs.writeFile(filepath, transparentPngBuffer)
+
+        outputFiles.push(filepath)
         metadata.frameFiles.push({
           frameIndex,
           timestampMs,
-          filename: null,
+          filename,
         })
       }
       

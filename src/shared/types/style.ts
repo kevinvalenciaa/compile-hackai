@@ -194,6 +194,14 @@ export interface ExtendedCaptionStyle {
       textAlign?: number        // NEW: Text alignment detection confidence
       lineHeight?: number       // NEW: Line height measurement confidence
     }
+    // Validation metadata (from clone pipeline auto-tuning)
+    validation?: {
+      ssimScore: number         // SSIM score achieved during validation (0-1)
+      iterationsTuned: number   // Number of auto-tuning iterations performed
+      lastValidated: string     // ISO timestamp of last validation
+      colorDeltaE?: number      // Average Delta E color difference
+      passed: boolean           // Whether the style met the target accuracy
+    }
   }
 }
 

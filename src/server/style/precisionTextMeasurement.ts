@@ -15,12 +15,8 @@
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const sharp = require('sharp')
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '../integrations/anthropic'
 import type { ExtractedFrame } from './frameExtractor'
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 /**
  * Precision measurement result with sub-pixel accuracy
@@ -123,7 +119,7 @@ interface TextRegionDetection {
  */
 async function detectTextRegions(frameBase64: string): Promise<TextRegionDetection[]> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 2048,
       messages: [

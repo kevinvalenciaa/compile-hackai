@@ -277,7 +277,10 @@ export async function POST(request: NextRequest) {
     // Add color grading if enabled
     if (applicationOptions.applyColorGrading) {
       newSettings.colorGrading = {
+        enabled: true, // Mark as enabled for ExportModal to detect
         ...styleProfile.color_grading,
+        // Map lutData to lutCubeData for export compatibility
+        lutCubeData: styleProfile.color_grading?.lutData || null,
         intensity: applicationOptions.intensity,
       }
     }

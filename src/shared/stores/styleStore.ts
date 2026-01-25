@@ -11,6 +11,21 @@ import type {
 
 type PanelTab = 'library' | 'analyze' | 'preview'
 
+// Clone validation report from the API
+export interface CloneValidationReport {
+  averageSSIM: number
+  perFrameResults: Array<{
+    ssim: number
+    mse: number
+    psnr: number
+    colorDeltaE: number
+    passed: boolean
+  }>
+  tuningIterations: number
+  converged: boolean
+  durationMs: number
+}
+
 interface StyleState {
   // Panel state
   isPanelOpen: boolean
@@ -30,6 +45,13 @@ interface StyleState {
   analysisVideoUrl: string
   analysisFile: File | null
 
+  // Clone mode state
+  isCloneMode: boolean
+  cloneTargetAccuracy: number
+  cloneEnableAutoTuning: boolean
+  cloneQuickMode: boolean
+  lastCloneValidationReport: CloneValidationReport | null
+
   // Application state
   isApplying: boolean
   applicationOptions: StyleApplicationOptions
@@ -46,6 +68,13 @@ interface StyleState {
   setAnalysisFile: (file: File | null) => void
   analyzeVideo: (videoUrl: string, name: string) => Promise<StyleProfile | null>
   analyzeVideoFile: (file: File, name: string) => Promise<StyleProfile | null>
+  // Clone mode actions
+  setCloneMode: (enabled: boolean) => void
+  setCloneTargetAccuracy: (accuracy: number) => void
+  setCloneEnableAutoTuning: (enabled: boolean) => void
+  setCloneQuickMode: (enabled: boolean) => void
+  cloneVideoStyle: (videoUrl: string, name: string) => Promise<StyleProfile | null>
+  cloneVideoFile: (file: File, name: string) => Promise<StyleProfile | null>
   applyProfile: (profileId: string, projectId: string) => Promise<{
     success: boolean
     appliedStyle?: {
@@ -86,6 +115,12 @@ export const useStyleStore = create<StyleState>((set, get) => ({
   analysisProgress: null,
   analysisVideoUrl: '',
   analysisFile: null,
+  // Clone mode initial state
+  isCloneMode: false,
+  cloneTargetAccuracy: 0.98,
+  cloneEnableAutoTuning: true,
+  cloneQuickMode: false,
+  lastCloneValidationReport: null,
   isApplying: false,
   applicationOptions: defaultApplicationOptions,
 
@@ -110,6 +145,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       analysisProgress: null,
       analysisVideoUrl: '',
       analysisFile: null,
+      lastCloneValidationReport: null,
     })
   },
 
@@ -284,6 +320,160 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     }
   },
 
+  // Clone mode actions
+  setCloneMode: (enabled) => {
+    set({ isCloneMode: enabled })
+  },
+
+  setCloneTargetAccuracy: (accuracy) => {
+    set({ cloneTargetAccuracy: Math.max(0.9, Math.min(1.0, accuracy)) })
+  },
+
+  setCloneEnableAutoTuning: (enabled) => {
+    set({ cloneEnableAutoTuning: enabled })
+  },
+
+  setCloneQuickMode: (enabled) => {
+    set({ cloneQuickMode: enabled })
+  },
+
+  cloneVideoStyle: async (videoUrl, name) => {
+    const { cloneTargetAccuracy, cloneEnableAutoTuning, cloneQuickMode } = get()
+
+    set({
+      isAnalyzing: true,
+      analysisProgress: {
+        stage: 'uploading',
+        progress: 0,
+        message: 'Starting pixel-perfect clone...',
+      },
+      error: null,
+      lastCloneValidationReport: null,
+    })
+
+    try {
+      const response = await fetch('/api/style/clone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          videoUrl,
+          name,
+          targetAccuracy: cloneTargetAccuracy,
+          enableAutoTuning: cloneEnableAutoTuning,
+          quick: cloneQuickMode,
+        }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to clone video style')
+      }
+
+      const data = await response.json()
+
+      if (data.success && data.profile) {
+        const validationReport = data.validationReport as CloneValidationReport
+
+        set((state) => ({
+          isAnalyzing: false,
+          analysisProgress: {
+            stage: 'complete',
+            progress: 100,
+            message: `Clone complete! SSIM: ${(validationReport.averageSSIM * 100).toFixed(1)}%`,
+          },
+          profiles: [data.profile, ...state.profiles],
+          selectedProfileId: data.profile.id,
+          activeTab: 'preview',
+          lastCloneValidationReport: validationReport,
+        }))
+
+        return data.profile
+      } else {
+        throw new Error(data.error || 'Clone failed')
+      }
+    } catch (error) {
+      set({
+        isAnalyzing: false,
+        analysisProgress: {
+          stage: 'error',
+          progress: 0,
+          message: error instanceof Error ? error.message : 'Clone failed',
+        },
+        error: error instanceof Error ? error.message : 'Failed to clone video style',
+      })
+      return null
+    }
+  },
+
+  cloneVideoFile: async (file, name) => {
+    const { cloneTargetAccuracy, cloneEnableAutoTuning, cloneQuickMode } = get()
+
+    set({
+      isAnalyzing: true,
+      analysisProgress: {
+        stage: 'uploading',
+        progress: 0,
+        message: 'Uploading video for pixel-perfect clone...',
+      },
+      error: null,
+      lastCloneValidationReport: null,
+    })
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('name', name)
+      formData.append('targetAccuracy', cloneTargetAccuracy.toString())
+      formData.append('enableAutoTuning', cloneEnableAutoTuning.toString())
+      formData.append('quick', cloneQuickMode.toString())
+
+      const response = await fetch('/api/style/clone/upload', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to clone video style')
+      }
+
+      const data = await response.json()
+
+      if (data.success && data.profile) {
+        const validationReport = data.validationReport as CloneValidationReport
+
+        set((state) => ({
+          isAnalyzing: false,
+          analysisProgress: {
+            stage: 'complete',
+            progress: 100,
+            message: `Clone complete! SSIM: ${(validationReport.averageSSIM * 100).toFixed(1)}%`,
+          },
+          profiles: [data.profile, ...state.profiles],
+          selectedProfileId: data.profile.id,
+          activeTab: 'preview',
+          lastCloneValidationReport: validationReport,
+          analysisFile: null,
+        }))
+
+        return data.profile
+      } else {
+        throw new Error(data.error || 'Clone failed')
+      }
+    } catch (error) {
+      set({
+        isAnalyzing: false,
+        analysisProgress: {
+          stage: 'error',
+          progress: 0,
+          message: error instanceof Error ? error.message : 'Clone failed',
+        },
+        error: error instanceof Error ? error.message : 'Failed to clone video style',
+      })
+      return null
+    }
+  },
+
   applyProfile: async (profileId, projectId) => {
     const { applicationOptions } = get()
 
@@ -371,6 +561,11 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       analysisProgress: null,
       analysisVideoUrl: '',
       analysisFile: null,
+      isCloneMode: false,
+      cloneTargetAccuracy: 0.98,
+      cloneEnableAutoTuning: true,
+      cloneQuickMode: false,
+      lastCloneValidationReport: null,
       isApplying: false,
       applicationOptions: defaultApplicationOptions,
     })

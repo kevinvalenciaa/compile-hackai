@@ -454,7 +454,7 @@ export async function verifyFonts(
   
   const {
     maxCandidates = 5,
-    weightsToTest = [400, 500, 600, 700, 800, 900],
+    weightsToTest = [400, 600, 800], // Reduced from 6 to 3 weights for speed
     minConfidenceThreshold = 0.5,
   } = options
 
@@ -526,13 +526,18 @@ export async function verifyFonts(
         // Compare to source
         const similarity = await calculateImageSimilarity(sourceRegion, renderedSample)
 
-        // Calculate confidence from similarity
-        const confidence = (
+        // CRITICAL FIX: Weight pixel similarity more heavily
+        // Pixel comparison is the ground truth - don't let low initial candidate confidence drag it down
+        const pixelScore = (
           similarity.similarity * 0.4 +
-          candidate.confidence * 0.3 +
-          similarity.glyphMatch * 0.2 +
-          similarity.edgeMatch * 0.1
+          similarity.glyphMatch * 0.4 +
+          similarity.edgeMatch * 0.2
         )
+
+        // Blend with candidate confidence, but pixel score takes priority
+        // If pixel match is strong (>0.6), trust it more
+        const blendFactor = pixelScore > 0.6 ? 0.8 : 0.6
+        const confidence = pixelScore * blendFactor + candidate.confidence * (1 - blendFactor)
 
         if (confidence >= minConfidenceThreshold * 0.5) {
           allMatches.push({
@@ -585,12 +590,9 @@ export async function extractTextFromFrame(
   frame: ExtractedFrame
 ): Promise<string | null> {
   try {
-    const Anthropic = (await import('@anthropic-ai/sdk')).default
-    const anthropic = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    })
+    const { createMessageWithRetry } = await import('../integrations/anthropic')
 
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 256,
       messages: [
@@ -683,6 +685,25 @@ export async function identifyFontWithVerification(
  * Call this after getting initial candidates from Claude/WhatTheFont
  * to verify and improve accuracy.
  */
+// Common display fonts to always test - these are frequently used in video captions
+const COMMON_DISPLAY_FONTS = [
+  'Playfair Display',  // Elegant serif, very popular
+  'Bebas Neue',        // Condensed sans, very popular
+  'Oswald',            // Semi-condensed sans
+  'Montserrat',        // Geometric sans
+  'Poppins',           // Modern geometric sans
+  'Anton',             // Bold condensed
+  'Roboto',            // Clean sans
+  'Open Sans',         // Neutral sans
+  'Lato',              // Humanist sans
+  'Raleway',           // Elegant sans
+  'Bangers',           // Comic style
+  'Lobster',           // Script
+  'Pacifico',          // Script
+  'Permanent Marker',  // Handwritten
+  'Archivo Black',     // Heavy sans
+]
+
 export async function enhanceFontIdentification(
   frames: ExtractedFrame[],
   claudeCandidates: Array<{ family: string; confidence: number }>,
@@ -694,7 +715,7 @@ export async function enhanceFontIdentification(
   source: 'pixel_verified'
   alternatives: Array<{ family: string; weight: number; confidence: number }>
 }> {
-  // Merge candidates
+  // Merge candidates from APIs
   const allCandidates: FontCandidate[] = [
     ...claudeCandidates.map(c => ({
       family: c.family,
@@ -708,6 +729,18 @@ export async function enhanceFontIdentification(
     })),
   ]
 
+  // CRITICAL: Always add common display fonts to test
+  // This ensures we don't miss popular fonts even if APIs return wrong matches
+  for (const fontFamily of COMMON_DISPLAY_FONTS) {
+    if (!allCandidates.some(c => c.family === fontFamily)) {
+      allCandidates.push({
+        family: fontFamily,
+        confidence: 0.3, // Lower initial confidence, will be updated by pixel verification
+        source: 'database' as const,
+      })
+    }
+  }
+
   // Remove duplicates
   const uniqueCandidates = allCandidates.filter(
     (c, i, arr) => arr.findIndex(x => x.family === c.family) === i
@@ -716,7 +749,7 @@ export async function enhanceFontIdentification(
   // Verify with pixel comparison
   const result = await identifyFontWithVerification(frames, uniqueCandidates, {
     maxCandidates: 6,
-    weightsToTest: [400, 500, 600, 700, 800, 900],
+    weightsToTest: [400, 600, 800], // Reduced from 6 to 3 weights for speed
     minConfidenceThreshold: 0.6,
   })
 

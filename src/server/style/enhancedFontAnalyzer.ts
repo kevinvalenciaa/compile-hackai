@@ -21,23 +21,18 @@
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const sharp = require('sharp')
-import Anthropic from '@anthropic-ai/sdk'
-import { 
-  identifyFontFromFrames, 
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
+import {
+  identifyFontFromFrames,
   mapToGoogleFont,
-  isWhatTheFontConfigured 
+  isWhatTheFontConfigured
 } from '@/server/integrations/whatthefont'
 import { GOOGLE_FONTS_DATABASE } from './typography/fontIdentifier'
 import type { ExtractedFrame } from './frameExtractor'
-import { 
-  enhanceFontIdentification, 
-  type FontCandidate 
+import {
+  enhanceFontIdentification,
+  type FontCandidate
 } from './fontVerification'
-
-// Initialize Anthropic client
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 /**
  * Extract JSON from Claude response that may contain text before/after
@@ -253,15 +248,16 @@ export async function analyzeFont(
       if (verificationResult.confidence > 0.6) {
         pixelVerifiedResult = verificationResult
         methodsUsed.push('pixel_verification')
-        
-        // Update the candidate with verified data
+
+        // CRITICAL FIX: Pixel verification has ABSOLUTE priority
+        // It does actual pixel comparison, so it's more accurate than API guesses
         const existing = fontCandidates.get(verificationResult.family) || { count: 0, confidence: 0, source: '' }
         fontCandidates.set(verificationResult.family, {
-          count: existing.count + 4, // Weight heavily
-          confidence: Math.max(existing.confidence, verificationResult.confidence),
+          count: existing.count + 10, // Much higher weight for pixel-verified results
+          confidence: Math.max(existing.confidence, verificationResult.confidence) + 0.5, // Bonus confidence
           source: 'pixel_verified',
         })
-        
+
         console.log(`[EnhancedFontAnalyzer] Pixel verification: ${verificationResult.family} ${verificationResult.weight} (${(verificationResult.confidence * 100).toFixed(1)}%)`)
       }
     } catch (error) {
@@ -269,29 +265,57 @@ export async function analyzeFont(
     }
   }
 
-  // Sort by confidence and count
-  const sortedCandidates = Array.from(fontCandidates.entries())
-    .map(([family, data]) => ({
-      family,
-      confidence: data.confidence * (1 + data.count * 0.1),
-      source: data.source,
-      count: data.count,
-    }))
-    .sort((a, b) => b.confidence - a.confidence)
+  // CRITICAL FIX: If pixel verification succeeded with high confidence, use it as primary
+  // Pixel verification does actual visual comparison and is more accurate than API guesses
+  let primary: { family: string; confidence: number; source: string; count: number }
+  let alternatives: Array<{ family: string; confidence: number; similarity: number }>
 
-  const primary = sortedCandidates[0]
-  const alternatives = sortedCandidates.slice(1, 4).map(c => ({
-    family: c.family,
-    confidence: c.confidence,
-    similarity: c.confidence / primary.confidence,
-  }))
+  if (pixelVerifiedResult && pixelVerifiedResult.confidence >= 0.7) {
+    // Pixel verification takes absolute priority
+    console.log(`[EnhancedFontAnalyzer] Using pixel-verified font as primary: ${pixelVerifiedResult.family}`)
+
+    primary = {
+      family: pixelVerifiedResult.family,
+      confidence: pixelVerifiedResult.confidence,
+      source: 'pixel_verified',
+      count: 10,
+    }
+
+    // Other candidates become alternatives
+    alternatives = Array.from(fontCandidates.entries())
+      .filter(([family]) => family !== pixelVerifiedResult.family)
+      .map(([family, data]) => ({
+        family,
+        confidence: data.confidence,
+        similarity: data.confidence / pixelVerifiedResult.confidence,
+      }))
+      .sort((a, b) => b.confidence - a.confidence)
+      .slice(0, 3)
+  } else {
+    // Fallback to scoring-based selection
+    const sortedCandidates = Array.from(fontCandidates.entries())
+      .map(([family, data]) => ({
+        family,
+        confidence: data.confidence * (1 + data.count * 0.1),
+        source: data.source,
+        count: data.count,
+      }))
+      .sort((a, b) => b.confidence - a.confidence)
+
+    primary = sortedCandidates[0]
+    alternatives = sortedCandidates.slice(1, 4).map(c => ({
+      family: c.family,
+      confidence: c.confidence,
+      similarity: c.confidence / primary.confidence,
+    }))
+  }
 
   // Get font characteristics from database
   const fontInfo = GOOGLE_FONTS_DATABASE.find(f => f.family === primary.family)
-  
-  // Use pixel-verified weight if available, otherwise use pixel analysis or default
-  const verifiedWeight = pixelVerifiedResult?.family === primary.family 
-    ? pixelVerifiedResult.weight 
+
+  // CRITICAL FIX: Always use pixel-verified weight when available
+  const verifiedWeight = pixelVerifiedResult
+    ? pixelVerifiedResult.weight
     : (pixelAnalysis?.estimatedWeight || 700)
   
   const characteristics = fontInfo ? {
@@ -313,9 +337,13 @@ export async function analyzeFont(
   }
 
   // Calculate consistency score
-  const consistencyScore = sortedCandidates.length > 1
-    ? 1 - (sortedCandidates[1].confidence / sortedCandidates[0].confidence)
-    : 1
+  // For pixel-verified fonts, use high consistency since it's definitive
+  // For fallback scoring, calculate based on alternatives
+  const consistencyScore = primary.source === 'pixel_verified'
+    ? 0.95  // High consistency for pixel-verified results
+    : (alternatives.length > 0
+        ? 1 - (alternatives[0].confidence / primary.confidence)
+        : 1)
 
   return {
     primary: {
@@ -344,7 +372,7 @@ async function analyzeWithClaudeVision(
 
   for (const frame of frames) {
     try {
-      const response = await anthropic.messages.create({
+      const response = await createMessageWithRetry({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 512,
         messages: [

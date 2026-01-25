@@ -10,7 +10,7 @@
 export * from './fontIdentifier'
 export * from './animationExtractor'
 
-import { identifyFont, type FontIdentificationResult, getGoogleFontsUrl } from './fontIdentifier'
+import { identifyFont, identifyFontWithConsensus, type FontIdentificationResult, getGoogleFontsUrl } from './fontIdentifier'
 import { extractAnimationKeyframes, analyzeWordTiming, type DetectedAnimation } from './animationExtractor'
 import type { ExtendedCaptionStyle, CaptionAnimationType } from '@/shared/types/style'
 
@@ -41,17 +41,24 @@ export async function analyzeTypography(
     initialFontGuess?: string
     includeAnimation?: boolean
     includeWordTiming?: boolean
+    useConsensus?: boolean // Use multi-source consensus for higher accuracy
   } = {}
 ): Promise<TypographyAnalysisResult> {
   const {
     initialFontGuess,
     includeAnimation = true,
     includeWordTiming = true,
+    useConsensus = false, // Default to faster single-source for normal analysis
   } = options
+
+  // Choose font identification method
+  const fontIdentificationMethod = useConsensus
+    ? () => identifyFontWithConsensus(frames, initialFontGuess)
+    : () => identifyFont(frames, initialFontGuess)
 
   // Run analyses in parallel where possible
   const [fontResult, animationResult, wordTimingResult] = await Promise.all([
-    identifyFont(frames, initialFontGuess),
+    fontIdentificationMethod(),
     includeAnimation ? extractAnimationKeyframes(frames) : createDefaultAnimation(),
     includeWordTiming ? analyzeWordTiming(frames) : { style: 'simultaneous' as const, averageDelay: 0, confidence: 0.5 },
   ])
@@ -99,15 +106,19 @@ function buildCaptionStyle(
     fontFamily: font.primaryMatch.family,
     fontSize: 36, // Default, would be refined by frame analysis
     fontWeight: weight,
+    fontStyle: 'normal',
     color: '#ffffff',
     strokeColor: null, // Only set if explicitly detected
     strokeWidth: 0,
     backgroundColor: 'transparent', // NEVER add fake backgrounds
     position,
+    textAlign: 'center',
     animation: animation.type,
     highlightColor: null, // Only set if explicitly detected
     letterSpacing: font.detectedCharacteristics.isCondensed ? -1 : 0,
+    lineHeight: 1.2,
     textTransform: 'none',
+    textDecoration: 'none',
     shadow: null, // Only set if explicitly detected
     behindSubject: false,
   }
