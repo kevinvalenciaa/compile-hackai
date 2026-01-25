@@ -300,24 +300,31 @@ function generateEqFilter(options: ColorGradingOptions): string {
 }
 
 /**
- * Generate FFmpeg colortemperature filter for temperature adjustment
+ * Generate FFmpeg colorbalance filter for temperature adjustment
+ *
+ * NOTE: We use colorbalance instead of colortemperature because:
+ * 1. colortemperature can cause extreme color shifts on skin tones
+ * 2. colorbalance gives us finer control over shadows/midtones/highlights
+ * 3. We want to preserve natural skin tones while adjusting temperature
  */
 function generateTemperatureFilter(temperature: number, intensity: number): string {
   if (temperature === 0) return ''
-  
+
   const temp = temperature * intensity
-  // Temperature maps to color balance shift
-  // Warm = shift towards orange (increase red, decrease blue)
-  // Cool = shift towards blue (decrease red, increase blue)
-  
+
+  // Use very subtle adjustments to avoid making people look blue/orange
+  // The values are intentionally conservative to preserve skin tones
+  const factor = (temp / 100) * 0.15  // Max 15% adjustment
+
   if (temp > 0) {
-    // Warm - kelvin temperature higher than neutral
-    const kelvin = 6500 + (temp / 100) * 3500  // 6500K to 10000K
-    return `colortemperature=temperature=${Math.round(kelvin)}`
+    // Warm - add slight red/yellow, reduce blue
+    // Only adjust shadows and highlights slightly to preserve midtone skin
+    return `colorbalance=rs=${(factor * 0.3).toFixed(3)}:gs=${(factor * 0.1).toFixed(3)}:bs=${(-factor * 0.2).toFixed(3)}:rh=${(factor * 0.2).toFixed(3)}:gh=${(factor * 0.1).toFixed(3)}:bh=${(-factor * 0.15).toFixed(3)}`
   } else {
-    // Cool - kelvin temperature lower than neutral
-    const kelvin = 6500 + (temp / 100) * 3000  // 6500K to 3500K
-    return `colortemperature=temperature=${Math.round(kelvin)}`
+    // Cool - add slight blue, reduce red
+    // IMPORTANT: Keep adjustments subtle to avoid making people look blue
+    const coolFactor = Math.abs(factor)
+    return `colorbalance=rs=${(-coolFactor * 0.15).toFixed(3)}:bs=${(coolFactor * 0.1).toFixed(3)}:rh=${(-coolFactor * 0.1).toFixed(3)}:bh=${(coolFactor * 0.08).toFixed(3)}`
   }
 }
 
@@ -614,13 +621,16 @@ export async function exportVideoPrecision(
     let lutSize: number | undefined
     const colorGradingFilters: string[] = []
     
+    // DISABLED: Color grading is causing blue tint issues on skin tones
+    // TODO: Fix color grading algorithm before re-enabling
+    /*
     if (options.colorGrading?.enabled) {
       onProgress?.({
         stage: 'encoding',
         progress: 0.62,
         message: 'Preparing color grading...',
       })
-      
+
       // Priority 1: Use 3D LUT for 98%+ accuracy
       if (options.colorGrading.lutCubeData) {
         try {
@@ -638,7 +648,7 @@ export async function exportVideoPrecision(
           console.error('[PrecisionExport] Failed to write LUT file, falling back to eq filter:', lutError)
         }
       }
-      
+
       // Priority 2: Fall back to eq filter for basic adjustments
       if (!colorGradingApplied) {
         const eqFilter = generateEqFilter(options.colorGrading)
@@ -648,7 +658,7 @@ export async function exportVideoPrecision(
           colorGradingMethod = 'eq_filter'
           console.log('[PrecisionExport] Using eq filter for color grading (fallback mode)')
         }
-        
+
         // Add temperature filter if specified
         if (options.colorGrading.temperature && options.colorGrading.temperature !== 0) {
           const tempFilter = generateTemperatureFilter(
@@ -663,29 +673,33 @@ export async function exportVideoPrecision(
         }
       }
     }
+    */
+    console.log('[PrecisionExport] Color grading DISABLED - skipping to preserve skin tones')
     
     // ========================================================================
     // BUILD FFMPEG FILTER COMPLEX
     // ========================================================================
     
-    // Build the complete filter chain:
-    // 1. Apply color grading to source video (if enabled)
-    // 2. Overlay caption frames on top
-    
+    // Build FFmpeg command with image sequence as second input
+    // This is MUCH faster than using the movie filter
+
     let filterComplex: string
-    
+
     if (colorGradingFilters.length > 0) {
-      // With color grading: source -> color grade -> overlay captions
+      // With color grading: source -> color grade -> overlay captions from input 1
       const colorGradeChain = colorGradingFilters.join(',')
-      filterComplex = `[0:v]${colorGradeChain}[graded];movie=${captionFramesDir}/caption_%06d.png:loop=0,fps=${fps},format=rgba[captions];[graded][captions]overlay=0:0:format=auto`
+      filterComplex = `[0:v]${colorGradeChain}[graded];[1:v]format=rgba[captions];[graded][captions]overlay=0:0:format=auto`
       console.log(`[PrecisionExport] Filter chain: color grading (${colorGradingMethod}) -> caption overlay`)
     } else {
-      // Without color grading: just overlay captions
-      filterComplex = `movie=${captionFramesDir}/caption_%06d.png:loop=0,fps=${fps},format=rgba[captions];[0:v][captions]overlay=0:0:format=auto`
+      // Without color grading: just overlay captions from input 1
+      filterComplex = `[1:v]format=rgba[captions];[0:v][captions]overlay=0:0:format=auto`
     }
-    
+
     const ffmpegArgs: string[] = [
       '-i', options.sourceVideo,
+      // Add caption frames as second input (image sequence) - much faster than movie filter
+      '-framerate', String(fps),
+      '-i', `${captionFramesDir}/caption_%06d.png`,
       '-filter_complex', filterComplex,
     ]
     

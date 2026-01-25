@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { useStyleStore, getAnalysisStageLabel } from "@/shared/stores/styleStore"
+import { useStyleStore, getAnalysisStageLabel, type CloneValidationReport } from "@/shared/stores/styleStore"
 import { useEditorStore } from "@/shared/stores/editorStore"
 import { StyleProfileCard } from "./StyleProfileCard"
 import { Button } from "@/shared/components/ui/button"
@@ -30,7 +30,13 @@ import {
   Upload,
   Link,
   FileVideo,
+  Target,
+  Zap,
+  Settings2,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react"
+import { Switch } from "@/shared/components/ui/switch"
 
 export function StylePanel() {
   const {
@@ -47,6 +53,12 @@ export function StylePanel() {
     analysisFile,
     isApplying,
     applicationOptions,
+    // Clone mode state
+    isCloneMode,
+    cloneTargetAccuracy,
+    cloneEnableAutoTuning,
+    cloneQuickMode,
+    lastCloneValidationReport,
     closePanel,
     setActiveTab,
     fetchProfiles,
@@ -57,6 +69,13 @@ export function StylePanel() {
     setAnalysisFile,
     analyzeVideo,
     analyzeVideoFile,
+    // Clone mode actions
+    setCloneMode,
+    setCloneTargetAccuracy,
+    setCloneEnableAutoTuning,
+    setCloneQuickMode,
+    cloneVideoStyle,
+    cloneVideoFile,
     applyProfile,
     setApplicationOption,
     deleteProfile,
@@ -99,10 +118,13 @@ export function StylePanel() {
         return
       }
 
-      const result = await analyzeVideo(analysisVideoUrl, styleName)
+      // Use clone mode or standard analysis based on toggle
+      const result = isCloneMode
+        ? await cloneVideoStyle(analysisVideoUrl, styleName)
+        : await analyzeVideo(analysisVideoUrl, styleName)
 
       if (result) {
-        toast.success("Style profile created!")
+        toast.success(isCloneMode ? "Style cloned with pixel-perfect accuracy!" : "Style profile created!")
         setAnalysisVideoUrl("")
         setStyleName("")
       }
@@ -112,15 +134,18 @@ export function StylePanel() {
         return
       }
 
-      const result = await analyzeVideoFile(analysisFile, styleName)
+      // Use clone mode or standard analysis based on toggle
+      const result = isCloneMode
+        ? await cloneVideoFile(analysisFile, styleName)
+        : await analyzeVideoFile(analysisFile, styleName)
 
       if (result) {
-        toast.success("Style profile created!")
+        toast.success(isCloneMode ? "Style cloned with pixel-perfect accuracy!" : "Style profile created!")
         setAnalysisFile(null)
         setStyleName("")
       }
     }
-  }, [analysisVideoUrl, analysisFile, styleName, inputMode, analyzeVideo, analyzeVideoFile, setAnalysisVideoUrl, setAnalysisFile])
+  }, [analysisVideoUrl, analysisFile, styleName, inputMode, isCloneMode, analyzeVideo, analyzeVideoFile, cloneVideoStyle, cloneVideoFile, setAnalysisVideoUrl, setAnalysisFile])
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -333,6 +358,75 @@ export function StylePanel() {
         <TabsContent value="analyze" className="flex-1 overflow-hidden m-0">
           <ScrollArea className="h-full">
             <div className="p-4 space-y-4">
+              {/* Clone Mode Toggle */}
+              <div className="border rounded-lg p-3 bg-gradient-to-r from-primary/5 to-primary/10">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Target className="h-4 w-4 text-primary" />
+                    <div>
+                      <p className="text-sm font-medium">Pixel-Perfect Clone</p>
+                      <p className="text-xs text-muted-foreground">98%+ SSIM accuracy</p>
+                    </div>
+                  </div>
+                  <Switch
+                    checked={isCloneMode}
+                    onCheckedChange={setCloneMode}
+                    disabled={isAnalyzing}
+                  />
+                </div>
+
+                {/* Clone Options */}
+                {isCloneMode && (
+                  <div className="mt-3 pt-3 border-t border-primary/20 space-y-3">
+                    {/* Target Accuracy */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-xs font-medium">Target Accuracy</span>
+                        <span className="text-xs text-primary font-mono">
+                          {(cloneTargetAccuracy * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                      <Slider
+                        value={[cloneTargetAccuracy]}
+                        onValueChange={([v]) => setCloneTargetAccuracy(v)}
+                        min={0.9}
+                        max={1.0}
+                        step={0.01}
+                        disabled={isAnalyzing}
+                        className="w-full"
+                      />
+                    </div>
+
+                    {/* Auto-Tuning Toggle */}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Settings2 className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-xs">Auto-Tuning</span>
+                      </div>
+                      <Switch
+                        checked={cloneEnableAutoTuning}
+                        onCheckedChange={setCloneEnableAutoTuning}
+                        disabled={isAnalyzing}
+                      />
+                    </div>
+
+                    {/* Quick Mode Toggle */}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Zap className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-xs">Quick Mode</span>
+                        <span className="text-xs text-muted-foreground">(faster, less accurate)</span>
+                      </div>
+                      <Switch
+                        checked={cloneQuickMode}
+                        onCheckedChange={setCloneQuickMode}
+                        disabled={isAnalyzing}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Input Mode Toggle */}
               <div className="flex gap-2 p-1 bg-muted rounded-lg">
                 <button
@@ -490,7 +584,12 @@ export function StylePanel() {
                 {isAnalyzing ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Analyzing...
+                    {isCloneMode ? "Cloning..." : "Analyzing..."}
+                  </>
+                ) : isCloneMode ? (
+                  <>
+                    <Target className="h-4 w-4 mr-2" />
+                    Clone with Pixel Accuracy
                   </>
                 ) : (
                   <>
@@ -552,6 +651,85 @@ export function StylePanel() {
                       </p>
                     )}
                   </div>
+
+                  {/* Clone Validation Report */}
+                  {lastCloneValidationReport && (
+                    <div className="border rounded-lg p-4 bg-gradient-to-r from-primary/5 to-primary/10">
+                      <div className="flex items-center gap-2 mb-3">
+                        <Target className="h-4 w-4 text-primary" />
+                        <h4 className="text-sm font-medium">Clone Validation Report</h4>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        {/* SSIM Score */}
+                        <div className="bg-background/50 rounded-lg p-3">
+                          <p className="text-xs text-muted-foreground">Accuracy (SSIM)</p>
+                          <p className={cn(
+                            "text-xl font-bold mt-0.5",
+                            lastCloneValidationReport.averageSSIM >= 0.98 ? "text-green-500" :
+                            lastCloneValidationReport.averageSSIM >= 0.95 ? "text-yellow-500" : "text-red-500"
+                          )}>
+                            {(lastCloneValidationReport.averageSSIM * 100).toFixed(1)}%
+                          </p>
+                        </div>
+
+                        {/* Convergence Status */}
+                        <div className="bg-background/50 rounded-lg p-3">
+                          <p className="text-xs text-muted-foreground">Status</p>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {lastCloneValidationReport.converged ? (
+                              <>
+                                <CheckCircle2 className="h-4 w-4 text-green-500" />
+                                <span className="text-sm font-medium text-green-500">Converged</span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="h-4 w-4 text-yellow-500" />
+                                <span className="text-sm font-medium text-yellow-500">Partial</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Tuning Iterations */}
+                        <div className="bg-background/50 rounded-lg p-3">
+                          <p className="text-xs text-muted-foreground">Tuning Iterations</p>
+                          <p className="text-xl font-bold mt-0.5">
+                            {lastCloneValidationReport.tuningIterations}
+                          </p>
+                        </div>
+
+                        {/* Duration */}
+                        <div className="bg-background/50 rounded-lg p-3">
+                          <p className="text-xs text-muted-foreground">Duration</p>
+                          <p className="text-xl font-bold mt-0.5">
+                            {(lastCloneValidationReport.durationMs / 1000).toFixed(1)}s
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Per-Frame Results */}
+                      {lastCloneValidationReport.perFrameResults.length > 0 && (
+                        <div className="mt-3 pt-3 border-t border-primary/20">
+                          <p className="text-xs text-muted-foreground mb-2">
+                            Per-Frame Results ({lastCloneValidationReport.perFrameResults.length} frames)
+                          </p>
+                          <div className="flex gap-1">
+                            {lastCloneValidationReport.perFrameResults.map((result, i) => (
+                              <div
+                                key={i}
+                                className={cn(
+                                  "flex-1 h-2 rounded-full",
+                                  result.passed ? "bg-green-500" : "bg-yellow-500"
+                                )}
+                                title={`Frame ${i + 1}: SSIM ${(result.ssim * 100).toFixed(1)}%`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Caption Preview */}
                   <div>

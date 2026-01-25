@@ -287,13 +287,23 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       }
 
       // Get style and color grading
-      const effectiveCaptionStyle = getEffectiveCaptionStyle()
+      const baseStyle = getEffectiveCaptionStyle()
       const colorGrading = getColorGradingSettings()
 
       // Resolution mapping
       const resolution = options.resolution === '1080p'
         ? { width: 1080, height: 1920 }  // Portrait 9:16
         : { width: 720, height: 1280 }
+
+      // IMPORTANT: Ensure source video dimensions are set on the style for proper positioning
+      // If the style doesn't have source dimensions, use the export dimensions
+      // This ensures precision positioning works correctly even if style was extracted
+      // from a different resolution video
+      const effectiveCaptionStyle: ExtendedCaptionStyle = {
+        ...baseStyle,
+        sourceVideoWidth: baseStyle.sourceVideoWidth || resolution.width,
+        sourceVideoHeight: baseStyle.sourceVideoHeight || resolution.height,
+      }
 
       // Quality mapping
       const qualityMap = {

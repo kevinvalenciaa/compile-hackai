@@ -554,6 +554,10 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
         cursor: isDragging ? 'grabbing' : isResizing ? getResizeCursor(resizeHandle.current || '') : 'move',
         userSelect: 'none',
         zIndex: isInteracting ? 100 : 50,
+        // Ensure caption fits within preview - max 90% width with padding
+        maxWidth: '90%',
+        // Force single line display
+        whiteSpace: 'nowrap',
       }}
       onMouseDown={handleMouseDown}
       onMouseEnter={() => setIsHovered(true)}
@@ -682,6 +686,10 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
           paddingBottom: backgroundColor !== 'transparent' ? currentPaddingY : 0,
           transition: isInteracting ? 'none' : 'all 0.15s ease-out',
           boxShadow: isInteracting ? '0 4px 20px rgba(0,0,0,0.3)' : undefined,
+          // SINGLE LINE: Force text to stay on one line
+          whiteSpace: 'nowrap',
+          // Don't use overflow:hidden - it cuts off letters
+          // Let the container handle sizing instead
         }}
       >
         {captionPhrase.words.map((word, idx) => {
@@ -948,21 +956,25 @@ export function Preview() {
       filters.push(`saturate(${saturation.toFixed(2)})`)
     }
 
-    // Temperature: -100 to 100 - warm (orange) or cool (blue) using sepia + hue-rotate
+    // Temperature: -100 to 100 - warm (orange) or cool (blue)
+    // IMPORTANT: Do NOT use hue-rotate for cool temperatures as it shifts ALL colors
+    // including skin tones, making people look blue/green. Instead use subtle adjustments.
     if (colorGrading.temperature !== 0) {
       const temp = colorGrading.temperature * intensity
       if (temp > 0) {
-        // Warm - add sepia and slight orange hue
-        const sepiaAmount = (temp / 100) * 0.3
+        // Warm - add sepia for orange/yellow tint (much more subtle)
+        const sepiaAmount = (temp / 100) * 0.15
         filters.push(`sepia(${sepiaAmount.toFixed(2)})`)
-        filters.push(`hue-rotate(-10deg)`)
       } else {
-        // Cool - shift toward blue
-        const hueShift = (temp / 100) * 30 // -30 degrees toward blue
-        filters.push(`hue-rotate(${hueShift.toFixed(0)}deg)`)
-        // Slight desaturation for cool effect
-        const coolSat = 1 + (temp / 100) * 0.15
-        filters.push(`saturate(${coolSat.toFixed(2)})`)
+        // Cool - use brightness/contrast to simulate cooler tones
+        // DO NOT use hue-rotate as it breaks skin tones completely
+        // Instead, slightly reduce red warmth by decreasing saturation minimally
+        // and adding a very subtle brightness boost
+        const coolAmount = Math.abs(temp) / 100
+        const brightnessBoost = 1 + coolAmount * 0.03
+        const satReduction = 1 - coolAmount * 0.08
+        filters.push(`brightness(${brightnessBoost.toFixed(2)})`)
+        filters.push(`saturate(${satReduction.toFixed(2)})`)
       }
     }
 
@@ -1243,8 +1255,8 @@ export function Preview() {
     )
     if (currentIndex === -1) return null
 
-    // Get 2 words before and 2 words after for context (only non-deleted)
-    const CONTEXT_WORDS = 2
+    // Show only current word - single line at a time (no context words)
+    const CONTEXT_WORDS = 0
     const startIdx = Math.max(0, currentIndex - CONTEXT_WORDS)
     const endIdx = Math.min(activeWordElements.length - 1, currentIndex + CONTEXT_WORDS)
 
@@ -1423,27 +1435,57 @@ export function Preview() {
   }, [clips, clipUrls, currentClipInfo, preloadClipUrl])
 
   // Sync video time with playhead
+  // Only seek when NOT playing (scrubbing) or when drift is significant
   useEffect(() => {
     if (!videoRef.current || !currentClipInfo) return
 
     const clipTime = (playheadPosition - currentClipInfo.offset) / 1000
     const video = videoRef.current
+    const drift = Math.abs(video.currentTime - clipTime)
 
-    if (Math.abs(video.currentTime - clipTime) > 0.1) {
+    // During playback, only seek if drift is very large (>0.5s means we jumped)
+    // When paused (scrubbing), seek with smaller threshold
+    const threshold = isPlaying ? 0.5 : 0.1
+
+    if (drift > threshold) {
       video.currentTime = Math.max(0, clipTime)
+      // If playing, ensure we continue after seek
+      if (isPlaying && video.paused) {
+        video.play().catch(console.error)
+      }
     }
-  }, [playheadPosition, currentClipInfo])
+  }, [playheadPosition, currentClipInfo, isPlaying])
 
-  // Handle playback
+  // Handle playback - ensure video plays and audio is properly configured
   useEffect(() => {
     if (!videoRef.current) return
 
+    const video = videoRef.current
+
+    // Always sync volume and muted state
+    video.volume = isMuted ? 0 : volume
+    video.muted = isMuted
+
     if (isPlaying) {
-      videoRef.current.play().catch(console.error)
+      // Use a play promise to handle autoplay restrictions
+      const playPromise = video.play()
+      if (playPromise !== undefined) {
+        playPromise.catch((error) => {
+          // If autoplay is blocked, try playing muted first
+          if (error.name === 'NotAllowedError') {
+            console.warn('[Preview] Autoplay blocked, trying muted playback')
+            video.muted = true
+            setIsMuted(true)
+            video.play().catch(console.error)
+          } else {
+            console.error('[Preview] Play error:', error)
+          }
+        })
+      }
     } else {
-      videoRef.current.pause()
+      video.pause()
     }
-  }, [isPlaying, currentClipInfo?.url])
+  }, [isPlaying, currentClipInfo?.url, isMuted, volume])
 
   // Sync B-roll video with playhead
   useEffect(() => {
@@ -1482,7 +1524,8 @@ export function Preview() {
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current || !isPlaying || !currentClipInfo) return
 
-    const videoTime = videoRef.current.currentTime * 1000
+    const video = videoRef.current
+    const videoTime = video.currentTime * 1000
     const globalTime = currentClipInfo.offset + videoTime
 
     // Check if we've reached the end of all content
@@ -1508,24 +1551,28 @@ export function Preview() {
 
     // We've left the current segment - find the next one
     const nextSegment = getNextActiveSegment(globalTime)
-    
+
     if (nextSegment) {
       // Jump to the next active segment
       setPlayheadPosition(nextSegment.startMs)
-      
+
       // Seek video to the correct position in the next segment's clip
       const nextClip = getClipAtTime(nextSegment.startMs)
-      if (nextClip && videoRef.current) {
+      if (nextClip && video) {
         let newOffset = 0
         for (const c of clips) {
           if (c.clip.id === nextClip.clip.id) break
           newOffset += c.clip.duration_ms || 0
         }
         const newVideoTime = (nextSegment.startMs - newOffset) / 1000
-        
+
         // Only seek if we need to jump to a different position
-        if (Math.abs(videoRef.current.currentTime - newVideoTime) > 0.1) {
-          videoRef.current.currentTime = newVideoTime
+        if (Math.abs(video.currentTime - newVideoTime) > 0.1) {
+          video.currentTime = newVideoTime
+          // Resume playback after seeking (seeking can pause the video)
+          if (isPlaying && video.paused) {
+            video.play().catch(console.error)
+          }
         }
       }
     } else {
@@ -1534,6 +1581,17 @@ export function Preview() {
       setPlayheadPosition(activeSegments[0]?.startMs ?? 0)
     }
   }, [isPlaying, currentClipInfo, activeSegments, getActiveSegmentAt, getNextActiveSegment, getClipAtTime, clips, setIsPlaying, setPlayheadPosition])
+
+  // Handle video seeking completed - ensure playback resumes
+  const handleSeeked = useCallback(() => {
+    if (!videoRef.current || !isPlaying) return
+
+    const video = videoRef.current
+    // If we should be playing but the video is paused, resume playback
+    if (video.paused && isPlaying) {
+      video.play().catch(console.error)
+    }
+  }, [isPlaying])
 
   // Handle clip ended
   const handleEnded = useCallback(() => {
@@ -1651,8 +1709,30 @@ export function Preview() {
     setIsMuted(newVolume === 0)
     if (videoRef.current) {
       videoRef.current.volume = newVolume
+      videoRef.current.muted = newVolume === 0
     }
   }
+
+  // Ensure video stays in sync with playback state
+  // This catches cases where the video might pause unexpectedly
+  useEffect(() => {
+    if (!videoRef.current) return
+
+    const video = videoRef.current
+    const checkPlaybackState = () => {
+      if (isPlaying && video.paused && !video.ended && video.readyState >= 2) {
+        // Video should be playing but is paused - resume
+        video.play().catch(console.error)
+      }
+    }
+
+    // Check periodically during playback
+    const interval = isPlaying ? setInterval(checkPlaybackState, 500) : null
+
+    return () => {
+      if (interval) clearInterval(interval)
+    }
+  }, [isPlaying])
 
   const toggleMute = () => {
     if (videoRef.current) {
@@ -1703,6 +1783,7 @@ export function Preview() {
               style={{ filter: colorGradingFilter }}
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
+              onSeeked={handleSeeked}
               onLoadStart={() => {
                 setIsVideoLoading(true)
                 setVideoError(null)
@@ -1710,6 +1791,15 @@ export function Preview() {
               onCanPlay={() => {
                 setIsVideoLoading(false)
                 setVideoReady(true)
+                // Ensure volume is set when video can play
+                if (videoRef.current) {
+                  videoRef.current.volume = isMuted ? 0 : volume
+                  videoRef.current.muted = isMuted
+                }
+                // If we should be playing, start playback
+                if (isPlaying && videoRef.current?.paused) {
+                  videoRef.current.play().catch(console.error)
+                }
               }}
               onError={(e) => {
                 setIsVideoLoading(false)

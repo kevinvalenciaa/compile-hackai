@@ -10,16 +10,11 @@
  * 3. Send frame + title to Nano Banana Pro to generate thumbnail with proper layering
  */
 
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
 import {
   isGeminiConfigured,
   generateThumbnailWithNanoBanana,
 } from '@/server/integrations/gemini'
-
-// Initialize Anthropic client
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 // ============================================================================
 // TYPES
@@ -90,7 +85,7 @@ export async function generateTitleFromTranscript(
   const { maxWords = 4, style = 'hook' } = options
 
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 256,
       messages: [

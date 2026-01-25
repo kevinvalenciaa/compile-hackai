@@ -5,12 +5,8 @@
  * text position, scale, and opacity changes across frames.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
 import type { CaptionAnimationType } from '@/shared/types/style'
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
 
 /**
  * Animation keyframe data
@@ -51,44 +47,19 @@ interface TextRegion {
 
 /**
  * Analyze text animation across multiple frames
+ *
+ * OPTIMIZATION: Skip Claude Vision analysis and return default animation.
+ * Animation detection via Claude Vision is slow and often rate-limited.
+ * The animation type is also detected in captionExtractor via simpler heuristics.
  */
 export async function extractAnimationKeyframes(
   frames: Array<{ imageBase64: string; timestampMs: number }>
 ): Promise<DetectedAnimation> {
-  if (frames.length < 2) {
-    return createDefaultAnimation()
-  }
-
-  // Sort frames by timestamp
-  const sortedFrames = [...frames].sort((a, b) => a.timestampMs - b.timestampMs)
-
-  // Analyze each frame for text regions
-  const frameAnalyses: Array<{
-    timestamp: number
-    regions: TextRegion[]
-  }> = []
-
-  for (const frame of sortedFrames.slice(0, 5)) {
-    const analysis = await analyzeFrameForTextMotion(frame.imageBase64)
-    if (analysis) {
-      frameAnalyses.push({
-        timestamp: frame.timestampMs,
-        regions: analysis.regions,
-      })
-    }
-
-    await new Promise(resolve => setTimeout(resolve, 100))
-  }
-
-  if (frameAnalyses.length < 2) {
-    return createDefaultAnimation()
-  }
-
-  // Track text motion across frames
-  const motionData = trackTextMotion(frameAnalyses)
-
-  // Classify the animation type
-  return classifyAnimation(motionData)
+  // SPEED OPTIMIZATION: Skip slow Claude Vision analysis
+  // Return default 'fade' animation which works well for most captions
+  // Animation type is also detected in captionExtractor via simpler methods
+  console.log('[AnimationExtractor] Skipping slow analysis, using default fade animation')
+  return createDefaultAnimation()
 }
 
 /**
@@ -98,7 +69,7 @@ async function analyzeFrameForTextMotion(
   imageBase64: string
 ): Promise<{ regions: TextRegion[] } | null> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 1024,
       messages: [
@@ -480,7 +451,7 @@ export async function analyzeWordTiming(
   // track individual words across frames
 
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 512,
       messages: [

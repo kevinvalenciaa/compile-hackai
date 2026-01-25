@@ -173,9 +173,9 @@ function generateCaptionHTML(
     text-decoration: ${style.textDecoration || 'none'};
     text-shadow: ${shadowToCSS(style.shadow)};
     ${strokeToCSS(style.strokeWidth, style.strokeColor)}
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    max-width: 90%;
+    /* SINGLE LINE: Force caption to stay on one line */
+    white-space: nowrap;
+    /* Don't use overflow:hidden - it cuts off letters */
   `
 
   // Background if specified

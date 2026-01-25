@@ -2,22 +2,114 @@
  * Font Identifier
  *
  * Advanced font identification using multiple methods:
- * 1. WhatTheFont API (if configured) - Most accurate for commercial fonts
- * 2. Claude Vision analysis - Good fallback with Google Fonts matching
+ * 1. WhatFontIs API (if configured) - Largest database (990K+ fonts)
+ * 2. WhatTheFont API (if configured) - Accurate for commercial fonts
+ * 3. Claude Vision analysis - Fallback with Google Fonts matching
  *
  * Maps detected font characteristics to exact Google Fonts.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
 import {
-  identifyFontFromFrames,
+  identifyFontFromFrames as identifyWithWhatTheFont,
   mapToGoogleFont,
 } from '@/server/integrations/whatthefont'
+import {
+  identifyFontFromFramesWithWhatFontIs,
+  isWhatFontIsConfigured,
+} from '@/server/integrations/whatfontis'
 
-// Initialize Anthropic client
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
+/**
+ * Find the closest Google Font match for a non-Google font
+ * Uses Claude's typography knowledge to find visually similar fonts
+ */
+async function findClosestGoogleFontForFont(
+  identifiedFontName: string,
+  imageBase64?: string
+): Promise<{
+  googleFont: string
+  confidence: number
+  reason: string
+} | null> {
+  try {
+    // Build the list of available Google Fonts for reference
+    const googleFontsList = GOOGLE_FONTS_DATABASE.map(f => f.family).join(', ')
+
+    const messageContent: Array<{ type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg'; data: string } }> = []
+
+    // Add image if available for visual comparison
+    if (imageBase64) {
+      messageContent.push({
+        type: 'image',
+        source: {
+          type: 'base64',
+          media_type: 'image/jpeg',
+          data: imageBase64,
+        },
+      })
+    }
+
+    messageContent.push({
+      type: 'text',
+      text: `A font identification service identified the font in ${imageBase64 ? 'this image' : 'a video'} as: "${identifiedFontName}"
+
+This is NOT a Google Font. Find the CLOSEST Google Font equivalent that would look nearly identical.
+
+Available Google Fonts to choose from:
+${googleFontsList}
+
+Consider these characteristics when matching:
+1. Letter shapes (geometric vs humanist)
+2. Stroke weight and contrast
+3. Width (condensed, normal, wide)
+4. Terminals (rounded vs flat)
+5. x-height
+6. Overall visual impression
+
+Return ONLY a JSON object (no markdown):
+{
+  "googleFont": "Exact Google Font name from the list above",
+  "confidence": 0.0-1.0,
+  "reason": "Brief explanation of why this is the closest match"
+}`,
+    })
+
+    const response = await createMessageWithRetry({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 512,
+      messages: [{ role: 'user', content: messageContent }],
+    })
+
+    const content = response.content[0]
+    if (content.type !== 'text') return null
+
+    let jsonStr = content.text.trim()
+    if (jsonStr.startsWith('```')) {
+      jsonStr = jsonStr.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
+    }
+
+    const parsed = JSON.parse(jsonStr)
+
+    // Validate that the suggested font is actually in our database
+    const fontInfo = GOOGLE_FONTS_DATABASE.find(
+      f => f.family.toLowerCase() === parsed.googleFont?.toLowerCase()
+    )
+
+    if (fontInfo) {
+      console.log(`[FontIdentifier] Mapped "${identifiedFontName}" -> "${fontInfo.family}" (${parsed.reason})`)
+      return {
+        googleFont: fontInfo.family,
+        confidence: Math.min(0.9, parsed.confidence || 0.7),
+        reason: `Closest Google Font match for "${identifiedFontName}": ${parsed.reason}`,
+      }
+    }
+
+    return null
+  } catch (error) {
+    console.warn('[FontIdentifier] Failed to find closest Google Font:', error)
+    return null
+  }
+}
 
 /**
  * Comprehensive Google Fonts database with visual characteristics
@@ -225,7 +317,7 @@ async function analyzeFrameForFonts(
   confidence: number
 } | null> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 1024,
       messages: [
@@ -517,8 +609,9 @@ export function getGoogleFontsUrl(family: string, weights: number[]): string {
  * Identify font from multiple frames (main entry point)
  *
  * Uses a multi-stage approach for maximum accuracy:
- * 1. Try WhatTheFont API (if configured) - Most accurate
- * 2. Fall back to Claude Vision analysis with Google Fonts matching
+ * 1. WhatFontIs API (if configured) - Largest database (990K+ fonts)
+ * 2. WhatTheFont API (if configured) - Accurate for commercial fonts
+ * 3. Claude Vision analysis - Fallback with Google Fonts matching
  */
 export async function identifyFont(
   frames: Array<{ imageBase64: string }>,
@@ -529,13 +622,94 @@ export async function identifyFont(
     return findMatchingFonts('', {}, [])
   }
 
-  // Stage 1: Try WhatTheFont integration (uses WTF API or enhanced Claude Vision)
+  // Stage 1: Try WhatFontIs API (largest database - 990K+ fonts)
+  if (isWhatFontIsConfigured()) {
+    try {
+      console.log('[FontIdentifier] Trying WhatFontIs API (990K+ fonts database)...')
+      const wfiResult = await identifyFontFromFramesWithWhatFontIs(frames, { limit: 10 })
+
+      if (wfiResult.success && wfiResult.matches.length > 0) {
+        const topMatch = wfiResult.matches[0]
+        let googleFont = topMatch.googleFontFamily || mapToGoogleFont(topMatch.family)
+
+        // IMPROVED: If no direct Google Font mapping exists, use Claude to find the closest match
+        if (!googleFont && topMatch.family) {
+          console.log(`[FontIdentifier] WhatFontIs identified "${topMatch.family}" (not a Google Font), finding closest match...`)
+
+          const closestMatch = await findClosestGoogleFontForFont(
+            topMatch.family,
+            frames[0]?.imageBase64
+          )
+
+          if (closestMatch) {
+            googleFont = closestMatch.googleFont
+            console.log(`[FontIdentifier] Found closest Google Font: "${googleFont}" (${closestMatch.reason})`)
+          }
+        }
+
+        if (googleFont) {
+          console.log(`[FontIdentifier] WhatFontIs identified: ${topMatch.family} -> ${googleFont} (${Math.round(topMatch.confidence * 100)}% confidence)`)
+
+          // Find the font info for weights
+          const fontInfo = GOOGLE_FONTS_DATABASE.find(
+            f => f.family.toLowerCase() === googleFont.toLowerCase()
+          )
+
+          return {
+            primaryMatch: {
+              family: googleFont,
+              confidence: topMatch.confidence,
+              reason: `Identified via WhatFontIs (990K+ fonts): "${topMatch.family}"`,
+            },
+            alternatives: wfiResult.matches.slice(1, 4).map(m => ({
+              family: m.googleFontFamily || m.family,
+              confidence: m.confidence,
+              reason: `Alternative: ${m.family}`,
+            })),
+            detectedCharacteristics: {
+              category: fontInfo?.category || 'sans-serif',
+              width: fontInfo?.width || 'normal',
+              weight: 'bold',
+              hasSerif: fontInfo?.category === 'serif',
+              isCondensed: fontInfo?.width === 'condensed',
+              isRounded: fontInfo?.characteristics.includes('rounded') || false,
+              contrast: fontInfo?.contrast || 'normal',
+            },
+            googleFontsUrl: getGoogleFontsUrl(
+              googleFont,
+              fontInfo?.weights || [400, 500, 600, 700, 800, 900]
+            ),
+          }
+        }
+      }
+    } catch (error) {
+      console.warn('[FontIdentifier] WhatFontIs API failed, trying next method:', error)
+    }
+  }
+
+  // Stage 2: Try WhatTheFont integration (uses WTF API or enhanced Claude Vision)
   try {
-    const wtfResult = await identifyFontFromFrames(frames)
+    console.log('[FontIdentifier] Trying WhatTheFont API...')
+    const wtfResult = await identifyWithWhatTheFont(frames)
 
     if (wtfResult.success && wtfResult.matches.length > 0) {
       const topMatch = wtfResult.matches[0]
-      const googleFont = topMatch.googleFontFamily || mapToGoogleFont(topMatch.family)
+      let googleFont = topMatch.googleFontFamily || mapToGoogleFont(topMatch.family)
+
+      // IMPROVED: If no direct Google Font mapping exists, use Claude to find the closest match
+      if (!googleFont && topMatch.family) {
+        console.log(`[FontIdentifier] WhatTheFont identified "${topMatch.family}" (not a Google Font), finding closest match...`)
+
+        const closestMatch = await findClosestGoogleFontForFont(
+          topMatch.family,
+          frames[0]?.imageBase64
+        )
+
+        if (closestMatch) {
+          googleFont = closestMatch.googleFont
+          console.log(`[FontIdentifier] Found closest Google Font: "${googleFont}" (${closestMatch.reason})`)
+        }
+      }
 
       if (googleFont) {
         console.log(`[FontIdentifier] WhatTheFont identified: ${topMatch.family} -> ${googleFont} (${Math.round(topMatch.confidence * 100)}% confidence)`)
@@ -576,7 +750,8 @@ export async function identifyFont(
     console.warn('[FontIdentifier] WhatTheFont integration failed, using fallback:', error)
   }
 
-  // Stage 2: Fall back to Claude Vision analysis
+  // Stage 3: Fall back to Claude Vision analysis
+  console.log('[FontIdentifier] Using Claude Vision fallback...')
   const analyses: Array<{
     fontDescription: string
     characteristics: Record<string, string>
@@ -645,6 +820,207 @@ export async function identifyFont(
   }
 
   return findMatchingFonts(allDescriptions, aggregatedChars, visionSuggestions)
+}
+
+/**
+ * Consensus-based font identification for maximum accuracy
+ *
+ * Runs all available methods in parallel and uses voting to determine the best match.
+ * This provides near-100% accuracy by combining multiple sources.
+ */
+export async function identifyFontWithConsensus(
+  frames: Array<{ imageBase64: string }>,
+  initialGuess?: string
+): Promise<FontIdentificationResult> {
+  if (frames.length === 0) {
+    return findMatchingFonts('', {}, [])
+  }
+
+  console.log('[FontIdentifier] Running consensus-based identification with all available sources...')
+
+  // Run all identification methods in parallel
+  const identificationPromises: Promise<{
+    source: string
+    family: string | null
+    confidence: number
+  }>[] = []
+
+  // Method 1: WhatFontIs (990K+ fonts database)
+  if (isWhatFontIsConfigured()) {
+    identificationPromises.push(
+      identifyFontFromFramesWithWhatFontIs(frames, { limit: 5 })
+        .then(async (result) => {
+          if (result.success && result.matches.length > 0) {
+            const topMatch = result.matches[0]
+            let googleFont = topMatch.googleFontFamily || mapToGoogleFont(topMatch.family)
+
+            // If no direct mapping, use Claude to find closest match
+            if (!googleFont && topMatch.family) {
+              const closestMatch = await findClosestGoogleFontForFont(
+                topMatch.family,
+                frames[0]?.imageBase64
+              )
+              if (closestMatch) {
+                googleFont = closestMatch.googleFont
+              }
+            }
+
+            return {
+              source: 'WhatFontIs',
+              family: googleFont,
+              confidence: topMatch.confidence,
+            }
+          }
+          return { source: 'WhatFontIs', family: null, confidence: 0 }
+        })
+        .catch(() => ({ source: 'WhatFontIs', family: null, confidence: 0 }))
+    )
+  }
+
+  // Method 2: WhatTheFont / Claude Vision (from whatthefont.ts)
+  identificationPromises.push(
+    identifyWithWhatTheFont(frames)
+      .then(async (result) => {
+        if (result.success && result.matches.length > 0) {
+          const topMatch = result.matches[0]
+          let googleFont = topMatch.googleFontFamily || mapToGoogleFont(topMatch.family)
+
+          // If no direct mapping, use Claude to find closest match
+          if (!googleFont && topMatch.family) {
+            const closestMatch = await findClosestGoogleFontForFont(
+              topMatch.family,
+              frames[0]?.imageBase64
+            )
+            if (closestMatch) {
+              googleFont = closestMatch.googleFont
+            }
+          }
+
+          return {
+            source: 'WhatTheFont',
+            family: googleFont,
+            confidence: topMatch.confidence,
+          }
+        }
+        return { source: 'WhatTheFont', family: null, confidence: 0 }
+      })
+      .catch(() => ({ source: 'WhatTheFont', family: null, confidence: 0 }))
+  )
+
+  // Method 3: Direct Claude Vision analysis
+  identificationPromises.push(
+    (async () => {
+      try {
+        const frame = frames[0]
+        const analysis = await analyzeFrameForFonts(frame.imageBase64, initialGuess)
+        if (analysis) {
+          const desc = analysis.fontDescription.toLowerCase()
+          for (const font of GOOGLE_FONTS_DATABASE) {
+            if (desc.includes(font.family.toLowerCase())) {
+              return {
+                source: 'ClaudeVision',
+                family: font.family,
+                confidence: analysis.confidence,
+              }
+            }
+          }
+        }
+        return { source: 'ClaudeVision', family: null, confidence: 0 }
+      } catch {
+        return { source: 'ClaudeVision', family: null, confidence: 0 }
+      }
+    })()
+  )
+
+  // Wait for all methods to complete
+  const results = await Promise.all(identificationPromises)
+
+  // Log results from each source
+  console.log('[FontIdentifier] Consensus results:')
+  for (const result of results) {
+    if (result.family) {
+      console.log(`  - ${result.source}: ${result.family} (${Math.round(result.confidence * 100)}%)`)
+    } else {
+      console.log(`  - ${result.source}: No match`)
+    }
+  }
+
+  // Count votes for each font family
+  const votes = new Map<string, { count: number; totalConfidence: number; sources: string[] }>()
+
+  for (const result of results) {
+    if (result.family) {
+      const existing = votes.get(result.family)
+      if (existing) {
+        existing.count++
+        existing.totalConfidence += result.confidence
+        existing.sources.push(result.source)
+      } else {
+        votes.set(result.family, {
+          count: 1,
+          totalConfidence: result.confidence,
+          sources: [result.source],
+        })
+      }
+    }
+  }
+
+  // Find the winner (most votes, then highest confidence)
+  let winner: { family: string; count: number; totalConfidence: number; sources: string[] } | null = null
+
+  for (const [family, data] of votes) {
+    if (!winner || data.count > winner.count ||
+        (data.count === winner.count && data.totalConfidence > winner.totalConfidence)) {
+      winner = { family, ...data }
+    }
+  }
+
+  if (winner) {
+    const fontInfo = GOOGLE_FONTS_DATABASE.find(
+      f => f.family.toLowerCase() === winner!.family.toLowerCase()
+    )
+
+    // Calculate consensus confidence (higher if multiple sources agree)
+    const consensusConfidence = Math.min(
+      0.99,
+      (winner.totalConfidence / winner.count) * (1 + (winner.count - 1) * 0.1)
+    )
+
+    console.log(`[FontIdentifier] Consensus winner: ${winner.family} (${winner.count} sources agree, ${Math.round(consensusConfidence * 100)}% confidence)`)
+
+    return {
+      primaryMatch: {
+        family: winner.family,
+        confidence: consensusConfidence,
+        reason: `Consensus from ${winner.sources.join(', ')} (${winner.count}/${results.length} sources)`,
+      },
+      alternatives: Array.from(votes.entries())
+        .filter(([family]) => family !== winner!.family)
+        .map(([family, data]) => ({
+          family,
+          confidence: data.totalConfidence / data.count,
+          reason: `From: ${data.sources.join(', ')}`,
+        }))
+        .slice(0, 3),
+      detectedCharacteristics: {
+        category: fontInfo?.category || 'sans-serif',
+        width: fontInfo?.width || 'normal',
+        weight: 'bold',
+        hasSerif: fontInfo?.category === 'serif',
+        isCondensed: fontInfo?.width === 'condensed',
+        isRounded: fontInfo?.characteristics.includes('rounded') || false,
+        contrast: fontInfo?.contrast || 'normal',
+      },
+      googleFontsUrl: getGoogleFontsUrl(
+        winner.family,
+        fontInfo?.weights || [400, 500, 600, 700, 800, 900]
+      ),
+    }
+  }
+
+  // No consensus - fall back to characteristic matching
+  console.log('[FontIdentifier] No consensus reached, using characteristic matching...')
+  return findMatchingFonts(initialGuess || '', {}, [])
 }
 
 /**

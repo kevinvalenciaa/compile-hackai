@@ -8,12 +8,7 @@
  * The Claude Vision method works great without any additional API keys.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
-
-// Initialize Anthropic for fallback visual analysis
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-})
+import { createMessageWithRetry } from '@/server/integrations/anthropic'
 
 /**
  * Font match result from identification service
@@ -215,6 +210,93 @@ const GOOGLE_FONTS_EQUIVALENTS: Record<string, string> = {
   'circular': 'Nunito',
   'graphik': 'DM Sans',
   'apercu': 'Work Sans',
+
+  // === ADDITIONAL COMMERCIAL/INDIE FONTS TO GOOGLE EQUIVALENTS ===
+  // Display fonts commonly found in social media videos
+  'dog days': 'Chewy',
+  'dog days caps': 'Chewy', // Playful, rounded display font
+  'dog days regular': 'Chewy',
+  'lemon milk': 'Comfortaa',
+  'lemon milk bold': 'Comfortaa',
+  'glacial indifference': 'Raleway',
+  'glacial': 'Raleway',
+  'azonix': 'Exo 2',
+  'nexa': 'Montserrat',
+  'nexa bold': 'Montserrat',
+  'nexa light': 'Montserrat',
+  'kollektif': 'Space Grotesk',
+  'kollektif bold': 'Space Grotesk',
+  'hero': 'Bebas Neue',
+  'hero light': 'Oswald',
+  'big noodle titling': 'Oswald',
+  'big noodle': 'Oswald',
+  'bignoodletitling': 'Oswald',
+  'lovelo': 'Quicksand',
+  'lovelo black': 'Quicksand',
+  'code pro': 'Montserrat',
+  'code bold': 'Montserrat',
+  'ailerons': 'Exo 2',
+  'north': 'Bebas Neue',
+  'mohave': 'Barlow Condensed',
+  'gidole': 'Open Sans',
+  'cocogoose': 'Nunito',
+  'cocogoose pro': 'Nunito',
+  'hk grotesk': 'Work Sans',
+  'aileron': 'Inter',
+  'aileron bold': 'Inter',
+  'butler': 'Playfair Display',
+  'butler bold': 'Playfair Display',
+  'league spartan': 'Montserrat',
+  'leaguespartan': 'Montserrat',
+  'made tommy': 'Nunito Sans',
+  'tommy': 'Nunito Sans',
+  'made outer sans': 'Space Grotesk',
+  'coolvetica': 'Raleway',
+  'coolvetica rg': 'Raleway',
+  'gilroy': 'Poppins',
+  'gilroy bold': 'Poppins',
+  'gilroy black': 'Poppins',
+  'gilroy light': 'Poppins',
+  'product sans': 'Poppins',
+  'product sans bold': 'Poppins',
+  'google sans': 'Poppins',
+  'google sans bold': 'Poppins',
+  'neue plak': 'DM Sans',
+  'neue plak bold': 'DM Sans',
+  'stolzl': 'Space Grotesk',
+  'stolzl bold': 'Space Grotesk',
+  'tt commons': 'Inter',
+  'tt commons bold': 'Inter',
+  'eurostile': 'Exo 2',
+  'eurostile bold': 'Exo 2',
+  'euclid': 'DM Sans',
+  'euclid circular': 'DM Sans',
+  'sofia pro': 'Nunito',
+  'sofia pro bold': 'Nunito',
+  'cerebri sans': 'Plus Jakarta Sans',
+  'cerebri': 'Plus Jakarta Sans',
+  'tt norms': 'Inter',
+  'tt norms pro': 'Inter',
+  'acumin': 'Source Sans Pro',
+  'acumin pro': 'Source Sans Pro',
+  'neue montreal': 'Work Sans',
+  'montreal': 'Work Sans',
+  'axiforma': 'Nunito',
+  'axiforma bold': 'Nunito',
+  'walsheim': 'Rubik',
+  'gt walsheim': 'Rubik',
+  'suisse': 'Inter',
+  'suisse intl': 'Inter',
+  'halyard': 'Work Sans',
+  'halyard display': 'Work Sans',
+  'greycliff': 'Nunito Sans',
+  'greycliff cf': 'Nunito Sans',
+  'visby': 'Nunito',
+  'visby cf': 'Nunito',
+  'basis grotesque': 'Work Sans',
+  'basis': 'Work Sans',
+  'founder grotesk': 'DM Sans',
+  'founders grotesk': 'DM Sans',
 }
 
 /**
@@ -308,7 +390,7 @@ async function analyzeWithClaudeVision(
   imageBase64: string
 ): Promise<FontMatch[]> {
   try {
-    const response = await anthropic.messages.create({
+    const response = await createMessageWithRetry({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 2048,
       messages: [

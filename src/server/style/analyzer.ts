@@ -273,12 +273,17 @@ export async function analyzeVideoStyle(
       }
 
       // PRODUCTION GRADE: Enhanced font identification with multiple sources
-      // Priority: Enhanced font analysis > Typography analysis > Caption extractor
-      if (enhancedFontResult && enhancedFontResult.primary.confidence > 0.5) {
+      // CRITICAL: Pixel-verified fonts take absolute priority over AI guesses
+      if (enhancedFontResult && enhancedFontResult.primary.source === 'pixel_verified') {
+        // Pixel verification is the most accurate - always use it
+        console.log(`[Enhanced Font] PIXEL-VERIFIED: ${enhancedFontResult.primary.family} (${Math.round(enhancedFontResult.primary.confidence * 100)}% confidence)`)
+        captionStyle.fontFamily = enhancedFontResult.primary.family
+        if (enhancedFontResult.characteristics.weight) {
+          captionStyle.fontWeight = enhancedFontResult.characteristics.weight
+        }
+      } else if (enhancedFontResult && enhancedFontResult.primary.confidence > 0.5) {
         console.log(`[Enhanced Font] ${enhancedFontResult.primary.family} (${Math.round(enhancedFontResult.primary.confidence * 100)}% confidence via ${enhancedFontResult.primary.source})`)
         captionStyle.fontFamily = enhancedFontResult.primary.family
-        
-        // Also apply detected weight from pixel analysis
         if (enhancedFontResult.characteristics.weight) {
           captionStyle.fontWeight = enhancedFontResult.characteristics.weight
         }
@@ -608,7 +613,15 @@ export async function analyzeVideoStyleFromBlob(
       }
 
       // PRODUCTION GRADE: Enhanced font identification with multiple sources
-      if (enhancedFontResultBlob && enhancedFontResultBlob.primary.confidence > 0.5) {
+      // CRITICAL: Pixel-verified fonts take absolute priority over AI guesses
+      if (enhancedFontResultBlob && enhancedFontResultBlob.primary.source === 'pixel_verified') {
+        // Pixel verification is the most accurate - always use it
+        console.log(`[Enhanced Font] PIXEL-VERIFIED: ${enhancedFontResultBlob.primary.family} (${Math.round(enhancedFontResultBlob.primary.confidence * 100)}% confidence)`)
+        captionStyle.fontFamily = enhancedFontResultBlob.primary.family
+        if (enhancedFontResultBlob.characteristics.weight) {
+          captionStyle.fontWeight = enhancedFontResultBlob.characteristics.weight
+        }
+      } else if (enhancedFontResultBlob && enhancedFontResultBlob.primary.confidence > 0.5) {
         console.log(`[Enhanced Font] ${enhancedFontResultBlob.primary.family} (${Math.round(enhancedFontResultBlob.primary.confidence * 100)}% confidence via ${enhancedFontResultBlob.primary.source})`)
         captionStyle.fontFamily = enhancedFontResultBlob.primary.family
         if (enhancedFontResultBlob.characteristics.weight) {
