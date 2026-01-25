@@ -254,14 +254,25 @@ export async function renderCaptionFrame(
       deviceScaleFactor: 1,
     })
 
-    // Generate and load HTML
+    // Generate and load HTML - use domcontentloaded for faster, more reliable loading
     const html = generateCaptionHTML(caption, config)
-    await page.setContent(html, { waitUntil: 'networkidle0' })
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 })
 
-    // Wait for fonts to load
-    await page.evaluate(async () => {
-      await document.fonts.ready
-    })
+    // Wait for fonts to load with timeout
+    try {
+      await page.evaluate(async () => {
+        const fontTimeout = new Promise((_, reject) => 
+          setTimeout(() => reject(new Error('Font timeout')), 5000)
+        )
+        try {
+          await Promise.race([document.fonts.ready, fontTimeout])
+        } catch {
+          // Font didn't load in time, proceed with fallback
+        }
+      })
+    } catch {
+      // Ignore font loading errors
+    }
 
     // Small delay to ensure rendering is complete
     await new Promise(resolve => setTimeout(resolve, 100))
@@ -315,10 +326,17 @@ export async function renderCaptionFrames(
 
       if (activeCaption) {
         const html = generateCaptionHTML(activeCaption, config)
-        await page.setContent(html, { waitUntil: 'networkidle0' })
-        await page.evaluate(async () => {
-          await document.fonts.ready
-        })
+        await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 10000 })
+        try {
+          await page.evaluate(async () => {
+            const fontTimeout = new Promise((_, reject) => 
+              setTimeout(() => reject(new Error('Font timeout')), 3000)
+            )
+            try {
+              await Promise.race([document.fonts.ready, fontTimeout])
+            } catch { /* ignore */ }
+          })
+        } catch { /* ignore */ }
 
         const pngBuffer = await page.screenshot({
           type: 'png',
@@ -394,10 +412,17 @@ export async function renderCaptionFramesForRange(
         // Only re-render if caption changed (optimization)
         if (activeCaption.text !== lastCaptionText) {
           const html = generateCaptionHTML(activeCaption, config)
-          await page.setContent(html, { waitUntil: 'networkidle0' })
-          await page.evaluate(async () => {
-            await document.fonts.ready
-          })
+          await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 10000 })
+          try {
+            await page.evaluate(async () => {
+              const fontTimeout = new Promise((_, reject) => 
+                setTimeout(() => reject(new Error('Font timeout')), 3000)
+              )
+              try {
+                await Promise.race([document.fonts.ready, fontTimeout])
+              } catch { /* ignore */ }
+            })
+          } catch { /* ignore */ }
           lastCaptionText = activeCaption.text
         }
 
@@ -492,10 +517,17 @@ export async function batchRenderCaptionsToFiles(
         // Only re-render if caption changed
         if (activeCaption.text !== lastCaptionText) {
           const html = generateCaptionHTML(activeCaption, config)
-          await page.setContent(html, { waitUntil: 'networkidle0' })
-          await page.evaluate(async () => {
-            await document.fonts.ready
-          })
+          await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 10000 })
+          try {
+            await page.evaluate(async () => {
+              const fontTimeout = new Promise((_, reject) => 
+                setTimeout(() => reject(new Error('Font timeout')), 3000)
+              )
+              try {
+                await Promise.race([document.fonts.ready, fontTimeout])
+              } catch { /* ignore */ }
+            })
+          } catch { /* ignore */ }
           lastCaptionText = activeCaption.text
         }
 

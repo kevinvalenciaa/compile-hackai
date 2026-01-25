@@ -106,3 +106,16 @@ export {
   verifyFontMatch,
   type FontIdentificationResult,
 } from './enhancedFontAnalyzer'
+
+// Pixel-level font verification (95%+ accuracy)
+export {
+  verifyFonts,
+  enhanceFontIdentification,
+  identifyFontWithVerification,
+  extractTextFromFrame,
+  closeFontVerificationBrowser,
+  type FontCandidate,
+  type VerifiedFont,
+  type FontVerificationResult,
+  type FontVerificationOptions,
+} from './fontVerification'

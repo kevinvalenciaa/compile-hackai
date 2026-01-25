@@ -219,3 +219,81 @@ export async function getVideoDurationFromBlobServer(blob: Blob): Promise<number
   const buffer = Buffer.from(arrayBuffer)
   return getVideoDurationFromBuffer(buffer)
 }
+
+/**
+ * Extract a single frame from a video URL (server-side)
+ * Used for thumbnail generation and similar server-side tasks
+ */
+export async function extractFrameFromUrl(
+  videoUrl: string,
+  timestampMs: number = 0,
+  options: Omit<FrameExtractionOptions, 'frameCount'> = {}
+): Promise<ExtractedFrame> {
+  const opts = { 
+    quality: options.quality ?? 2,
+    maxWidth: options.maxWidth ?? 1080,
+    maxHeight: options.maxHeight ?? 1920,
+  }
+
+  const tempDir = join(tmpdir(), 'compile-thumbnail')
+  await mkdir(tempDir, { recursive: true })
+
+  const sessionId = nanoid()
+  const inputPath = join(tempDir, `input-${sessionId}.mp4`)
+  const outputPath = join(tempDir, `frame-${sessionId}.jpg`)
+
+  try {
+    console.log('[ServerFrameExtractor] Downloading video from URL...')
+    
+    // Download video to temp file
+    const response = await fetch(videoUrl)
+    if (!response.ok) {
+      throw new Error(`Failed to download video: ${response.status}`)
+    }
+    
+    const arrayBuffer = await response.arrayBuffer()
+    await writeFile(inputPath, Buffer.from(arrayBuffer))
+    
+    console.log('[ServerFrameExtractor] Video downloaded, extracting frame...')
+
+    // Get video duration if timestamp is 0 (extract first frame that's not black)
+    let seekTime = timestampMs / 1000
+    if (seekTime === 0) {
+      // Seek to 0.5 seconds to avoid potential black frames at start
+      seekTime = 0.5
+    }
+
+    // Extract single frame at timestamp
+    await new Promise<void>((resolve, reject) => {
+      ffmpeg(inputPath)
+        .seekInput(seekTime)
+        .outputOptions([
+          `-vf scale='min(${opts.maxWidth},iw)':'min(${opts.maxHeight},ih)':force_original_aspect_ratio=decrease`,
+          `-q:v ${opts.quality}`,
+          '-frames:v', '1',
+        ])
+        .output(outputPath)
+        .on('end', () => resolve())
+        .on('error', (err) => reject(err))
+        .run()
+    })
+
+    // Read extracted frame
+    const frameData = await readFile(outputPath)
+    const base64 = frameData.toString('base64')
+
+    console.log('[ServerFrameExtractor] Frame extracted successfully')
+
+    return {
+      index: 0,
+      timestampMs: Math.round(seekTime * 1000),
+      imageBase64: base64,
+      width: opts.maxWidth,
+      height: opts.maxHeight,
+    }
+  } finally {
+    // Clean up temp files
+    await unlink(inputPath).catch(() => {})
+    await unlink(outputPath).catch(() => {})
+  }
+}
