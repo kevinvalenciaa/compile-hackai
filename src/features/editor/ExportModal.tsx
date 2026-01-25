@@ -131,16 +131,20 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     const captionSegments: PrecisionExportSegment[] = []
 
     // Get explicit caption segments from timeline
-    const captionSegs = segments.filter(s => s.type === 'caption' && s.properties.text)
+    // CRITICAL: Match preview's filter exactly - preview uses s.properties.captionStyle
+    // Preview: segments.filter(s => s.type === 'caption' && s.properties.captionStyle)
+    // This ensures export finds the same segments that preview displays
+    const captionSegs = segments.filter(s => s.type === 'caption' && s.properties.captionStyle)
 
     for (const seg of captionSegs) {
       // Find word elements within this caption segment's time range
+      // Use overlapping logic instead of strict containment to avoid missing edge words
       const wordsInRange = elements
         .filter(el =>
           el.type === 'word' &&
           !el.isDeleted &&
           el.start_ms >= seg.start_ms &&
-          el.end_ms <= seg.end_ms
+          el.start_ms < seg.end_ms  // Word starts within segment (not strict containment)
         )
         .map(el => ({
           text: el.text,
@@ -148,13 +152,17 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           end_ms: el.end_ms,
         }))
 
-      // Include per-segment captionStyle if present
+      // Include per-segment captionStyle
       // This ensures export uses the exact same styles as preview
       const segmentStyle = seg.properties.captionStyle as ExtendedCaptionStyle | undefined
 
+      // Build text from words if not explicitly provided
+      // This matches how preview builds captionPhrase from words
+      const text = seg.properties.text || wordsInRange.map(w => w.text).join(' ')
+
       captionSegments.push({
         id: seg.id,
-        text: seg.properties.text || '',
+        text,
         startMs: seg.start_ms,
         endMs: seg.end_ms,
         words: wordsInRange.length > 0 ? wordsInRange : undefined,
@@ -290,7 +298,9 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       }
 
       // Build per-clip video segments with URLs and global offsets
-      // Global offset is needed for caption timestamp remapping
+      // globalOffsetMs represents where this clip starts in the ORIGINAL timeline
+      // This MUST use FULL clip duration to match how word timestamps are calculated in editorStore
+      // Word timestamps = word.start_ms + cumulativeOffset (where cumulativeOffset uses full duration)
       const clipSegments: Array<{ clipId: string; url: string; ranges: Array<{ startMs: number; endMs: number }>; globalOffsetMs: number }> = []
       let cumulativeOffset = 0
 
@@ -319,6 +329,9 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           })
         }
 
+        // Use FULL clip duration to match editorStore's cumulativeOffset calculation
+        // This ensures caption/broll timestamps (which use original global timeline) can be
+        // correctly matched to the rangeMapping built in precisionVideoExporter
         cumulativeOffset += clipDuration
       }
 
@@ -481,26 +494,30 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             currentData = line.slice(6)
           } else if (line === '' && currentEvent && currentData) {
             // End of event, process it
+            let data: Record<string, unknown>
             try {
-              const data = JSON.parse(currentData)
-
-              if (currentEvent === 'progress') {
-                setProgress({
-                  stage: data.stage,
-                  progress: data.progress,
-                  message: data.message,
-                  eta: data.eta,
-                })
-              } else if (currentEvent === 'complete') {
-                videoBase64 = data.videoBase64
-                exportStats = data.stats
-                outputFilename = data.filename || outputFilename
-                console.log('[PrecisionExport] Stats:', exportStats)
-              } else if (currentEvent === 'error') {
-                throw new Error(data.error || 'Export failed')
-              }
+              data = JSON.parse(currentData)
             } catch (parseError) {
               console.error('[PrecisionExport] Failed to parse SSE data:', parseError)
+              currentEvent = ''
+              currentData = ''
+              continue
+            }
+
+            if (currentEvent === 'progress') {
+              setProgress({
+                stage: data.stage as 'preparing' | 'processing' | 'rendering' | 'encoding' | 'finalizing',
+                progress: data.progress as number,
+                message: data.message as string,
+                eta: data.eta as number | null,
+              })
+            } else if (currentEvent === 'complete') {
+              videoBase64 = data.videoBase64 as string
+              exportStats = data.stats as Record<string, unknown>
+              outputFilename = (data.filename as string) || outputFilename
+              console.log('[PrecisionExport] Stats:', exportStats)
+            } else if (currentEvent === 'error') {
+              throw new Error((data.error as string) || 'Export failed')
             }
 
             currentEvent = ''

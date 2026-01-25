@@ -688,8 +688,14 @@ async function trimVideoToRanges(
 
   const mapTimestamp = (originalMs: number): number | null => {
     for (const mapping of rangeMapping) {
+      // Standard half-open interval check
       if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
         return mapping.newStart + (originalMs - mapping.originalStart)
+      }
+      // Handle exact endpoint match (e.g., caption end at 56020 matching range end at 56020)
+      if (originalMs === mapping.originalEnd) {
+        const rangeDuration = mapping.originalEnd - mapping.originalStart
+        return mapping.newStart + rangeDuration
       }
     }
     // Timestamp is in a deleted section
@@ -1174,6 +1180,7 @@ export async function exportVideoPrecision(
     let effectiveSourceVideo = options.sourceVideo
     let mapTimestamp: ((ms: number) => number | null) | null = null
     let totalExpectedDuration = 0
+    let rangeMapping: Array<{ originalStart: number; originalEnd: number; newStart: number }> = []
 
     console.log(`[PrecisionExport] clipSegments received:`, JSON.stringify(options.clipSegments?.length || 0), 'clips')
     console.log(`[PrecisionExport] trimRanges received:`, JSON.stringify(options.trimRanges))
@@ -1191,7 +1198,7 @@ export async function exportVideoPrecision(
 
       const allSegmentPaths: string[] = []
       let segmentIndex = 0
-      const rangeMapping: Array<{ originalStart: number; originalEnd: number; newStart: number }> = []
+      rangeMapping = []
       let newTimeOffset = 0
 
       for (let clipIdx = 0; clipIdx < options.clipSegments.length; clipIdx++) {
@@ -1284,11 +1291,25 @@ export async function exportVideoPrecision(
         effectiveSourceVideo = allSegmentPaths[0]
       }
 
+      // Log the complete range mapping for debugging
+      console.log(`[PrecisionExport] Complete rangeMapping (${rangeMapping.length} ranges):`)
+      rangeMapping.forEach((r, i) => {
+        console.log(`[PrecisionExport]   Range ${i}: original ${r.originalStart}-${r.originalEnd}ms => new ${r.newStart}-${r.newStart + (r.originalEnd - r.originalStart)}ms`)
+      })
+
       // Build timestamp mapper for caption remapping
+      // Uses half-open interval [start, end) but also handles exact endpoint matches
       mapTimestamp = (originalMs: number): number | null => {
         for (const mapping of rangeMapping) {
+          // Standard half-open interval check
           if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
             return mapping.newStart + (originalMs - mapping.originalStart)
+          }
+          // Handle exact endpoint match (e.g., caption end at 56020 matching range end at 56020)
+          // This is needed because caption/B-roll end times should map to the range end
+          if (originalMs === mapping.originalEnd) {
+            const rangeDuration = mapping.originalEnd - mapping.originalStart
+            return mapping.newStart + rangeDuration
           }
         }
         return null
@@ -1437,21 +1458,124 @@ export async function exportVideoPrecision(
     // If video was trimmed, remap caption timestamps to match trimmed video
     if (mapTimestamp) {
       console.log(`[PrecisionExport] Remapping ${precisionSegments.length} caption segments to trimmed timeline`)
+
+      // Build a sorted list of ranges from the mapping for overlap detection
+      const sortedRanges = rangeMapping.sort((a, b) => a.originalStart - b.originalStart)
+
+      // Helper to find the clamped start timestamp (finds earliest overlapping range)
+      const clampStartTimestamp = (originalMs: number): number | null => {
+        // First try exact match
+        const exact = mapTimestamp(originalMs)
+        if (exact !== null) return exact
+
+        // Find the first range that starts after originalMs, and use that range's start
+        for (const mapping of sortedRanges) {
+          if (mapping.originalStart > originalMs) {
+            // Caption starts before this range - clamp to range start
+            return mapping.newStart
+          }
+          if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
+            // Should have been caught by exact match, but handle it
+            return mapping.newStart + (originalMs - mapping.originalStart)
+          }
+        }
+        return null
+      }
+
+      // Helper to find the clamped end timestamp (finds latest overlapping range)
+      const clampEndTimestamp = (originalMs: number): number | null => {
+        // First try exact match
+        const exact = mapTimestamp(originalMs)
+        if (exact !== null) return exact
+
+        // Find the last range that ends before originalMs, and use that range's end
+        for (let i = sortedRanges.length - 1; i >= 0; i--) {
+          const mapping = sortedRanges[i]
+          if (mapping.originalEnd < originalMs) {
+            // Caption ends after this range - clamp to range end
+            const rangeDuration = mapping.originalEnd - mapping.originalStart
+            return mapping.newStart + rangeDuration
+          }
+          if (originalMs >= mapping.originalStart && originalMs < mapping.originalEnd) {
+            // Should have been caught by exact match, but handle it
+            return mapping.newStart + (originalMs - mapping.originalStart)
+          }
+        }
+        return null
+      }
+
+      // Check if a caption overlaps with any included range
+      const hasOverlap = (startMs: number, endMs: number): boolean => {
+        for (const mapping of sortedRanges) {
+          // Caption overlaps if: caption.start < range.end AND caption.end > range.start
+          if (startMs < mapping.originalEnd && endMs > mapping.originalStart) {
+            return true
+          }
+        }
+        return false
+      }
+
       precisionSegments = precisionSegments
         .map(segment => {
-          const newStartMs = mapTimestamp(segment.startMs)
-          const newEndMs = mapTimestamp(segment.endMs)
+          // First check if this caption overlaps with any included range
+          const overlaps = hasOverlap(segment.startMs, segment.endMs)
+          console.log(`[PrecisionExport] Caption "${segment.text?.slice(0, 20)}..." (${segment.startMs}-${segment.endMs}ms) overlaps: ${overlaps}`)
 
-          // Skip segments that fall entirely in deleted sections
-          if (newStartMs === null || newEndMs === null) {
+          if (!overlaps) {
+            console.log(`[PrecisionExport]   -> Skipped (no overlap)`)
             return null
           }
 
+          // Try exact mapping first
+          let newStartMs = mapTimestamp(segment.startMs)
+          let newEndMs = mapTimestamp(segment.endMs)
+          console.log(`[PrecisionExport]   -> Initial map: start=${newStartMs}, end=${newEndMs}`)
+
+          // If exact mapping fails, use clamped values
+          if (newStartMs === null) {
+            newStartMs = clampStartTimestamp(segment.startMs)
+            console.log(`[PrecisionExport]   -> Clamped start: ${newStartMs}`)
+          }
+          if (newEndMs === null) {
+            newEndMs = clampEndTimestamp(segment.endMs)
+            console.log(`[PrecisionExport]   -> Clamped end: ${newEndMs}`)
+          }
+
+          // Skip segments where both clamping failed
+          if (newStartMs === null || newEndMs === null) {
+            console.log(`[PrecisionExport]   -> Skipped (failed to map/clamp)`)
+            return null
+          }
+
+          // Ensure valid range (start < end)
+          if (newStartMs >= newEndMs) {
+            console.log(`[PrecisionExport]   -> Skipped (invalid range: ${newStartMs} >= ${newEndMs})`)
+            return null
+          }
+
+          console.log(`[PrecisionExport]   -> Final mapping: ${segment.startMs}-${segment.endMs} => ${newStartMs}-${newEndMs}`)
+
           // Also remap word timestamps if present
           const remappedWords = segment.words?.map(word => {
-            const wordStart = mapTimestamp(word.startMs)
-            const wordEnd = mapTimestamp(word.endMs)
-            if (wordStart === null || wordEnd === null) return null
+            // Check if word overlaps with any included range
+            if (!hasOverlap(word.startMs, word.endMs)) {
+              return null
+            }
+
+            let wordStart = mapTimestamp(word.startMs)
+            let wordEnd = mapTimestamp(word.endMs)
+
+            // Try clamping if exact mapping fails
+            if (wordStart === null) {
+              wordStart = clampStartTimestamp(word.startMs)
+            }
+            if (wordEnd === null) {
+              wordEnd = clampEndTimestamp(word.endMs)
+            }
+
+            if (wordStart === null || wordEnd === null || wordStart >= wordEnd) {
+              return null
+            }
             return { ...word, startMs: wordStart, endMs: wordEnd }
           }).filter((w): w is NonNullable<typeof w> => w !== null)
 
@@ -1629,28 +1753,87 @@ export async function exportVideoPrecision(
           brollFilenames.push(brollPath)
 
           // Convert ms to seconds for FFmpeg enable expression
-          // B-roll times are in ORIGINAL timeline space, need to map to EDITED timeline
+          // B-roll times are in ORIGINAL global timeline (same as word/caption timestamps)
+          // They need to be remapped to the EDITED timeline (deleted sections removed)
           let startMs = segment.startMs
           let endMs = segment.endMs
 
-          // If we have a timestamp mapper from clip segments, use it to remap
-          if (mapTimestamp) {
+          // Remap B-roll timestamps from original timeline to edited timeline
+          if (mapTimestamp && rangeMapping.length > 0) {
             const mappedStart = mapTimestamp(startMs)
             const mappedEnd = mapTimestamp(endMs)
 
-            // If the b-roll range was entirely deleted, skip it
-            if (mappedStart === null && mappedEnd === null) {
-              console.log(`[PrecisionExport] Skipping B-roll ${i} - entire range was deleted`)
-              // Remove the downloaded file since we won't use it
+            console.log(`[PrecisionExport] B-roll ${i} mapping: original ${startMs}ms-${endMs}ms, mappedStart=${mappedStart}, mappedEnd=${mappedEnd}`)
+
+            // Check if B-roll overlaps with any included range
+            const hasOverlap = rangeMapping.some(r =>
+              startMs < r.originalEnd && endMs > r.originalStart
+            )
+
+            if (!hasOverlap) {
+              console.log(`[PrecisionExport] Skipping B-roll ${i} - no overlap with any included range`)
               brollFilenames.pop()
               continue
             }
 
-            // Use mapped times, falling back to original if mapping failed
-            if (mappedStart !== null) startMs = mappedStart
-            if (mappedEnd !== null) endMs = mappedEnd
+            // Use clamping logic similar to captions
+            let newStartMs = mappedStart
+            let newEndMs = mappedEnd
 
-            console.log(`[PrecisionExport] B-roll ${i} remapped: ${segment.startMs}ms->${startMs}ms, ${segment.endMs}ms->${endMs}ms`)
+            // If start doesn't map exactly, clamp to nearest range start
+            if (newStartMs === null) {
+              // Find the first range that this B-roll overlaps with
+              for (const mapping of rangeMapping) {
+                if (startMs < mapping.originalEnd && endMs > mapping.originalStart) {
+                  // B-roll overlaps this range - clamp start to range start
+                  newStartMs = mapping.newStart
+                  console.log(`[PrecisionExport] B-roll ${i} start clamped to range start: ${newStartMs}ms`)
+                  break
+                }
+              }
+            }
+
+            // If end doesn't map exactly, clamp to nearest range end
+            if (newEndMs === null) {
+              // Find the last range that this B-roll overlaps with
+              for (let j = rangeMapping.length - 1; j >= 0; j--) {
+                const mapping = rangeMapping[j]
+                if (startMs < mapping.originalEnd && endMs > mapping.originalStart) {
+                  // B-roll overlaps this range - clamp end to range end
+                  const rangeDuration = mapping.originalEnd - mapping.originalStart
+                  newEndMs = mapping.newStart + rangeDuration
+                  console.log(`[PrecisionExport] B-roll ${i} end clamped to range end: ${newEndMs}ms`)
+                  break
+                }
+              }
+            }
+
+            // Skip if we still can't get valid timestamps
+            if (newStartMs === null || newEndMs === null) {
+              console.log(`[PrecisionExport] Skipping B-roll ${i} - couldn't determine valid timestamps after clamping`)
+              brollFilenames.pop()
+              continue
+            }
+
+            // Ensure valid range (start < end)
+            if (newStartMs >= newEndMs) {
+              console.log(`[PrecisionExport] Skipping B-roll ${i} - invalid range after clamping (${newStartMs}ms >= ${newEndMs}ms)`)
+              brollFilenames.pop()
+              continue
+            }
+
+            startMs = newStartMs
+            endMs = newEndMs
+
+            console.log(`[PrecisionExport] B-roll ${i} final: ${segment.startMs}ms->${startMs}ms, ${segment.endMs}ms->${endMs}ms`)
+          }
+
+          // Apply thumbnail timestamp offset if first frame was prepended
+          // This ensures B-roll appears at the correct time when 100ms is added at start
+          if (thumbnailTimestampOffset > 0) {
+            startMs += thumbnailTimestampOffset
+            endMs += thumbnailTimestampOffset
+            console.log(`[PrecisionExport] B-roll ${i} offset by ${thumbnailTimestampOffset}ms for first frame thumbnail`)
           }
 
           const startSec = startMs / 1000

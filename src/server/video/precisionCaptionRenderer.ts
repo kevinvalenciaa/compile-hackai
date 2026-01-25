@@ -346,12 +346,12 @@ function estimateTextWidth(text: string, fontSize: number, fontFamily: string): 
 /**
  * Calculate font size from style with precision priority
  *
- * Uses container height as fallback for source height when not available.
- * Auto-fits text to container width, scaling down only if necessary.
+ * MATCH PREVIEW EXACTLY: Uses the same priority and calculation as PixiPreview.tsx
+ * 1. precision.font.heightPixels (scaled from source to container)
+ * 2. fontSizePercent (percentage of container height)
+ * 3. fontSize (scaled from source to container)
  *
- * IMPORTANT: Matches preview's clamping logic exactly:
- * - Maximum: 12% of container height (to ensure text fits)
- * - Minimum: 12px for readability
+ * NOTE: Preview does NOT clamp font sizes, so we don't either
  */
 function calculateFontSize(
   style: ExtendedCaptionStyle,
@@ -359,53 +359,31 @@ function calculateFontSize(
   containerWidth?: number,
   text?: string
 ): number {
-  // Use source height if available, with same fallback chain as Preview.tsx
-  // FIXED: Match preview's fallback to 720p for consistent scaling
-  const sourceHeight = style.sourceVideoHeight ||
-    style.precision?.sourceFrame?.height ||
-    720
-
-  // MATCH PREVIEW: Clamp to reasonable bounds
-  // Maximum font size: 12% of container height to ensure text fits (matches preview)
-  const maxFontSize = containerHeight * 0.12
-  // Minimum font size for readability
-  const minFontSize = 12
+  // MATCH PREVIEW EXACTLY: Use sourceVideoHeight || 720 as fallback
+  const sourceHeight = style.sourceVideoHeight || 720
 
   let fontSize: number
 
   // Priority 1: TRUE precision font height (scale from source to container)
-  if (style.precision?.font?.heightPixels) {
+  // MATCH PREVIEW: if (activeStyle.precision?.font?.heightPixels && sourceHeight > 0)
+  if (style.precision?.font?.heightPixels && sourceHeight > 0) {
     const scaleFactor = containerHeight / sourceHeight
     fontSize = style.precision.font.heightPixels * scaleFactor
   }
-  // Priority 2: Precision font size percent (percentage of container height)
-  else if (style.precision?.font?.sizePercent && style.precision.font.sizePercent > 0) {
-    fontSize = containerHeight * style.precision.font.sizePercent / 100
-  }
-  // Priority 3: Legacy font size percent (percentage of container height)
+  // Priority 2: Font size percent (percentage of container height)
+  // MATCH PREVIEW: if (activeStyle.fontSizePercent && activeStyle.fontSizePercent > 0)
   else if (style.fontSizePercent && style.fontSizePercent > 0) {
     fontSize = containerHeight * style.fontSizePercent / 100
   }
-  // Priority 4: Fixed font size (scale from source to container)
+  // Priority 3: Fixed font size (scale from source to container)
+  // MATCH PREVIEW: const scaleFactor = containerHeight / sourceHeight
   else {
     const scaleFactor = containerHeight / sourceHeight
     fontSize = style.fontSize * scaleFactor
   }
 
-  // Auto-fit: if text is provided, ensure it fits within container width
-  if (containerWidth && text) {
-    const maxTextWidth = containerWidth * 0.90 // Allow 90% of width (matches preview)
-    const estimatedWidth = estimateTextWidth(text, fontSize, style.fontFamily || 'sans-serif')
-
-    if (estimatedWidth > maxTextWidth) {
-      // Scale down font to fit
-      const scaleFactor = maxTextWidth / estimatedWidth
-      fontSize = fontSize * scaleFactor * 0.95 // Extra 5% margin
-    }
-  }
-
-  // MATCH PREVIEW: Clamp font size to reasonable bounds
-  return Math.max(minFontSize, Math.min(maxFontSize, fontSize))
+  // MATCH PREVIEW: No clamping - preview doesn't clamp font sizes
+  return fontSize
 }
 
 /**
@@ -504,11 +482,8 @@ function calculatePosition(
     }
   }
 
-  // MATCH PREVIEW: Clamp ALL positions to safe bounds (5-95% vertically, 10-90% horizontally)
-  // Preview does: x = Math.max(0.1, Math.min(0.9, x)) then * 100
-  // This ensures captions stay within visible area
-  posX = Math.max(10, Math.min(90, posX))
-  posY = Math.max(5, Math.min(95, posY))
+  // MATCH PREVIEW: Do NOT clamp positions - preview doesn't clamp
+  // The user's position should be respected exactly
 
   return { x: posX, y: posY, translateX, translateY }
 }
@@ -617,7 +592,8 @@ function generatePrecisionHTML(
   const sourceHeight = style.sourceVideoHeight || 720
   const scaleFactor = height / sourceHeight
 
-  // Add stroke shadows first (8-directional, matches preview)
+  // MATCH PREVIEW EXACTLY: Only add stroke shadows, not regular shadows
+  // Preview's getTextShadow() only generates stroke shadows from strokeWidth/strokeColor
   const strokeShadows = generateStrokeTextShadow(
     style.strokeWidth,
     style.strokeColor,
@@ -626,18 +602,8 @@ function generatePrecisionHTML(
   )
   allShadows.push(...strokeShadows)
 
-  // Add regular shadow with scaling
-  if (style.precision?.shadow) {
-    const ps = style.precision.shadow
-    const scaledShadow = `${ps.offsetXPixels * scaleFactor}px ${ps.offsetYPixels * scaleFactor}px ${ps.blurRadiusPixels * scaleFactor}px ${ps.color}`
-    allShadows.push(scaledShadow)
-  } else if (style.shadow) {
-    const s = style.shadow
-    const scaledShadow = `${s.offsetX * scaleFactor}px ${s.offsetY * scaleFactor}px ${s.blur * scaleFactor}px ${s.color}`
-    allShadows.push(scaledShadow)
-  }
-
-  // If no shadows at all, add subtle default for readability (matches preview)
+  // MATCH PREVIEW: If no stroke shadows, use default subtle shadow for readability
+  // Preview does: if (shadows.length === 0) return '1px 1px 2px rgba(0,0,0,0.5), -1px -1px 2px rgba(0,0,0,0.3)'
   const combinedTextShadow = allShadows.length > 0
     ? allShadows.join(', ')
     : '1px 1px 2px rgba(0,0,0,0.5), -1px -1px 2px rgba(0,0,0,0.3)'
@@ -665,27 +631,64 @@ function generatePrecisionHTML(
   const hasWordTiming = words && words.length > 0
 
   // Calculate which word should be highlighted at this timestamp
+  // MATCH PREVIEW: Word's display range is from its start until the NEXT word starts
+  // This ensures short words like "i" and "the" aren't skipped during playback
   let highlightedWordIndex = -1
-  if (hasWordTiming && highlightColor) {
-    highlightedWordIndex = words.findIndex(
-      w => timestampMs >= w.startMs && timestampMs < w.endMs
-    )
+  if (hasWordTiming) {
+    for (let i = 0; i < words.length; i++) {
+      const word = words[i]
+      const nextWord = words[i + 1]
+      // Display word from its start until next word starts (or segment end for last word)
+      const displayEnd = nextWord ? nextWord.startMs : segment.endMs
+      if (timestampMs >= word.startMs && timestampMs < displayEnd) {
+        highlightedWordIndex = i
+        break
+      }
+    }
+
+    // If playhead is past all words but still in segment, show the last word
+    // MATCH PREVIEW: lines 693-698 in PixiPreview.tsx
+    if (highlightedWordIndex === -1 && words.length > 0) {
+      const lastWord = words[words.length - 1]
+      if (timestampMs >= lastWord.startMs && timestampMs < segment.endMs) {
+        highlightedWordIndex = words.length - 1
+      }
+    }
   }
 
   // Build word spans for word-by-word highlighting
-  // IMPORTANT: Match Preview.tsx exactly - apply text-shadow, font-size, letter-spacing to each word span
+  // MATCH PREVIEW EXACTLY: Use sliding window of CONTEXT_WORDS before and after current word
+  // Preview shows: currentIndex - 2 to currentIndex + 2 (5 words max)
   let captionContent: string
-  if (hasWordTiming) {
-    captionContent = words.map((word, idx) => {
-      const isHighlighted = idx === highlightedWordIndex
-      const wordColor = isHighlighted ? highlightColor : textColor
+  if (hasWordTiming && highlightedWordIndex !== -1) {
+    // MATCH PREVIEW: Use sliding window like PixiPreview.tsx lines 702-706
+    const CONTEXT_WORDS = 2
+    const startIdx = Math.max(0, highlightedWordIndex - CONTEXT_WORDS)
+    const endIdx = Math.min(words.length - 1, highlightedWordIndex + CONTEXT_WORDS)
+
+    // Get only the visible words in the window
+    const visibleWords = words.slice(startIdx, endIdx + 1)
+    // Adjust highlighted index relative to the window
+    const highlightedInWindow = highlightedWordIndex - startIdx
+
+    captionContent = visibleWords.map((word, idx) => {
+      const isHighlighted = idx === highlightedInWindow
+      const wordColor = isHighlighted && highlightColor ? highlightColor : textColor
       const wordClass = isHighlighted ? 'word highlighted' : 'word'
-      const isLastWord = idx === words.length - 1
+      const isLastWord = idx === visibleWords.length - 1
       // Match preview's marginRight: '0.3em' for spacing between words
       const marginStyle = isLastWord ? '' : 'margin-right: 0.3em;'
       // FIXED: Apply text-shadow, font-size, letter-spacing per word like Preview.tsx does
       return `<span class="${wordClass}" style="color: ${wordColor}; font-size: ${fontSize}px; font-weight: ${fontWeight}; text-shadow: ${combinedTextShadow}; letter-spacing: ${letterSpacing}em; text-transform: ${textTransform}; display: inline-block; ${marginStyle}">${escapeHtml(word.text)}</span>`
     }).join('')  // No space separator - margin handles spacing
+  } else if (hasWordTiming) {
+    // No current word found but we have word timing - return transparent frame
+    // This matches preview behavior where captions only show when a word is active
+    return `<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"></head>
+<body style="width: ${width}px; height: ${height}px; background: transparent;"></body>
+</html>`
   } else {
     // For non-word mode, wrap in a span with per-word styles
     captionContent = `<span style="font-size: ${fontSize}px; font-weight: ${fontWeight}; text-shadow: ${combinedTextShadow}; letter-spacing: ${letterSpacing}em; text-transform: ${textTransform};">${escapeHtml(text)}</span>`
