@@ -188,8 +188,16 @@ async function getBrowser(): Promise<Browser> {
   if (!browserInstance || !browserInstance.isConnected()) {
     try {
       console.log('[PrecisionRenderer] Launching headless browser...')
+      
+      // Use system Chromium if available (Docker/Alpine), otherwise use bundled Chrome
+      const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || undefined
+      if (executablePath) {
+        console.log(`[PrecisionRenderer] Using system Chromium at: ${executablePath}`)
+      }
+      
       browserInstance = await puppeteer.launch({
         headless: true,
+        executablePath,
         args: [
           '--no-sandbox',
           '--disable-setuid-sandbox',
@@ -199,6 +207,8 @@ async function getBrowser(): Promise<Browser> {
           '--font-render-hinting=none',      // Consistent font rendering
           '--disable-font-subpixel-positioning', // Prevent platform differences
           '--force-color-profile=srgb',       // Consistent color space
+          '--single-process',                  // Required for Alpine
+          '--no-zygote',                       // Required for Alpine
         ],
       })
       console.log('[PrecisionRenderer] Browser launched successfully')
