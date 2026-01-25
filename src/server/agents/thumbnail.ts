@@ -31,7 +31,8 @@ export async function thumbnailAgent(
     const supabase = await createClient()
 
     // Build style from params
-    const style: Partial<ThumbnailStyle> = {}
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const style: Record<string, any> = {}
 
     if (params.position) {
       style.titlePosition = params.position as 'top' | 'center' | 'bottom'
@@ -66,12 +67,12 @@ export async function thumbnailAgent(
     if (!videoUrl && projectId) {
       console.log('[ThumbnailAgent] Fetching clips from database...')
       
-      const { data: dbClips, error: clipsError } = await supabase
-        .from('clips')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: dbClips, error: clipsError } = await (supabase.from('clips') as any)
         .select('id, file_path, order_index')
         .eq('project_id', projectId)
         .order('order_index', { ascending: true })
-        .limit(1)
+        .limit(1) as { data: Array<{ id: string; file_path: string; order_index: number }> | null; error: unknown }
 
       if (clipsError) {
         console.error('[ThumbnailAgent] Failed to fetch clips:', clipsError)
@@ -97,11 +98,11 @@ export async function thumbnailAgent(
 
       // Also fetch transcript if not available
       if (!transcriptText && dbClips && dbClips.length > 0) {
-        const { data: transcripts } = await supabase
-          .from('transcripts')
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: transcripts } = await (supabase.from('transcripts') as any)
           .select('full_text')
           .eq('clip_id', dbClips[0].id)
-          .limit(1)
+          .limit(1) as { data: Array<{ full_text: string }> | null }
 
         if (transcripts && transcripts.length > 0 && transcripts[0].full_text) {
           transcriptText = transcripts[0].full_text

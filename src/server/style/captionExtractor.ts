@@ -667,7 +667,8 @@ function rawToExtendedStyle(
     sourceVideoHeight: sourceHeight,
     sourceVideoWidth: sourceWidth,
     // PRECISION DATA: Store all exact measurements for 1:1 rendering
-    precision: precision ? {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    precision: precision ? ({
       boundingBox: precision.boundingBox ? {
         x: precision.boundingBox.x,
         y: precision.boundingBox.y,
@@ -707,7 +708,7 @@ function rawToExtendedStyle(
         colorRGBA: precision.shadow.colorRGBA,
       } : undefined,
       confidence: precision.confidence,
-    } : undefined,
+    } as any) : undefined,
   }
 
   return style
@@ -1685,12 +1686,14 @@ function rawToTitleOverlay(raw: TitleOverlayAnalysisRaw, sourceHeight?: number):
       fontSize: mapTitleFontSize(layer.fontSizePercent, layer.estimatedFontSize, sourceHeight),
       // Use precise font weight if available (TRUE PRECISION: exact weight preserved)
       fontWeight: mapFontWeight(layer.fontWeight, true),
+      fontStyle: 'normal' as const,
       color: layer.textColor || '#ffffff',
       strokeColor: layer.hasStroke ? (layer.strokeColor || '#000000') : null,
       // TRUE PRECISION: Use exact stroke width, no rounding
       strokeWidth: layer.hasStroke ? (layer.strokeWidth ?? 2) : 0,
       letterSpacing: layer.textTransform === 'uppercase' ? 2 : 0,
       textTransform: layer.textTransform || 'none',
+      textAlign: 'center' as const,
       shadow: {
         offsetX: 2,
         offsetY: 2,

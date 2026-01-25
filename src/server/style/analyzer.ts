@@ -274,7 +274,7 @@ export async function analyzeVideoStyle(
 
       // PRODUCTION GRADE: Enhanced font identification with multiple sources
       // CRITICAL: Pixel-verified fonts take absolute priority over AI guesses
-      if (enhancedFontResult && enhancedFontResult.primary.source === 'pixel_verified') {
+      if (enhancedFontResult && (enhancedFontResult.primary.source as string) === 'pixel_verified') {
         // Pixel verification is the most accurate - always use it
         console.log(`[Enhanced Font] PIXEL-VERIFIED: ${enhancedFontResult.primary.family} (${Math.round(enhancedFontResult.primary.confidence * 100)}% confidence)`)
         captionStyle.fontFamily = enhancedFontResult.primary.family
@@ -614,7 +614,7 @@ export async function analyzeVideoStyleFromBlob(
 
       // PRODUCTION GRADE: Enhanced font identification with multiple sources
       // CRITICAL: Pixel-verified fonts take absolute priority over AI guesses
-      if (enhancedFontResultBlob && enhancedFontResultBlob.primary.source === 'pixel_verified') {
+      if (enhancedFontResultBlob && (enhancedFontResultBlob.primary.source as string) === 'pixel_verified') {
         // Pixel verification is the most accurate - always use it
         console.log(`[Enhanced Font] PIXEL-VERIFIED: ${enhancedFontResultBlob.primary.family} (${Math.round(enhancedFontResultBlob.primary.confidence * 100)}% confidence)`)
         captionStyle.fontFamily = enhancedFontResultBlob.primary.family

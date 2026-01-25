@@ -661,7 +661,7 @@ export async function identifyFontWithVerification(
   // Extract text from frame for rendering comparison
   let textSample = options.textSample
   if (!textSample) {
-    textSample = await extractTextFromFrame(bestFrame)
+    textSample = await extractTextFromFrame(bestFrame) ?? undefined
   }
 
   if (!textSample) {

@@ -8,7 +8,6 @@ export {
   generateThumbnail,
   generateThumbnailFromVideo,
   generateTitleFromTranscript,
-  closeThumbnailBrowser,
   type ThumbnailConfig,
   type ThumbnailStyle,
   type ThumbnailResult,

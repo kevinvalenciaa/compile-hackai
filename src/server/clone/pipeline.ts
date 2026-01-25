@@ -104,12 +104,12 @@ async function enhanceStyleWithKMeansColors(
     const palette = await extractColorPalette(frame.imageBase64, {
       k: 5,
       sampleRate: 0.5,
-      regionMask: {
+      regionMask: boundingBox ? {
         x: Math.floor(boundingBox.x),
         y: Math.floor(boundingBox.y),
         width: Math.floor(boundingBox.width),
         height: Math.floor(boundingBox.height),
-      },
+      } : undefined,
     })
 
     // For caption text, prefer the BRIGHTEST significant cluster (text is usually bright)

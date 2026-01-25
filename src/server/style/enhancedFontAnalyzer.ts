@@ -339,7 +339,7 @@ export async function analyzeFont(
   // Calculate consistency score
   // For pixel-verified fonts, use high consistency since it's definitive
   // For fallback scoring, calculate based on alternatives
-  const consistencyScore = primary.source === 'pixel_verified'
+  const consistencyScore = (primary.source as string) === 'pixel_verified'
     ? 0.95  // High consistency for pixel-verified results
     : (alternatives.length > 0
         ? 1 - (alternatives[0].confidence / primary.confidence)

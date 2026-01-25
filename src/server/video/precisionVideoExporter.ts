@@ -411,9 +411,10 @@ export function convertToPrecisionSegments(
     strokeWidth: fallbackStyle.strokeWidth,
     highlightColor: fallbackStyle.highlightColor,
     animation: fallbackStyle.animation,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     precision: fallbackStyle.precision ? {
-      font: fallbackStyle.precision.font,
-      position: fallbackStyle.precision.position,
+      font: (fallbackStyle.precision as any).font,
+      position: (fallbackStyle.precision as any).position,
     } : undefined,
   }, null, 2))
 
@@ -1967,7 +1968,6 @@ export async function exportVideoPrecision(
         colorGradingApplied,
         colorGradingMethod,
         lutSize,
-        musicTracksCount: musicFilenames.length,
       },
     }
   } catch (error) {

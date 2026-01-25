@@ -591,11 +591,13 @@ export function generateDrawtextFilter(
     .replace(/\\/g, '\\\\')
 
   // Get source dimensions from precision data or fallback
-  const sourceWidth = style.sourceVideoWidth || 
-    style.precision?.sourceFrame?.width || 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const precision = style.precision as any
+  const sourceWidth = style.sourceVideoWidth ||
+    precision?.sourceFrame?.width ||
     videoWidth
-  const sourceHeight = style.sourceVideoHeight || 
-    style.precision?.sourceFrame?.height || 
+  const sourceHeight = style.sourceVideoHeight ||
+    precision?.sourceFrame?.height ||
     videoHeight
 
   // TRUE PRECISION MODE: Calculate position using extracted data
@@ -603,9 +605,9 @@ export function generateDrawtextFilter(
   let y: string
 
   // Priority 1: Use positionPercent if available (most accurate)
-  if (style.precision?.positionPercent) {
-    const pos = style.precision.positionPercent
-    const anchor = style.precision.anchor || { x: 'center', y: 'middle' }
+  if (precision?.positionPercent) {
+    const pos = precision.positionPercent
+    const anchor = precision.anchor || { x: 'center', y: 'middle' }
     
     // Convert percentage to FFmpeg expression with anchor adjustment
     if (anchor.x === 'left') {
@@ -625,9 +627,9 @@ export function generateDrawtextFilter(
     }
   }
   // Priority 2: Use precision bounding box with anchor and sub-pixel precision
-  else if (style.precision?.boundingBox) {
-    const bb = style.precision.boundingBox
-    const anchor = style.precision.anchor || { x: 'center', y: 'middle' }
+  else if (precision?.boundingBox) {
+    const bb = precision.boundingBox
+    const anchor = precision.anchor || { x: 'center', y: 'middle' }
     
     // Scale from source to target resolution - preserve sub-pixel precision
     const scaleX = videoWidth / sourceWidth
@@ -685,13 +687,13 @@ export function generateDrawtextFilter(
   // Note: FFmpeg requires integer fontsize, so we round at the very end only
   // We calculate with full precision first to minimize accumulated errors
   let fontSizeExact: number
-  if (style.precision?.font?.sizePercent && style.precision.font.sizePercent > 0) {
+  if (precision?.font?.sizePercent && precision.font.sizePercent > 0) {
     // Use exact percentage-based sizing from precision data
-    fontSizeExact = videoHeight * style.precision.font.sizePercent / 100
-  } else if (style.precision?.font?.heightPixels) {
+    fontSizeExact = videoHeight * precision.font.sizePercent / 100
+  } else if (precision?.font?.heightPixels) {
     // Scale from source to target resolution
     const scaleFactor = videoHeight / sourceHeight
-    fontSizeExact = style.precision.font.heightPixels * scaleFactor
+    fontSizeExact = precision.font.heightPixels * scaleFactor
   } else if (style.fontSizePercent) {
     // Use percentage-based sizing
     fontSizeExact = videoHeight * style.fontSizePercent / 100
@@ -705,7 +707,7 @@ export function generateDrawtextFilter(
   const fontSize = Math.round(fontSizeExact)
 
   // Font color - use precision color if available (NOT stroke color!)
-  const fontColor = (style.precision?.colors?.primary || style.color || '#ffffff').replace('#', '0x')
+  const fontColor = (precision?.colors?.primary || style.color || '#ffffff').replace('#', '0x')
 
   // Build drawtext filter
   const filter = [
@@ -718,13 +720,13 @@ export function generateDrawtextFilter(
   ]
 
   // Add stroke/borderw for outline effect - use TRUE precision values
-  const strokeWidth = style.precision?.stroke?.widthPixels ?? (style as Record<string, unknown>).strokeWidth as number | undefined
-  const strokeColor = style.precision?.stroke?.color ?? (style as Record<string, unknown>).strokeColor as string | undefined
+  const strokeWidth = precision?.stroke?.widthPixels ?? (style as unknown as Record<string, unknown>).strokeWidth as number | undefined
+  const strokeColor = precision?.stroke?.color ?? (style as unknown as Record<string, unknown>).strokeColor as string | undefined
   if (strokeColor && strokeWidth && strokeWidth > 0) {
     const scaleFactor = videoHeight / sourceHeight
     // TRUE PRECISION: Calculate with full precision, round only at the end
     // Include sub-pixel component for maximum accuracy
-    const strokeExact = (strokeWidth + (style.precision?.stroke?.widthSubPixel || 0)) * scaleFactor
+    const strokeExact = (strokeWidth + (precision?.stroke?.widthSubPixel || 0)) * scaleFactor
     // FFmpeg borderw requires integer, so round at the final step only
     const scaledStroke = Math.max(1, Math.round(strokeExact))
     
@@ -733,10 +735,12 @@ export function generateDrawtextFilter(
   }
 
   // Add shadow effect - use TRUE precision values
-  const shadowData = style.precision?.shadow || (style.shadow ? {
-    offsetXPixels: style.shadow.offsetX,
-    offsetYPixels: style.shadow.offsetY,
-    color: style.shadow.color,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const styleAny = style as any
+  const shadowData = precision?.shadow || (styleAny.shadow ? {
+    offsetXPixels: styleAny.shadow.offsetX,
+    offsetYPixels: styleAny.shadow.offsetY,
+    color: styleAny.shadow.color,
   } : null)
   
   if (shadowData) {
@@ -778,8 +782,8 @@ export function generateDrawtextFilter(
   // Add letter spacing if available in precision data
   // Note: FFmpeg drawtext supports letter spacing via 'x_spacing' in FFmpeg 6.0+
   // We enable this by default now for better 1:1 cloning
-  const letterSpacingPixels = style.precision?.letterSpacing?.averagePixels ?? 
-    ((style.letterSpacing || 0) * fontSize)  // Convert em to pixels
+  const letterSpacingPixels = precision?.letterSpacing?.averagePixels ??
+    ((styleAny.letterSpacing || 0) * fontSize)  // Convert em to pixels
   if (letterSpacingPixels > 0) {
     const scaleFactor = videoHeight / sourceHeight
     const scaledSpacing = Math.round(letterSpacingPixels * scaleFactor)
@@ -795,7 +799,7 @@ export function generateDrawtextFilter(
   
   // Add text alignment if not centered
   // Note: FFmpeg drawtext calculates position from anchor, so we adjust x expression
-  const textAlign = style.precision?.textAlign?.detected || style.textAlign || 'center'
+  const textAlign = precision?.textAlign?.detected || styleAny.textAlign || 'center'
   // Text alignment is handled via position calculation above (anchor-based)
 
   // Add background box ONLY if explicitly specified and visible

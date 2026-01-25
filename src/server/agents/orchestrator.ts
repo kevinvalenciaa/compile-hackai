@@ -10,6 +10,7 @@ export interface AgentContext {
   projectId: string
   clipId?: string
   transcript?: string
+  clips?: Array<{ id: string; file_url: string; duration_ms: number }>
   selection?: {
     text: string
     startMs: number
@@ -21,6 +22,10 @@ export interface AgentResult {
   success: boolean
   segments?: Segment[]
   thumbnailUrl?: string
+  thumbnailBase64?: string
+  title?: string
+  subtitle?: string
+  metadata?: Record<string, unknown>
   captionStyle?: CaptionStyle
   extendedCaptionStyle?: ExtendedCaptionStyle
   presetName?: string

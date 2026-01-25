@@ -497,7 +497,8 @@ export class Compositor {
     this.unmount()
     this.videoManager.destroy()
     this.imageManager.destroy()
-    this.app.destroy(true, { children: true, texture: true, baseTexture: true })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.app.destroy(true, { children: true, texture: true, baseTexture: true } as any)
     this.eventListeners = {}
   }
 
