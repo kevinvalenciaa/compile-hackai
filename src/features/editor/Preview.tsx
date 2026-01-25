@@ -1241,6 +1241,7 @@ export function Preview() {
   // Preload music audio elements when segments change
   useEffect(() => {
     const currentRefs = musicAudioRefs.current
+    const createdInThisEffect: string[] = []
 
     // Create audio elements for all music segments
     musicSegments.forEach(segment => {
@@ -1262,15 +1263,16 @@ export function Preview() {
         normalizedUrl = '/' + musicUrl
       }
 
-      // Set the source
-      audio.src = normalizedUrl
-
       // Add load event handler
       audio.addEventListener('canplaythrough', () => {
         console.log('[Preview] Music loaded:', segment.properties.musicTitle || segment.id)
       })
 
       audio.addEventListener('error', () => {
+        // Ignore abort errors - these happen during cleanup when React Strict Mode remounts
+        if (!audio.src || audio.error?.message?.includes('aborted')) {
+          return
+        }
         // Log detailed error info for debugging
         const errorCode = audio.error?.code
         const errorMessage = audio.error?.message || 'Unknown error'
@@ -1282,7 +1284,11 @@ export function Preview() {
         )
       })
 
+      // Set the source after adding event listeners
+      audio.src = normalizedUrl
+
       currentRefs.set(segment.id, audio)
+      createdInThisEffect.push(segment.id)
     })
 
     // Remove audio elements for deleted segments
@@ -1293,6 +1299,18 @@ export function Preview() {
         currentRefs.delete(segmentId)
       }
     })
+
+    // Cleanup function to handle React Strict Mode double-mounting
+    return () => {
+      createdInThisEffect.forEach(segmentId => {
+        const audio = currentRefs.get(segmentId)
+        if (audio) {
+          audio.pause()
+          audio.src = ''
+          currentRefs.delete(segmentId)
+        }
+      })
+    }
   }, [musicSegments])
 
   // Sync music playback with video playhead
