@@ -115,12 +115,13 @@ export async function POST(request: NextRequest) {
       }
 
       // Fetch clips separately
-      const { data: clips, error: clipsError } = await supabase
+      const { data: clipsData, error: clipsError } = await supabase
         .from('clips')
         .select('id, file_path, duration_ms, order_index')
         .eq('project_id', projectId)
         .order('order_index', { ascending: true })
-        .returns<{ id: string; file_path: string; duration_ms: number | null; order_index: number }[]>()
+
+      const clips = clipsData as { id: string; file_path: string; duration_ms: number | null; order_index: number }[] | null
 
       if (clipsError) {
         console.error('[Thumbnail API] Failed to fetch clips:', clipsError)
@@ -151,11 +152,12 @@ export async function POST(request: NextRequest) {
       if (!transcriptText && clips && clips.length > 0) {
         const clipIds = clips.map(c => c.id)
         
-        const { data: transcripts, error: transcriptsError } = await supabase
+        const { data: transcriptsData, error: transcriptsError } = await supabase
           .from('transcripts')
           .select('full_text, clip_id')
           .in('clip_id', clipIds)
-          .returns<{ full_text: string | null; clip_id: string }[]>()
+
+        const transcripts = transcriptsData as { full_text: string | null; clip_id: string }[] | null
 
         if (transcriptsError) {
           console.error('[Thumbnail API] Failed to fetch transcripts:', transcriptsError)
@@ -163,7 +165,7 @@ export async function POST(request: NextRequest) {
 
         if (transcripts && transcripts.length > 0) {
           transcriptText = transcripts
-            .filter(t => t.full_text)
+            .filter((t): t is { full_text: string; clip_id: string } => t.full_text !== null)
             .map(t => t.full_text)
             .join(' ')
           console.log(`[Thumbnail API] Got transcript: ${transcriptText?.slice(0, 100)}...`)
