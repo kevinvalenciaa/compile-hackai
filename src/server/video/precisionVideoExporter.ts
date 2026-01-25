@@ -64,6 +64,8 @@ export interface EditorCaptionSegment {
   startMs: number
   endMs: number
   words?: TranscriptWord[]
+  /** Per-segment caption style (takes priority over global style) */
+  captionStyle?: ExtendedCaptionStyle
 }
 
 /**
@@ -357,27 +359,37 @@ function generateTemperatureFilter(temperature: number, intensity: number): stri
 
 /**
  * Convert editor segments to precision segments with word timing
+ *
+ * IMPORTANT: This function now supports per-segment styles!
+ * - If a segment has its own captionStyle, that style is used
+ * - Otherwise, the global fallback style is used
+ *
+ * This ensures the export matches the preview exactly.
  */
 export function convertToPrecisionSegments(
   segments: EditorCaptionSegment[],
-  style: ExtendedCaptionStyle,
+  fallbackStyle: ExtendedCaptionStyle,
   enableWordHighlighting: boolean
 ): PrecisionCaptionSegment[] {
-  console.log('[PrecisionExport] Caption style being used:', JSON.stringify({
-    fontFamily: style.fontFamily,
-    fontSize: style.fontSize,
-    fontSizePercent: style.fontSizePercent,
-    fontWeight: style.fontWeight,
-    color: style.color,
-    backgroundColor: style.backgroundColor,
-    position: style.position,
-    precision: style.precision ? {
-      font: style.precision.font,
-      position: style.precision.position,
+  console.log('[PrecisionExport] Global fallback style:', JSON.stringify({
+    fontFamily: fallbackStyle.fontFamily,
+    fontSize: fallbackStyle.fontSize,
+    fontSizePercent: fallbackStyle.fontSizePercent,
+    fontWeight: fallbackStyle.fontWeight,
+    color: fallbackStyle.color,
+    backgroundColor: fallbackStyle.backgroundColor,
+    position: fallbackStyle.position,
+    strokeColor: fallbackStyle.strokeColor,
+    strokeWidth: fallbackStyle.strokeWidth,
+    highlightColor: fallbackStyle.highlightColor,
+    animation: fallbackStyle.animation,
+    precision: fallbackStyle.precision ? {
+      font: fallbackStyle.precision.font,
+      position: fallbackStyle.precision.position,
     } : undefined,
   }, null, 2))
 
-  return segments.map(segment => {
+  return segments.map((segment, index) => {
     // Convert word timing if available
     let words: CaptionWord[] | undefined
     if (enableWordHighlighting && segment.words && segment.words.length > 0) {
@@ -387,12 +399,31 @@ export function convertToPrecisionSegments(
         endMs: w.end_ms,
       }))
     }
-    
+
+    // Use per-segment style if available, otherwise fall back to global style
+    // This ensures export matches preview exactly
+    const effectiveStyle = segment.captionStyle || fallbackStyle
+
+    if (index === 0) {
+      console.log('[PrecisionExport] Segment 0 style:', JSON.stringify({
+        hasSegmentStyle: !!segment.captionStyle,
+        fontFamily: effectiveStyle.fontFamily,
+        fontSize: effectiveStyle.fontSize,
+        fontSizePercent: effectiveStyle.fontSizePercent,
+        fontWeight: effectiveStyle.fontWeight,
+        color: effectiveStyle.color,
+        strokeColor: effectiveStyle.strokeColor,
+        strokeWidth: effectiveStyle.strokeWidth,
+        highlightColor: effectiveStyle.highlightColor,
+        animation: effectiveStyle.animation,
+      }, null, 2))
+    }
+
     return {
       text: segment.text,
       startMs: segment.startMs,
       endMs: segment.endMs,
-      style,
+      style: effectiveStyle,
       words,
     }
   })

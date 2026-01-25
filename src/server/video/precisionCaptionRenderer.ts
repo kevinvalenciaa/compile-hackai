@@ -359,8 +359,11 @@ function calculateFontSize(
   containerWidth?: number,
   text?: string
 ): number {
-  // Use source height if available, otherwise use container height (1:1 mapping)
-  const sourceHeight = style.sourceVideoHeight || containerHeight
+  // Use source height if available, with same fallback chain as Preview.tsx
+  // FIXED: Match preview's fallback to 720p for consistent scaling
+  const sourceHeight = style.sourceVideoHeight ||
+    style.precision?.sourceFrame?.height ||
+    720
 
   // MATCH PREVIEW: Clamp to reasonable bounds
   // Maximum font size: 12% of container height to ensure text fits (matches preview)
@@ -428,49 +431,47 @@ function calculatePosition(
   let translateY = '-50%'
 
   // Priority 1: TRUE precision bounding box
-  // Use container dimensions as fallback if source dimensions not provided
   if (style.precision?.boundingBox) {
     const bb = style.precision.boundingBox
     const anchor = style.precision.anchor || { x: 'center', y: 'middle' }
 
-    // Use source dimensions if available, otherwise assume container dimensions
-    const sourceWidth = style.sourceVideoWidth || containerWidth
-    const sourceHeight = style.sourceVideoHeight || containerHeight
-
-    const scaleX = containerWidth / sourceWidth
-    const scaleY = containerHeight / sourceHeight
+    // MATCH PREVIEW: Use same fallback chain
+    const sourceWidth = style.sourceVideoWidth ||
+      style.precision?.sourceFrame?.width ||
+      1920
+    const sourceHeight = style.sourceVideoHeight ||
+      style.precision?.sourceFrame?.height ||
+      1080
 
     const subPixelX = bb.xSubPixel || 0
     const subPixelY = bb.ySubPixel || 0
 
-    // Calculate position based on anchor
+    // MATCH PREVIEW: Calculate position as 0-1 ratio then convert to percentage
+    // Preview does: x = (bb.x + bb.width / 2) / sourceWidth
     if (anchor.x === 'left') {
-      posX = ((bb.x + subPixelX) * scaleX / containerWidth) * 100
+      posX = ((bb.x + subPixelX) / sourceWidth) * 100
       translateX = '0%'
     } else if (anchor.x === 'right') {
-      posX = ((bb.x + bb.width + subPixelX) * scaleX / containerWidth) * 100
+      posX = ((bb.x + bb.width + subPixelX) / sourceWidth) * 100
       translateX = '-100%'
     } else {
-      posX = ((bb.x + bb.width / 2 + subPixelX) * scaleX / containerWidth) * 100
+      posX = ((bb.x + bb.width / 2 + subPixelX) / sourceWidth) * 100
       translateX = '-50%'
     }
 
     if (anchor.y === 'top') {
-      posY = ((bb.y + subPixelY) * scaleY / containerHeight) * 100
+      posY = ((bb.y + subPixelY) / sourceHeight) * 100
       translateY = '0%'
     } else if (anchor.y === 'bottom' || anchor.y === 'baseline') {
-      posY = ((bb.y + bb.height + subPixelY) * scaleY / containerHeight) * 100
+      posY = ((bb.y + bb.height + subPixelY) / sourceHeight) * 100
       translateY = '-100%'
     } else {
-      posY = ((bb.y + bb.height / 2 + subPixelY) * scaleY / containerHeight) * 100
+      posY = ((bb.y + bb.height / 2 + subPixelY) / sourceHeight) * 100
       translateY = '-50%'
     }
-
-    return { x: posX, y: posY, translateX, translateY }
   }
-
   // Priority 2: Position percent (already in percentage format 0-100)
-  if (style.precision?.positionPercent) {
+  else if (style.precision?.positionPercent) {
     posX = style.precision.positionPercent.x
     posY = style.precision.positionPercent.y
 
@@ -480,34 +481,31 @@ function calculatePosition(
     if (anchor.x === 'right') translateX = '-100%'
     if (anchor.y === 'top') translateY = '0%'
     if (anchor.y === 'bottom' || anchor.y === 'baseline') translateY = '-100%'
-
-    return { x: posX, y: posY, translateX, translateY }
   }
-
   // Priority 3: Custom offset (0-1 range, convert to percentage)
-  if (style.customOffsetX !== undefined && style.customOffsetY !== undefined) {
-    posX = style.customOffsetX * 100
-    posY = style.customOffsetY * 100
-    return { x: posX, y: posY, translateX, translateY }
+  else if (style.customOffsetX !== undefined || style.customOffsetY !== undefined) {
+    posX = (style.customOffsetX ?? 0.5) * 100
+    posY = (style.customOffsetY ?? 0.85) * 100
   }
-
   // Priority 4: Position category (top/center/bottom)
-  // MATCH PREVIEW: Use exact same values as preview component
-  posX = 50  // Center horizontally
-  switch (style.position) {
-    case 'top':
-      posY = 12  // Matches preview's 0.12
-      break
-    case 'center':
-      posY = 50  // Matches preview's 0.5
-      break
-    case 'bottom':
-    default:
-      posY = 85  // Matches preview's 0.85
-      break
+  else {
+    posX = 50  // Center horizontally
+    switch (style.position) {
+      case 'top':
+        posY = 12  // Matches preview's 0.12
+        break
+      case 'center':
+        posY = 50  // Matches preview's 0.5
+        break
+      case 'bottom':
+      default:
+        posY = 85  // Matches preview's 0.85
+        break
+    }
   }
 
-  // MATCH PREVIEW: Clamp to safe bounds (5-95% vertically, 10-90% horizontally)
+  // MATCH PREVIEW: Clamp ALL positions to safe bounds (5-95% vertically, 10-90% horizontally)
+  // Preview does: x = Math.max(0.1, Math.min(0.9, x)) then * 100
   // This ensures captions stay within visible area
   posX = Math.max(10, Math.min(90, posX))
   posY = Math.max(5, Math.min(95, posY))
@@ -614,7 +612,9 @@ function generatePrecisionHTML(
 
   // Calculate scale factor for stroke/shadow (same as preview does)
   // This ensures stroke/shadow scale proportionally with font size
-  const sourceHeight = style.sourceVideoHeight || height
+  // MATCH PREVIEW EXACTLY: Preview uses style.sourceVideoHeight || 720 for shadows
+  // (NOT precision.sourceFrame.height - that's only used for font size)
+  const sourceHeight = style.sourceVideoHeight || 720
   const scaleFactor = height / sourceHeight
 
   // Add stroke shadows first (8-directional, matches preview)
@@ -673,7 +673,7 @@ function generatePrecisionHTML(
   }
 
   // Build word spans for word-by-word highlighting
-  // IMPORTANT: Use margin-right: 0.3em between words to match preview exactly
+  // IMPORTANT: Match Preview.tsx exactly - apply text-shadow, font-size, letter-spacing to each word span
   let captionContent: string
   if (hasWordTiming) {
     captionContent = words.map((word, idx) => {
@@ -683,22 +683,24 @@ function generatePrecisionHTML(
       const isLastWord = idx === words.length - 1
       // Match preview's marginRight: '0.3em' for spacing between words
       const marginStyle = isLastWord ? '' : 'margin-right: 0.3em;'
-      return `<span class="${wordClass}" style="color: ${wordColor}; ${marginStyle}">${escapeHtml(word.text)}</span>`
+      // FIXED: Apply text-shadow, font-size, letter-spacing per word like Preview.tsx does
+      return `<span class="${wordClass}" style="color: ${wordColor}; font-size: ${fontSize}px; font-weight: ${fontWeight}; text-shadow: ${combinedTextShadow}; letter-spacing: ${letterSpacing}em; text-transform: ${textTransform}; display: inline-block; ${marginStyle}">${escapeHtml(word.text)}</span>`
     }).join('')  // No space separator - margin handles spacing
   } else {
-    captionContent = escapeHtml(text)
+    // For non-word mode, wrap in a span with per-word styles
+    captionContent = `<span style="font-size: ${fontSize}px; font-weight: ${fontWeight}; text-shadow: ${combinedTextShadow}; letter-spacing: ${letterSpacing}em; text-transform: ${textTransform};">${escapeHtml(text)}</span>`
   }
 
-  // Background CSS
+  // Background CSS - matches Preview.tsx defaults
   let backgroundCSS = ''
   if (style.backgroundColor && style.backgroundColor !== 'transparent') {
-    const paddingX = style.paddingX || 16
-    const paddingY = style.paddingY || 8
+    const paddingX = style.paddingX || 20  // Match Preview's defaultPaddingX
+    const paddingY = style.paddingY || 12  // Match Preview's defaultPaddingY
     backgroundCSS = `
       background-color: ${style.backgroundColor};
       padding: ${paddingY}px ${paddingX}px;
-      border-radius: 4px;
-    `
+      border-radius: 12px;
+    `  // rounded-xl in Tailwind = 12px
   }
 
   // Animation style
@@ -731,64 +733,72 @@ function generatePrecisionHTML(
 
     ${animationCSS}
 
+    /* Outer position container - matches Preview's outer absolute div with flex justify-center */
     .caption-container {
       position: absolute;
       left: ${position.x}%;
       top: ${position.y}%;
       transform: translate(${position.translateX}, ${position.translateY});
+      /* MATCH PREVIEW: flex justify-center to center children horizontally */
+      display: flex;
+      justify-content: center;
+      /* Constrain to container bounds */
+      max-width: 90%;
+      /* MATCH PREVIEW: Force single line display */
+      white-space: nowrap;
+      ${animationStyle}
+    }
+
+    /* Inner text box - matches Preview's middle div EXACTLY */
+    .caption-text-box {
       font-family: '${style.fontFamily}', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: ${fontSize}px;
+      font-size: ${style.fontSize}px;
       font-weight: ${fontWeight};
       font-style: ${fontStyle};
-      color: ${textColor};
       letter-spacing: ${letterSpacing}em;
       line-height: ${lineHeight};
       text-align: ${textAlign};
       text-transform: ${textTransform};
       text-decoration: ${textDecoration};
-      text-shadow: ${combinedTextShadow};
-      /* SINGLE LINE: Force caption to stay on one line */
       white-space: nowrap;
-      /* Constrain to container and scale if needed */
-      max-width: 90%;
       ${backgroundCSS}
-      ${animationStyle}
     }
 
-    /* Auto-fit text within container using CSS containment */
+    /* Auto-fit text wrapper - matches Preview's transform scale wrapper */
     .caption-text-wrapper {
       display: inline-block;
       max-width: ${width * 0.9}px;
       transform-origin: center center;
     }
-
-    .word {
-      display: inline-block;
-      transition: color 0.1s ease-out;
-    }
-
-    .word.highlighted {
-      /* Highlight is applied via inline style */
-    }
   </style>
 </head>
 <body>
   <div class="caption-container">
-    <span class="caption-text-wrapper">${captionContent}</span>
+    <div class="caption-text-box">
+      <div class="caption-text-wrapper">${captionContent}</div>
+    </div>
   </div>
   <script>
-    // Auto-fit: scale text to fit within container bounds
+    // Auto-fit: scale text to fit within container bounds (matches Preview.tsx textScale EXACTLY)
     (function() {
       const wrapper = document.querySelector('.caption-text-wrapper');
-      const container = document.body;
       if (!wrapper) return;
 
+      // MATCH PREVIEW EXACTLY:
+      // const maxWidth = container.width * 0.90
+      // const padding = 20 // Extra padding for safety
+      // if (textRect.width > maxWidth - padding) {
+      //   const newScale = (maxWidth - padding) / textRect.width
+      //   setTextScale(Math.max(0.3, Math.min(1, newScale)))
+      // }
       const maxWidth = ${width} * 0.90;
+      const padding = 20;  // Extra padding for safety (matches Preview)
       const textWidth = wrapper.offsetWidth;
 
-      if (textWidth > maxWidth) {
-        const scale = maxWidth / textWidth;
-        wrapper.style.transform = 'scale(' + Math.max(0.3, scale) + ')';
+      if (textWidth > maxWidth - padding) {
+        const scale = (maxWidth - padding) / textWidth;
+        // Clamp between 0.3 and 1 (matches Preview)
+        wrapper.style.transform = 'scale(' + Math.max(0.3, Math.min(1, scale)) + ')';
       }
     })();
   </script>

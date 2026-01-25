@@ -77,7 +77,7 @@ const COLOR_PRESETS = [
 ]
 
 export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
-  const { project, clips } = useEditorStore()
+  const { project, clips, updateProjectThumbnail } = useEditorStore()
 
   // Generation state
   const [isGenerating, setIsGenerating] = useState(false)
@@ -116,9 +116,14 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
         .then(data => setFeatures(data.features))
         .catch(() => setFeatures({ subjectSegmentation: false, titleGeneration: false }))
 
-      // Check if project already has a saved thumbnail
+      // Load existing thumbnail if project has one
       if (project?.thumbnail_url) {
+        setThumbnailBase64(project.thumbnail_url)
         setIsSaved(true)
+      } else {
+        // Reset state if no saved thumbnail
+        setThumbnailBase64(null)
+        setIsSaved(false)
       }
     }
   }, [open, project?.thumbnail_url])
@@ -220,6 +225,11 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
         throw new Error(result.error || 'Failed to save thumbnail')
       }
 
+      // Update the store with the new thumbnail URL
+      if (result.imageUrl) {
+        updateProjectThumbnail(result.imageUrl)
+      }
+
       setIsSaved(true)
       toast.success('Thumbnail saved to project!')
     } catch (error) {
@@ -228,7 +238,7 @@ export function ThumbnailModal({ open, onOpenChange }: ThumbnailModalProps) {
     } finally {
       setIsGenerating(false)
     }
-  }, [project, thumbnailBase64, generatedTitle, generatedSubtitle, style])
+  }, [project, thumbnailBase64, generatedTitle, generatedSubtitle, style, updateProjectThumbnail])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

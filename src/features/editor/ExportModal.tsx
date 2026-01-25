@@ -50,12 +50,16 @@ interface PrecisionExportSegment {
   startMs: number
   endMs: number
   words?: Array<{ text: string; start_ms: number; end_ms: number }>
+  /** Per-segment caption style (takes priority over global style in export) */
+  captionStyle?: ExtendedCaptionStyle
 }
 
 interface PrecisionExportRequest {
   sourceVideoUrl: string
   outputFilename?: string
+  /** Global fallback style (used when segment doesn't have its own style) */
   style: ExtendedCaptionStyle
+  /** Caption segments - each can have its own captionStyle that overrides global */
   segments: PrecisionExportSegment[]
   options?: {
     width?: number
@@ -78,6 +82,12 @@ interface PrecisionExportRequest {
     lutSize?: 17 | 33 | 65
   }
   trimRanges?: Array<{ startMs: number; endMs: number }>
+  /** Per-clip video segments with their time ranges and global offsets */
+  clipSegments?: Array<{
+    url: string
+    ranges: Array<{ startMs: number; endMs: number }>
+    globalOffsetMs?: number
+  }>
 }
 
 interface ExportModalProps {
@@ -137,6 +147,10 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
 
   // ---------------------------------------------------------------------------
   // Helper: Build caption segments with word timing for precision export
+  //
+  // IMPORTANT: This now includes per-segment captionStyle to ensure
+  // export matches preview exactly. Each segment can have its own style
+  // (set when a style is applied to specific segments in the editor).
   // ---------------------------------------------------------------------------
   const buildPrecisionCaptionSegments = (): PrecisionExportSegment[] => {
     const captionSegments: PrecisionExportSegment[] = []
@@ -159,12 +173,17 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
           end_ms: el.end_ms,
         }))
 
+      // Include per-segment captionStyle if present
+      // This ensures export uses the exact same styles as preview
+      const segmentStyle = seg.properties.captionStyle as ExtendedCaptionStyle | undefined
+
       captionSegments.push({
         id: seg.id,
         text: seg.properties.text || '',
         startMs: seg.start_ms,
         endMs: seg.end_ms,
         words: wordsInRange.length > 0 ? wordsInRange : undefined,
+        captionStyle: segmentStyle,
       })
     }
 
@@ -376,6 +395,22 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         'high': { crf: 18, preset: 'slow' as const },
       }
       const qualitySettings = qualityMap[options.quality]
+
+      // Log caption segment styles for debugging
+      const segmentsWithStyle = captionSegments.filter(s => s.captionStyle)
+      console.log('[ExportModal] Caption segments:', captionSegments.length,
+        'with per-segment styles:', segmentsWithStyle.length,
+        'using fallback:', captionSegments.length - segmentsWithStyle.length)
+      if (segmentsWithStyle.length > 0) {
+        console.log('[ExportModal] First segment with style:', JSON.stringify({
+          fontFamily: segmentsWithStyle[0].captionStyle?.fontFamily,
+          fontSize: segmentsWithStyle[0].captionStyle?.fontSize,
+          fontWeight: segmentsWithStyle[0].captionStyle?.fontWeight,
+          color: segmentsWithStyle[0].captionStyle?.color,
+          strokeColor: segmentsWithStyle[0].captionStyle?.strokeColor,
+          strokeWidth: segmentsWithStyle[0].captionStyle?.strokeWidth,
+        }, null, 2))
+      }
 
       // Build request
       const exportRequest: PrecisionExportRequest = {

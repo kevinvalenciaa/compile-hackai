@@ -25,6 +25,8 @@ export interface CaptionSegmentForExport {
     start_ms: number
     end_ms: number
   }>
+  /** Per-segment caption style (takes priority over global style) */
+  captionStyle?: ExtendedCaptionStyle
 }
 
 /**

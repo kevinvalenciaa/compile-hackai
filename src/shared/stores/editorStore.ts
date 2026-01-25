@@ -256,6 +256,7 @@ interface EditorState {
   closeCaptionSettings: () => void
   openThumbnailModal: () => void
   closeThumbnailModal: () => void
+  updateProjectThumbnail: (thumbnailUrl: string) => void
 
   // Element actions (for transcript-driven editing)
   markElementsDeleted: (elementIds: string[]) => void
@@ -684,6 +685,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   closeCaptionSettings: () => set({ showCaptionSettings: false }),
   openThumbnailModal: () => set({ showThumbnailModal: true }),
   closeThumbnailModal: () => set({ showThumbnailModal: false }),
+  updateProjectThumbnail: (thumbnailUrl) => {
+    const { project } = get()
+    if (project) {
+      set({ project: { ...project, thumbnail_url: thumbnailUrl } })
+    }
+  },
 
   // Element actions for transcript-driven editing
   markElementsDeleted: (elementIds) => {
