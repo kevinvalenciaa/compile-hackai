@@ -309,7 +309,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Generate thumbnail
             // Generate thumbnail
-            const thumbnailUrl = await generateThumbnail(playableFile);
+            const thumbnailUrl = await generateThumbnail(playableFile as File);
 
             // Create mock clip with playable Object URL
             const clipId = nanoid();
@@ -469,7 +469,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Generate thumbnail client-side for immediate feedback
             // Generate thumbnail client-side for immediate feedback
-            const thumbnailUrl = await generateThumbnail(playableFile);
+            const thumbnailUrl = await generateThumbnail(playableFile as File);
 
             // Create clip record with transcription_status = 'pending'
             // eslint-disable-next-line @typescript-eslint/no-explicit-any

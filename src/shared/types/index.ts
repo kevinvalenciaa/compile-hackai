@@ -321,7 +321,16 @@ export interface AISuggestionData {
 }
 
 // Edit history for undo/redo
-export type EditActionType = 'delete' | 'restore' | 'add_annotation' | 'remove_annotation'
+export type EditActionType =
+  | 'delete'
+  | 'restore'
+  | 'add_annotation'
+  | 'remove_annotation'
+  | 'trim_clip'
+  | 'split_clip'
+  | 'set_transition'
+  | 'remove_transition'
+  | 'reorder_clips'
 
 export interface EditAction {
   id: string
@@ -331,6 +340,23 @@ export interface EditAction {
   elementIds?: string[]
   // For annotation actions
   annotation?: InlineAnnotation
+  // For trim_clip actions
+  clipId?: string
+  previousInMs?: number
+  previousOutMs?: number
+  newInMs?: number
+  newOutMs?: number
+  // For split_clip actions
+  originalClipId?: string
+  newClipIds?: string[]
+  splitTimeMs?: number
+  // For transition actions
+  fromClipId?: string
+  previousTransition?: ClipTransition | null
+  newTransition?: ClipTransition | null
+  // For reorder_clips actions
+  fromIndex?: number
+  toIndex?: number
 }
 
 // Style types (for video style cloning feature)

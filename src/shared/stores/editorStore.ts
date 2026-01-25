@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset } from '@/shared/types'
+import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset, ClipTransition } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 import { DEFAULT_EXTENDED_CAPTION_STYLE } from '@/shared/types/style'
 import { SYSTEM_CAPTION_PRESETS, generatePresetId } from '@/features/editor/captionPresets'
@@ -171,6 +171,8 @@ interface EditorState {
   segments: Segment[]
 
   // UI state
+  isInitialized: boolean
+  isVideoReady: boolean
   activeTab: 'script' | 'timeline' | 'preview'
   selectedClipId: string | null
   selectedSegmentId: string | null
@@ -199,6 +201,16 @@ interface EditorState {
   editHistory: EditAction[]
   historyIndex: number  // Current position in history (-1 means at latest)
 
+  // Timeline-specific state
+  selectedTimelineClipId: string | null
+  selectedTimelineTrack: 'video' | 'broll' | 'transition' | 'caption' | null
+  clipTransitions: Map<string, ClipTransition>
+  trimMode: 'in' | 'out' | null
+  trimClipId: string | null
+  isDraggingClip: boolean
+  dragClipId: string | null
+  dropTargetIndex: number | null
+
   // Actions
   initializeEditor: (
     project: Project,
@@ -211,6 +223,7 @@ interface EditorState {
   setPlayheadPosition: (ms: number) => void
   setIsPlaying: (playing: boolean) => void
   setIsSaving: (saving: boolean) => void
+  setVideoReady: (ready: boolean) => void
   setEditedTranscript: (text: string) => void
 
   // Clip actions
@@ -251,6 +264,27 @@ interface EditorState {
   redo: () => void
   clearHistory: () => void
 
+  // Timeline selection actions
+  setSelectedTimelineClip: (clipId: string | null, track?: 'video' | 'broll' | 'transition' | 'caption' | null) => void
+  clearTimelineSelection: () => void
+
+  // Clip transition actions (synced with annotations)
+  setClipTransition: (fromClipId: string, transition: ClipTransition | null) => void
+  getClipTransition: (fromClipId: string) => ClipTransition | null
+  syncTransitionToAnnotation: (fromClipId: string, transition: ClipTransition | null) => void
+  syncAnnotationToTransition: (annotation: InlineAnnotation) => void
+
+  // Trim actions
+  setTrimMode: (mode: 'in' | 'out' | null, clipId: string | null) => void
+  trimClip: (clipId: string, newInMs: number, newOutMs: number) => void
+
+  // Split action
+  splitClipAtPlayhead: (clipId: string) => void
+
+  // Drag-drop actions
+  setDragState: (isDragging: boolean, clipId: string | null) => void
+  setDropTarget: (index: number | null) => void
+
   // Utility
   getClipAtTime: (ms: number) => EditorClipWithTranscript | null
   getWordAtTime: (ms: number) => EditorWord | null
@@ -258,7 +292,11 @@ interface EditorState {
   getElementsInRange: (startMs: number, endMs: number) => EditorElement[]
   getEffectiveTimeRanges: () => EffectiveTimeRange[]
   getTotalDuration: () => number
+  getEditedDuration: () => number
+  getEditedTimeFromRaw: (rawMs: number) => number
+  getRawTimeFromEdited: (editedMs: number) => number
   getBrollSegmentAt: (ms: number) => Segment | null
+  getClipOffset: (clipIndex: number) => number
 }
 
 const defaultCaptionStyle: CaptionStyle = {
@@ -277,6 +315,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   project: null,
   clips: [],
   segments: [],
+  isInitialized: false,
+  isVideoReady: false,
   activeTab: 'script',
   selectedClipId: null,
   selectedSegmentId: null,
@@ -294,6 +334,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   annotations: [],
   editHistory: [],
   historyIndex: -1,
+
+  // Timeline-specific state initial values
+  selectedTimelineClipId: null,
+  selectedTimelineTrack: null,
+  clipTransitions: new Map(),
+  trimMode: null,
+  trimClipId: null,
+  isDraggingClip: false,
+  dragClipId: null,
+  dropTargetIndex: null,
 
   // Initialize editor with project data
   initializeEditor: (project, clips, segments) => {
@@ -354,6 +404,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       editedTranscript: transcriptText,
       playheadPosition: 0,
       isPlaying: false,
+      isInitialized: true,
+      isVideoReady: false,
       // Load saved annotations and caption settings
       annotations: savedSettings?.annotations || [],
       globalCaptionStyle: savedSettings?.globalCaptionStyle || DEFAULT_EXTENDED_CAPTION_STYLE,
@@ -367,6 +419,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setPlayheadPosition: (ms) => set({ playheadPosition: ms }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
   setIsSaving: (saving) => set({ isSaving: saving }),
+  setVideoReady: (ready) => set({ isVideoReady: ready }),
   setEditedTranscript: (text) => set({ editedTranscript: text }),
 
   addClip: (clip, transcript, localUrl) => {
@@ -639,16 +692,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   // Annotation actions
   addAnnotation: (annotation) => {
-    const { annotations, editHistory, historyIndex } = get()
-    
+    const { annotations, editHistory, historyIndex, syncAnnotationToTransition } = get()
+
     // Add the annotation
     set({ annotations: [...annotations, annotation] })
-    
+
+    // If this is a transition annotation, sync to clipTransitions for timeline display
+    if (annotation.type === 'transition') {
+      syncAnnotationToTransition(annotation)
+    }
+
     // Record in history (truncate any redo history)
-    const newHistory = historyIndex === -1 
-      ? editHistory 
+    const newHistory = historyIndex === -1
+      ? editHistory
       : editHistory.slice(0, historyIndex + 1)
-    
+
     set({
       editHistory: [...newHistory, {
         id: `hist_${Date.now()}`,
@@ -661,18 +719,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   removeAnnotation: (annotationId) => {
-    const { annotations, editHistory, historyIndex } = get()
+    const { annotations, editHistory, historyIndex, clipTransitions } = get()
     const annotation = annotations.find(a => a.id === annotationId)
-    
+
     if (!annotation) return
-    
+
     set({ annotations: annotations.filter(a => a.id !== annotationId) })
-    
+
+    // If this was a transition annotation, also remove from clipTransitions
+    if (annotation.type === 'transition') {
+      const fromClipId = annotation.position.clipId
+      const newTransitions = new Map(clipTransitions)
+      newTransitions.delete(fromClipId)
+      set({ clipTransitions: newTransitions })
+    }
+
     // Record in history
-    const newHistory = historyIndex === -1 
-      ? editHistory 
+    const newHistory = historyIndex === -1
+      ? editHistory
       : editHistory.slice(0, historyIndex + 1)
-    
+
     set({
       editHistory: [...newHistory, {
         id: `hist_${Date.now()}`,
@@ -715,15 +781,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   undo: () => {
-    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations } = get()
-    
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition } = get()
+
     // Calculate current position
     const currentIndex = historyIndex === -1 ? editHistory.length - 1 : historyIndex
-    
+
     if (currentIndex < 0) return // Nothing to undo
-    
+
     const action = editHistory[currentIndex]
-    
+
     // Reverse the action
     if (action.type === 'delete' && action.elementIds) {
       // Restore deleted elements
@@ -734,24 +800,46 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     } else if (action.type === 'add_annotation' && action.annotation) {
       // Remove added annotation
       set({ annotations: annotations.filter(a => a.id !== action.annotation!.id) })
+      // Also remove from clipTransitions if it was a transition
+      if (action.annotation.type === 'transition') {
+        const newTransitions = new Map(clipTransitions)
+        newTransitions.delete(action.annotation.position.clipId)
+        set({ clipTransitions: newTransitions })
+      }
     } else if (action.type === 'remove_annotation' && action.annotation) {
       // Re-add removed annotation
       set({ annotations: [...annotations, action.annotation] })
+      // Also restore to clipTransitions if it was a transition
+      if (action.annotation.type === 'transition') {
+        syncAnnotationToTransition(action.annotation)
+      }
+    } else if ((action.type === 'set_transition' || action.type === 'remove_transition') && action.fromClipId) {
+      // Restore previous transition state
+      const newTransitions = new Map(clipTransitions)
+      if (action.previousTransition) {
+        newTransitions.set(action.fromClipId, action.previousTransition)
+      } else {
+        newTransitions.delete(action.fromClipId)
+      }
+      set({ clipTransitions: newTransitions })
+      // Also sync to annotations
+      const { syncTransitionToAnnotation } = get()
+      syncTransitionToAnnotation(action.fromClipId, action.previousTransition || null)
     }
-    
+
     set({ historyIndex: currentIndex - 1 })
   },
 
   redo: () => {
-    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations } = get()
-    
+    const { editHistory, historyIndex, markElementsDeleted, restoreElements, annotations, clipTransitions, syncAnnotationToTransition } = get()
+
     // Calculate next position
     const nextIndex = historyIndex + 1
-    
+
     if (nextIndex >= editHistory.length) return // Nothing to redo
-    
+
     const action = editHistory[nextIndex]
-    
+
     // Re-apply the action
     if (action.type === 'delete' && action.elementIds) {
       markElementsDeleted(action.elementIds)
@@ -759,15 +847,328 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       restoreElements(action.elementIds)
     } else if (action.type === 'add_annotation' && action.annotation) {
       set({ annotations: [...annotations, action.annotation] })
+      // Also add to clipTransitions if it was a transition
+      if (action.annotation.type === 'transition') {
+        syncAnnotationToTransition(action.annotation)
+      }
     } else if (action.type === 'remove_annotation' && action.annotation) {
       set({ annotations: annotations.filter(a => a.id !== action.annotation!.id) })
+      // Also remove from clipTransitions if it was a transition
+      if (action.annotation.type === 'transition') {
+        const newTransitions = new Map(clipTransitions)
+        newTransitions.delete(action.annotation.position.clipId)
+        set({ clipTransitions: newTransitions })
+      }
+    } else if ((action.type === 'set_transition' || action.type === 'remove_transition') && action.fromClipId) {
+      // Re-apply the transition change
+      const newTransitions = new Map(clipTransitions)
+      if (action.newTransition) {
+        newTransitions.set(action.fromClipId, action.newTransition)
+      } else {
+        newTransitions.delete(action.fromClipId)
+      }
+      set({ clipTransitions: newTransitions })
+      // Also sync to annotations
+      const { syncTransitionToAnnotation } = get()
+      syncTransitionToAnnotation(action.fromClipId, action.newTransition || null)
     }
-    
+
     set({ historyIndex: nextIndex === editHistory.length - 1 ? -1 : nextIndex })
   },
 
   clearHistory: () => {
     set({ editHistory: [], historyIndex: -1 })
+  },
+
+  // Timeline selection actions
+  setSelectedTimelineClip: (clipId, track = 'video') => {
+    set({ selectedTimelineClipId: clipId, selectedTimelineTrack: track })
+  },
+
+  clearTimelineSelection: () => {
+    set({ selectedTimelineClipId: null, selectedTimelineTrack: null })
+  },
+
+  // Clip transition actions (synced with annotations)
+  setClipTransition: (fromClipId, transition) => {
+    const { clipTransitions, pushEditAction, syncTransitionToAnnotation } = get()
+    const previousTransition = clipTransitions.get(fromClipId) || null
+
+    // Record in history
+    pushEditAction({
+      id: `edit_${Date.now()}`,
+      type: transition ? 'set_transition' : 'remove_transition',
+      timestamp: Date.now(),
+      fromClipId,
+      previousTransition,
+      newTransition: transition,
+    })
+
+    const newTransitions = new Map(clipTransitions)
+    if (transition) {
+      newTransitions.set(fromClipId, transition)
+    } else {
+      newTransitions.delete(fromClipId)
+    }
+    set({ clipTransitions: newTransitions })
+
+    // Sync to annotations for script view
+    syncTransitionToAnnotation(fromClipId, transition)
+  },
+
+  getClipTransition: (fromClipId) => {
+    return get().clipTransitions.get(fromClipId) || null
+  },
+
+  // Sync a clip transition to an inline annotation (for script view display)
+  syncTransitionToAnnotation: (fromClipId, transition) => {
+    const { clips, annotations } = get()
+
+    // Find the clip and the last element of that clip
+    const clipIndex = clips.findIndex(c => c.clip.id === fromClipId)
+    if (clipIndex === -1) return
+
+    const clipData = clips[clipIndex]
+    const clipElements = clipData.elements.filter(el => !el.isDeleted)
+    const lastElement = clipElements[clipElements.length - 1]
+
+    if (!lastElement) return
+
+    // Find existing transition annotation for this clip
+    const existingAnnotationIndex = annotations.findIndex(
+      a => a.type === 'transition' &&
+           a.data.type === 'transition' &&
+           a.position.clipId === fromClipId
+    )
+
+    if (transition) {
+      // Create or update annotation
+      const annotationData = {
+        type: 'transition' as const,
+        transitionType: transition.type,
+        duration: transition.duration,
+      }
+
+      if (existingAnnotationIndex >= 0) {
+        // Update existing
+        const updatedAnnotations = [...annotations]
+        updatedAnnotations[existingAnnotationIndex] = {
+          ...updatedAnnotations[existingAnnotationIndex],
+          data: annotationData,
+        }
+        set({ annotations: updatedAnnotations })
+      } else {
+        // Create new
+        const newAnnotation: InlineAnnotation = {
+          id: `annot_trans_${fromClipId}_${Date.now()}`,
+          type: 'transition',
+          position: {
+            afterElementId: lastElement.id,
+            clipId: fromClipId,
+          },
+          data: annotationData,
+          createdAt: Date.now(),
+        }
+        set({ annotations: [...annotations, newAnnotation] })
+      }
+    } else {
+      // Remove annotation if exists
+      if (existingAnnotationIndex >= 0) {
+        set({ annotations: annotations.filter((_, i) => i !== existingAnnotationIndex) })
+      }
+    }
+  },
+
+  // Sync an annotation to clip transitions (when added from script view)
+  syncAnnotationToTransition: (annotation) => {
+    if (annotation.type !== 'transition' || annotation.data.type !== 'transition') return
+
+    const { clipTransitions } = get()
+    const data = annotation.data
+    const fromClipId = annotation.position.clipId
+
+    const newTransitions = new Map(clipTransitions)
+    newTransitions.set(fromClipId, {
+      type: data.transitionType,
+      duration: data.duration,
+    })
+    set({ clipTransitions: newTransitions })
+  },
+
+  // Trim actions
+  setTrimMode: (mode, clipId) => {
+    set({ trimMode: mode, trimClipId: clipId })
+  },
+
+  trimClip: (clipId, newInMs, newOutMs) => {
+    const { clips, elements, pushEditAction } = get()
+    const clipIndex = clips.findIndex(c => c.clip.id === clipId)
+    if (clipIndex === -1) return
+
+    const clipData = clips[clipIndex]
+    const originalDuration = clipData.clip.duration_ms || 0
+
+    // Record in history
+    pushEditAction({
+      id: `edit_${Date.now()}`,
+      type: 'trim_clip',
+      timestamp: Date.now(),
+      clipId,
+      previousInMs: 0,
+      previousOutMs: originalDuration,
+      newInMs,
+      newOutMs,
+    })
+
+    // Calculate clip offset
+    let clipOffset = 0
+    for (let i = 0; i < clipIndex; i++) {
+      clipOffset += clips[i].clip.duration_ms || 0
+    }
+
+    // Mark elements outside new boundaries as deleted
+    const updatedElements = elements.map(el => {
+      if (el.clipId !== clipId) return el
+      const localStart = el.start_ms - clipOffset
+      const localEnd = el.end_ms - clipOffset
+      if (localStart < newInMs || localEnd > newOutMs) {
+        return { ...el, isDeleted: true }
+      }
+      return el
+    })
+
+    // Update clip duration
+    const updatedClips = clips.map((c, i) => {
+      if (i !== clipIndex) return c
+      return {
+        ...c,
+        clip: {
+          ...c.clip,
+          duration_ms: newOutMs - newInMs,
+        },
+        elements: c.elements.map(el => {
+          const localStart = el.start_ms - clipOffset
+          const localEnd = el.end_ms - clipOffset
+          if (localStart < newInMs || localEnd > newOutMs) {
+            return { ...el, isDeleted: true }
+          }
+          return el
+        }),
+      }
+    })
+
+    set({ clips: updatedClips, elements: updatedElements })
+  },
+
+  // Split action
+  splitClipAtPlayhead: (clipId) => {
+    const { clips, playheadPosition, pushEditAction } = get()
+    const clipIndex = clips.findIndex(c => c.clip.id === clipId)
+    if (clipIndex === -1) return
+
+    // Calculate clip offset
+    let clipOffset = 0
+    for (let i = 0; i < clipIndex; i++) {
+      clipOffset += clips[i].clip.duration_ms || 0
+    }
+
+    const clipData = clips[clipIndex]
+    const clipDuration = clipData.clip.duration_ms || 0
+    const localSplitTime = playheadPosition - clipOffset
+
+    // Validate split point
+    if (localSplitTime <= 0 || localSplitTime >= clipDuration) return
+
+    const firstClipId = `${clipId}_a_${Date.now()}`
+    const secondClipId = `${clipId}_b_${Date.now()}`
+
+    // Record in history
+    pushEditAction({
+      id: `edit_${Date.now()}`,
+      type: 'split_clip',
+      timestamp: Date.now(),
+      originalClipId: clipId,
+      newClipIds: [firstClipId, secondClipId],
+      splitTimeMs: localSplitTime,
+    })
+
+    // Create first clip (start to split point)
+    const firstClip: EditorClipWithTranscript = {
+      ...clipData,
+      clip: {
+        ...clipData.clip,
+        id: firstClipId,
+        duration_ms: localSplitTime,
+      },
+      elements: clipData.elements.filter(el => {
+        const localEnd = el.end_ms - clipOffset
+        return localEnd <= localSplitTime
+      }),
+      words: clipData.words.filter(w => {
+        const localEnd = w.end_ms - clipOffset
+        return localEnd <= localSplitTime
+      }),
+    }
+
+    // Create second clip (split point to end)
+    const secondClip: EditorClipWithTranscript = {
+      ...clipData,
+      clip: {
+        ...clipData.clip,
+        id: secondClipId,
+        duration_ms: clipDuration - localSplitTime,
+        order_index: clipData.clip.order_index + 1,
+      },
+      elements: clipData.elements
+        .filter(el => {
+          const localStart = el.start_ms - clipOffset
+          return localStart >= localSplitTime
+        })
+        .map(el => ({
+          ...el,
+          clipId: secondClipId,
+          start_ms: el.start_ms - localSplitTime,
+          end_ms: el.end_ms - localSplitTime,
+        })),
+      words: clipData.words
+        .filter(w => {
+          const localStart = w.start_ms - clipOffset
+          return localStart >= localSplitTime
+        })
+        .map(w => ({
+          ...w,
+          clipId: secondClipId,
+          start_ms: w.start_ms - localSplitTime,
+          end_ms: w.end_ms - localSplitTime,
+        })),
+      color: CLIP_COLORS[(clipIndex + 1) % CLIP_COLORS.length],
+    }
+
+    // Replace original with two new clips
+    const newClips = [
+      ...clips.slice(0, clipIndex),
+      firstClip,
+      secondClip,
+      ...clips.slice(clipIndex + 1).map((c, i) => ({
+        ...c,
+        clip: { ...c.clip, order_index: clipIndex + 2 + i },
+        color: CLIP_COLORS[(clipIndex + 2 + i) % CLIP_COLORS.length],
+      })),
+    ]
+
+    // Rebuild elements array
+    const allElements = newClips.flatMap(c => c.elements)
+
+    set({ clips: newClips, elements: allElements })
+  },
+
+  // Drag-drop actions
+  setDragState: (isDragging, clipId) => {
+    set({ isDraggingClip: isDragging, dragClipId: clipId })
+  },
+
+  setDropTarget: (index) => {
+    set({ dropTargetIndex: index })
   },
 
   getClipAtTime: (ms) => {
@@ -876,10 +1277,162 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return clips.reduce((total, c) => total + (c.clip.duration_ms || 0), 0)
   },
 
+  getEditedDuration: () => {
+    const ranges = get().getEffectiveTimeRanges()
+    return ranges.reduce((total, range) => total + (range.endMs - range.startMs), 0)
+  },
+
+  // Convert raw source time to edited timeline time (accounts for deleted sections)
+  getEditedTimeFromRaw: (rawMs) => {
+    const { clips, elements } = get()
+    if (clips.length === 0) return 0
+
+    let editedTime = 0
+    let clipOffset = 0
+
+    for (const clipData of clips) {
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      if (rawMs < clipStart) {
+        // Raw time is before this clip, return accumulated edited time
+        return editedTime
+      }
+
+      // Get deleted ranges for this clip
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      // Merge overlapping deleted ranges
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+        } else if (range.startMs <= last.endMs + 10) {
+          last.endMs = Math.max(last.endMs, range.endMs)
+        } else {
+          mergedDeleted.push({ ...range })
+        }
+      }
+
+      // Calculate edited time up to rawMs within this clip
+      let cursor = clipStart
+      for (const deleted of mergedDeleted) {
+        if (rawMs <= cursor) break
+
+        if (rawMs < deleted.startMs) {
+          // Raw time is in an active section before this deleted range
+          editedTime += rawMs - cursor
+          return editedTime
+        }
+
+        if (rawMs < deleted.endMs) {
+          // Raw time is in a deleted section - return time at start of deleted section
+          editedTime += deleted.startMs - cursor
+          return editedTime
+        }
+
+        // Add the active section before this deleted range
+        editedTime += deleted.startMs - cursor
+        cursor = deleted.endMs
+      }
+
+      // Handle remaining active section after all deleted ranges
+      if (rawMs <= clipEnd) {
+        editedTime += rawMs - cursor
+        return editedTime
+      }
+
+      // Add remaining active duration in this clip
+      editedTime += clipEnd - cursor
+      clipOffset = clipEnd
+    }
+
+    return editedTime
+  },
+
+  // Convert edited timeline time back to raw source time
+  getRawTimeFromEdited: (editedMs) => {
+    const { clips, elements } = get()
+    if (clips.length === 0 || editedMs <= 0) return 0
+
+    let remainingEdited = editedMs
+    let clipOffset = 0
+
+    for (const clipData of clips) {
+      const clipDuration = clipData.clip.duration_ms || 0
+      const clipStart = clipOffset
+      const clipEnd = clipOffset + clipDuration
+
+      // Get deleted ranges for this clip
+      const deletedRanges = elements
+        .filter(el => el.clipId === clipData.clip.id && el.isDeleted)
+        .map(el => ({
+          startMs: Math.max(el.start_ms, clipStart),
+          endMs: Math.min(el.end_ms, clipEnd),
+        }))
+        .filter(range => range.endMs > range.startMs)
+        .sort((a, b) => a.startMs - b.startMs)
+
+      // Merge overlapping deleted ranges
+      const mergedDeleted: Array<{ startMs: number; endMs: number }> = []
+      for (const range of deletedRanges) {
+        const last = mergedDeleted[mergedDeleted.length - 1]
+        if (!last) {
+          mergedDeleted.push({ ...range })
+        } else if (range.startMs <= last.endMs + 10) {
+          last.endMs = Math.max(last.endMs, range.endMs)
+        } else {
+          mergedDeleted.push({ ...range })
+        }
+      }
+
+      // Walk through active sections to find where editedMs falls
+      let cursor = clipStart
+      for (const deleted of mergedDeleted) {
+        const activeLength = deleted.startMs - cursor
+        if (remainingEdited <= activeLength) {
+          return cursor + remainingEdited
+        }
+        remainingEdited -= activeLength
+        cursor = deleted.endMs
+      }
+
+      // Handle remaining active section after all deleted ranges
+      const finalActiveLength = clipEnd - cursor
+      if (remainingEdited <= finalActiveLength) {
+        return cursor + remainingEdited
+      }
+      remainingEdited -= finalActiveLength
+
+      clipOffset = clipEnd
+    }
+
+    // If we've exhausted all clips, return the end of the last clip
+    return get().getTotalDuration()
+  },
+
   getBrollSegmentAt: (ms) => {
     const { segments } = get()
     return segments
       .filter(s => s.type === 'broll')
       .find(s => ms >= s.start_ms && ms < s.end_ms) || null
+  },
+
+  getClipOffset: (clipIndex) => {
+    const { clips } = get()
+    let offset = 0
+    for (let i = 0; i < clipIndex && i < clips.length; i++) {
+      offset += clips[i].clip.duration_ms || 0
+    }
+    return offset
   },
 }))

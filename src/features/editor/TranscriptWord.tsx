@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useState } from "react";
 import { cn } from "@/shared/lib/utils";
-import { Film } from "lucide-react";
+import { Film, Type } from "lucide-react";
 import type { EditorElement } from "@/shared/types";
 
 export type WordState = "normal" | "selected" | "deleted" | "playing";
@@ -21,6 +21,31 @@ interface TranscriptWordProps {
   onClick: (elementId: string, event: React.MouseEvent) => void;
   onMouseDown: (elementId: string, event: React.MouseEvent) => void;
   onMouseEnter: (elementId: string, event: React.MouseEvent) => void;
+}
+
+// Custom comparison function to prevent re-renders when only callbacks change
+function arePropsEqual(
+  prevProps: TranscriptWordProps,
+  nextProps: TranscriptWordProps,
+): boolean {
+  // Compare visual state - only re-render if these change
+  return (
+    prevProps.element.id === nextProps.element.id &&
+    prevProps.element.text === nextProps.element.text &&
+    prevProps.element.isDeleted === nextProps.element.isDeleted &&
+    prevProps.element.type === nextProps.element.type &&
+    prevProps.state === nextProps.state &&
+    prevProps.isInSelection === nextProps.isInSelection &&
+    prevProps.isCursor === nextProps.isCursor &&
+    prevProps.hasBroll === nextProps.hasBroll &&
+    prevProps.isFirstInBroll === nextProps.isFirstInBroll &&
+    prevProps.isLastInBroll === nextProps.isLastInBroll &&
+    prevProps.hasCaptionStyle === nextProps.hasCaptionStyle &&
+    prevProps.isFirstInCaption === nextProps.isFirstInCaption &&
+    prevProps.isLastInCaption === nextProps.isLastInCaption
+  );
+  // Note: We intentionally skip comparing onClick, onMouseDown, onMouseEnter
+  // because they are stable enough and checking them causes unnecessary re-renders
 }
 
 export const TranscriptWord = memo(function TranscriptWord({
@@ -63,7 +88,7 @@ export const TranscriptWord = memo(function TranscriptWord({
   const isPlaying = state === "playing";
   const isSelected = isInSelection || state === "selected";
   const isSilence = element.type === "silence";
-  const [showBrollTooltip, setShowBrollTooltip] = useState(false);
+  const [showTooltip, setShowTooltip] = useState(false);
 
   const wordElement = (
     <span
@@ -82,68 +107,107 @@ export const TranscriptWord = memo(function TranscriptWord({
           "bg-muted/30 rounded px-1.5 py-0.5 mx-0.5",
         ],
 
-        // Deleted state - strike-through with fade
+        // Deleted state - strike-through with improved visibility and click target
         isDeleted && [
-          "line-through opacity-40 text-muted-foreground",
+          "line-through opacity-60 text-muted-foreground",
           "decoration-destructive/60 decoration-2",
-          "hover:opacity-60",
+          "px-1 py-0.5 -my-0.5", // Larger click target for easier selection
+          "hover:opacity-90 hover:bg-destructive/15 hover:ring-1 hover:ring-destructive/30",
+          "cursor-pointer",
         ],
 
-        // B-roll state - blue highlight (seamless across words)
-        // Wins background priority
+        // B-roll state - Subtle background highlight
         hasBroll &&
           !isDeleted && [
-            "rounded-none",
-            "border-t border-blue-500/50", // Always blue top
-            // If caption exists, use Green bottom border (solid bar), no underline
-            hasCaptionStyle
-              ? "border-b-2 border-b-green-500"
-              : "border-b border-blue-500/50",
+            "bg-blue-500/15", // Background for video
             "mx-0 px-0",
+            // Remove default roundedness to allow continuous flow
+            "rounded-none",
           ],
-        // First word in B-roll
-        hasBroll &&
-          !isDeleted &&
-          isFirstInBroll && ["border-l border-blue-500/50 rounded-l"],
-        // Last word in B-roll
-        hasBroll &&
-          !isDeleted &&
-          isLastInBroll && ["border-r border-blue-500/50 rounded-r"],
 
-        // Caption style (only if NO B-roll) - Green highlight (Reverting to highlight for consistency or just Text Change? User liked 'elegant'. Let's do Green Text + Border Bottom for consistency with Overlap)
-        // Actually, user said 'underlines look a little off'. Let's use Border Bottom for standalone captions too, to match overlap.
+        // Rounded corners for start/end of B-roll segments
+        hasBroll && !isDeleted && isFirstInBroll && "rounded-l-sm",
+        hasBroll && !isDeleted && isLastInBroll && "rounded-r-sm",
+
+        // Caption style - Green Underline
         hasCaptionStyle &&
+          !isDeleted && [
+            "border-b-2 border-green-500/80", // Explicit underline
+            "pb-[1px]", // Slight padding to separate underline from text
+          ],
+
+        // Selected state - Visual highlight only, no layout changes
+        isSelected &&
           !hasBroll &&
           !isDeleted && [
-            "text-green-500",
-            "border-b-2 border-green-500/50", // Use border instead of underline for smoothness
-            "mx-0 px-0",
+            "bg-amber-500/25 text-amber-50",
+            "rounded-[3px]",
+            "shadow-[0_0_0_1px_rgba(251,191,36,0.4),0_0_8px_rgba(251,191,36,0.15)]",
+            "relative z-10",
           ],
 
-        // Selected state
-        isSelected && ["bg-primary/40 text-white"],
+        // Selected + Deleted state - muted selection indicator
+        isSelected &&
+          isDeleted && [
+            "bg-amber-500/15",
+            "rounded-[3px]",
+            "shadow-[0_0_0_1px_rgba(251,191,36,0.25)]",
+          ],
+
+        // Selected state WITH B-roll - Preserve video feel with selection indicator
+        isSelected &&
+          hasBroll &&
+          !isDeleted && [
+            "bg-blue-500/35",
+            "text-blue-50",
+            "shadow-[0_0_0_1px_rgba(59,130,246,0.5),0_0_8px_rgba(59,130,246,0.2)]",
+            "relative z-10",
+          ],
 
         // Playing/current word state
         isPlaying &&
           !isDeleted && [
             "bg-primary/30 font-semibold",
-            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+            "ring-2 ring-primary/40 ring-offset-1 ring-offset-background z-20",
           ],
 
-        // Normal hover state (when not deleted or playing)
+        // Normal hover state (when not deleted or playing or selected)
         !isDeleted &&
           !isPlaying &&
           !isSelected &&
+          !hasBroll && [
+            "hover:bg-white/10 hover:rounded-[3px]",
+          ],
+
+        // B-roll specific hover (darker background to show interaction)
+        hasBroll &&
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && ["hover:bg-blue-500/25 cursor-pointer"],
+
+        // Caption specific hover (if only caption)
+        hasCaptionStyle &&
           !hasBroll &&
-          !hasCaptionStyle && ["hover:bg-muted/50"],
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && ["hover:bg-green-500/10 cursor-pointer"],
+
+        // Cursor word emphasis - subtle indicator without animation
+        isCursor &&
+          !isDeleted &&
+          !isPlaying &&
+          !isSelected && [
+            "bg-white/10 rounded-[3px]",
+            "ring-1 ring-white/20",
+          ],
       )}
       onClick={handleClick}
       onMouseDown={handleMouseDown}
       onMouseEnter={(e) => {
         handleMouseEnter(e);
-        if (hasBroll && !isDeleted) setShowBrollTooltip(true);
+        if ((hasBroll || hasCaptionStyle) && !isDeleted) setShowTooltip(true);
       }}
-      onMouseLeave={() => setShowBrollTooltip(false)}
+      onMouseLeave={() => setShowTooltip(false)}
       title={
         isSilence
           ? `Silence: ${element.text} - Click to select, Delete to trim`
@@ -152,24 +216,33 @@ export const TranscriptWord = memo(function TranscriptWord({
             : undefined
       }
     >
+      {/* Cursor indicator - subtle vertical line */}
       {isCursor && !isDeleted && !isPlaying && !isSelected && (
-        <span className="absolute -left-[1px] top-[15%] h-[70%] w-[2px] bg-primary animate-pulse rounded-full pointer-events-none" />
+        <span className="absolute -right-[1px] top-[10%] h-[80%] w-[1.5px] bg-amber-400/70 rounded-full pointer-events-none z-20" />
       )}
       {element.text}
     </span>
   );
 
-  // Wrap B-roll words with a tooltip container
-  if (hasBroll && !isDeleted) {
+  // Wrap words with a tooltip container if they have special nodes
+  if ((hasBroll || hasCaptionStyle) && !isDeleted) {
     return (
       <span className="relative inline">
         {wordElement}
-        {showBrollTooltip && (
-          <span className="absolute -top-7 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
-            <span className="flex items-center gap-1 px-2 py-1 bg-blue-500 text-white text-xs font-medium rounded shadow-lg whitespace-nowrap">
-              <Film className="h-3 w-3" />
-              B-roll
-            </span>
+        {showTooltip && (
+          <span className="absolute -top-8 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex gap-1 animate-in fade-in zoom-in-95 duration-100">
+            {hasBroll && (
+              <span className="flex items-center gap-1 px-1.5 py-0.5 bg-blue-500 text-white text-[10px] font-medium rounded shadow-sm whitespace-nowrap">
+                <Film className="h-3 w-3" />
+                B-roll
+              </span>
+            )}
+            {hasCaptionStyle && (
+              <span className="flex items-center gap-1 px-1.5 py-0.5 bg-green-600 text-white text-[10px] font-medium rounded shadow-sm whitespace-nowrap">
+                <Type className="h-3 w-3" />
+                Caption
+              </span>
+            )}
           </span>
         )}
       </span>
@@ -177,9 +250,11 @@ export const TranscriptWord = memo(function TranscriptWord({
   }
 
   return wordElement;
-});
+}, arePropsEqual);
 
 // Separator between words (space)
+// Spaces are NOT highlighted during selection - only individual words are
+// This creates a cleaner "chip" selection appearance
 export const WordSeparator = memo(function WordSeparator({
   isInSelection,
   hasBroll = false,
@@ -193,14 +268,12 @@ export const WordSeparator = memo(function WordSeparator({
     <span
       className={cn(
         "select-none",
-        isInSelection && "bg-primary/20",
-        hasBroll && [
-          "shadow-none border-t border-blue-500/50",
-          hasCaptionStyle
-            ? "border-b-2 border-b-green-500"
-            : "border-b border-blue-500/50",
-        ],
-        hasCaptionStyle && !hasBroll && "border-b-2 border-green-500/50", // Match standalone caption style
+        // Only B-roll segments highlight spaces (continuous visual block)
+        hasBroll && "bg-blue-500/15",
+        hasBroll && isInSelection && "bg-blue-500/25",
+
+        // Caption underline extends through spaces for continuity
+        hasCaptionStyle && "border-b-2 border-green-500/80 pb-[1px]",
       )}
     >
       {" "}
