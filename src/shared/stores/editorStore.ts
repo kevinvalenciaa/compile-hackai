@@ -203,7 +203,7 @@ interface EditorState {
 
   // Timeline-specific state
   selectedTimelineClipId: string | null
-  selectedTimelineTrack: 'video' | 'broll' | 'transition' | 'caption' | null
+  selectedTimelineTrack: 'video' | 'broll' | 'transition' | 'caption' | 'music' | null
   clipTransitions: Map<string, ClipTransition>
   trimMode: 'in' | 'out' | null
   trimClipId: string | null
@@ -269,7 +269,7 @@ interface EditorState {
   refreshSegments: (projectId: string) => Promise<void>
 
   // Timeline selection actions
-  setSelectedTimelineClip: (clipId: string | null, track?: 'video' | 'broll' | 'transition' | 'caption' | null) => void
+  setSelectedTimelineClip: (clipId: string | null, track?: 'video' | 'broll' | 'transition' | 'caption' | 'music' | null) => void
   clearTimelineSelection: () => void
 
   // Clip transition actions (synced with annotations)
@@ -301,6 +301,10 @@ interface EditorState {
   getRawTimeFromEdited: (editedMs: number) => number
   getBrollSegmentAt: (ms: number) => Segment | null
   getClipOffset: (clipIndex: number) => number
+
+  // Music segment helpers
+  getMusicSegments: () => Segment[]
+  getMusicSegmentAt: (ms: number) => Segment | null
 }
 
 // Default caption style for NEW projects only
@@ -1463,5 +1467,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       offset += clips[i].clip.duration_ms || 0
     }
     return offset
+  },
+
+  // Music segment helpers
+  getMusicSegments: () => {
+    const { segments } = get()
+    return segments.filter(s => s.type === 'music').sort((a, b) => a.order_index - b.order_index)
+  },
+
+  getMusicSegmentAt: (ms) => {
+    const { segments } = get()
+    return segments
+      .filter(s => s.type === 'music')
+      .find(s => ms >= s.start_ms && ms < s.end_ms) || null
   },
 }))

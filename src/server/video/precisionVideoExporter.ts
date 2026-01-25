@@ -40,6 +40,7 @@ import {
   type CaptionWord,
   type RenderProgressCallback,
 } from './precisionCaptionRenderer'
+import type { MusicSegmentForExport } from './ffmpeg'
 
 // ============================================================================
 // TYPES
@@ -123,11 +124,16 @@ export interface PrecisionExportOptions {
   tempDir?: string
   /** Keep temp files after export */
   keepTempFiles?: boolean
-  /** 
-   * Color grading options for 98%+ accurate color matching 
+  /**
+   * Color grading options for 98%+ accurate color matching
    * When provided with lutCubeData, applies exact 3D LUT transformation
    */
   colorGrading?: ColorGradingOptions
+  /**
+   * Background music segments to mix into the video
+   * Multiple tracks supported with independent volume/fade settings
+   */
+  musicSegments?: MusicSegmentForExport[]
 }
 
 /**
@@ -426,6 +432,14 @@ async function checkFFmpeg(): Promise<boolean> {
 }
 
 /**
+ * Get video duration in seconds
+ */
+async function getVideoDuration(videoPath: string): Promise<number> {
+  const info = await getVideoInfo(videoPath)
+  return info.duration
+}
+
+/**
  * Get video info using FFprobe
  */
 async function getVideoInfo(videoPath: string): Promise<{
@@ -684,11 +698,121 @@ export async function exportVideoPrecision(
       filterComplex = `movie=${captionFramesDir}/caption_%06d.png:loop=0,fps=${fps},format=rgba[captions];[0:v][captions]overlay=0:0:format=auto`
     }
     
+    // ========================================================================
+    // MUSIC MIXING SETUP
+    // ========================================================================
+
+    const musicFilenames: string[] = []
+    let audioFilterComplex = ''
+    let audioOutputMap = '0:a?'
+
+    if (options.musicSegments && options.musicSegments.length > 0) {
+      onProgress?.({
+        stage: 'encoding',
+        progress: 0.63,
+        message: 'Preparing background music...',
+      })
+
+      // Download and write music files to temp directory
+      for (let i = 0; i < options.musicSegments.length; i++) {
+        const segment = options.musicSegments[i]
+        const musicPath = path.join(tempDir, `music_${i}.mp3`)
+
+        try {
+          // Fetch music file
+          const response = await fetch(segment.musicUrl)
+          if (!response.ok) {
+            throw new Error(`Failed to fetch music: ${response.status}`)
+          }
+          const buffer = Buffer.from(await response.arrayBuffer())
+          await fs.writeFile(musicPath, buffer)
+          musicFilenames.push(musicPath)
+          console.log(`[PrecisionExport] Downloaded music file ${i + 1}/${options.musicSegments.length}`)
+        } catch (error) {
+          console.error(`[PrecisionExport] Failed to download music: ${segment.musicUrl}`, error)
+          // Continue without this track
+        }
+      }
+
+      // Generate audio mix filter if we have music files
+      if (musicFilenames.length > 0) {
+        const videoDuration = await getVideoDuration(options.sourceVideo)
+
+        // Build audio filter
+        const audioFilters: string[] = []
+
+        // Calculate global ducking level
+        let globalDucking = 1
+        for (const segment of options.musicSegments) {
+          globalDucking = Math.min(globalDucking, segment.originalAudioDucking)
+        }
+
+        // Apply ducking to original audio
+        audioFilters.push(`[0:a]volume=${globalDucking.toFixed(2)}[original]`)
+
+        // Process each music track
+        const musicLabels: string[] = []
+        options.musicSegments.forEach((segment, index) => {
+          if (index >= musicFilenames.length) return
+
+          const musicInputIndex = index + 1
+          const label = `music${index}`
+          musicLabels.push(`[${label}]`)
+
+          const startSec = segment.startMs / 1000
+          const duration = (segment.endMs - segment.startMs) / 1000
+          const fadeInSec = segment.fadeInMs / 1000
+          const fadeOutSec = segment.fadeOutMs / 1000
+          const fadeOutStart = Math.max(0, duration - fadeOutSec)
+
+          const filters = [
+            `afade=t=in:st=0:d=${fadeInSec.toFixed(2)}`,
+            `afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOutSec.toFixed(2)}`,
+            `volume=${segment.volume.toFixed(2)}`,
+          ]
+
+          if (segment.startMs > 0) {
+            filters.push(`adelay=${segment.startMs}|${segment.startMs}`)
+          }
+
+          filters.push(`apad=whole_dur=${videoDuration.toFixed(2)}`)
+
+          audioFilters.push(`[${musicInputIndex}:a]${filters.join(',')}[${label}]`)
+        })
+
+        // Mix all audio streams
+        const allInputs = ['[original]', ...musicLabels].join('')
+        const numInputs = 1 + musicLabels.length
+        audioFilters.push(`${allInputs}amix=inputs=${numInputs}:duration=first:dropout_transition=2[aout]`)
+
+        audioFilterComplex = audioFilters.join(';')
+        audioOutputMap = '[aout]'
+
+        console.log(`[PrecisionExport] Audio mixing enabled with ${musicLabels.length} music track(s)`)
+      }
+    }
+
+    // ========================================================================
+    // BUILD FFMPEG COMMAND
+    // ========================================================================
+
     const ffmpegArgs: string[] = [
       '-i', options.sourceVideo,
-      '-filter_complex', filterComplex,
     ]
-    
+
+    // Add music files as inputs
+    for (const musicPath of musicFilenames) {
+      ffmpegArgs.push('-i', musicPath)
+    }
+
+    // Combine video and audio filter complexes
+    let fullFilterComplex = filterComplex
+    if (audioFilterComplex) {
+      fullFilterComplex = `${filterComplex};${audioFilterComplex}`
+    }
+
+    ffmpegArgs.push('-filter_complex', fullFilterComplex)
+
     // Add codec settings
     switch (options.codec || 'h264') {
       case 'h264':
@@ -708,7 +832,10 @@ export async function exportVideoPrecision(
         break
     }
     
-    // Audio settings
+    // Audio settings - map mixed audio if we have music
+    if (audioOutputMap !== '0:a?') {
+      ffmpegArgs.push('-map', '0:v', '-map', audioOutputMap)
+    }
     ffmpegArgs.push('-c:a', 'aac', '-b:a', '192k')
     
     // Output
@@ -774,6 +901,7 @@ export async function exportVideoPrecision(
         colorGradingApplied,
         colorGradingMethod,
         lutSize,
+        musicTracksCount: musicFilenames.length,
       },
     }
   } catch (error) {

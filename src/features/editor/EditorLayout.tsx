@@ -8,6 +8,7 @@ import { MediaBrowser } from "./MediaBrowser";
 import { ScriptEditor } from "./ScriptEditor";
 import { Preview } from "./Preview";
 import { Timeline } from "./Timeline";
+import { MusicPanel } from "./music/MusicPanel";
 import { Button } from "@/shared/components/ui/button";
 import { PanelRightClose, PanelRight, ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
@@ -35,7 +36,7 @@ export function EditorLayout({
   const { initializeEditor, isInitialized, isVideoReady, clips } = useEditorStore();
   const isEditorReady = isInitialized && (clips.length === 0 || isVideoReady);
   const [isPreviewCollapsed, setIsPreviewCollapsed] = useState(false);
-  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media">(
+  const [rightPanelTab, setRightPanelTab] = useState<"preview" | "media" | "music">(
     "preview",
   );
   const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
@@ -183,6 +184,17 @@ export function EditorLayout({
                 >
                   Media
                 </button>
+                <button
+                  onClick={() => setRightPanelTab("music")}
+                  className={cn(
+                    "px-4 py-2 text-sm font-medium transition-colors",
+                    rightPanelTab === "music"
+                      ? "text-foreground border-b-2 border-primary"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Music
+                </button>
               </div>
               <Button
                 variant="ghost"
@@ -194,11 +206,9 @@ export function EditorLayout({
               </Button>
             </div>
             <div className="flex-1 overflow-hidden flex flex-col">
-              {rightPanelTab === "preview" ? (
-                <Preview />
-              ) : (
-                <MediaBrowser projectId={project.id} />
-              )}
+              {rightPanelTab === "preview" && <Preview />}
+              {rightPanelTab === "media" && <MediaBrowser projectId={project.id} />}
+              {rightPanelTab === "music" && <MusicPanel />}
             </div>
           </div>
         </div>

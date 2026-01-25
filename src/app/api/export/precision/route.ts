@@ -20,13 +20,14 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { 
-  exportVideoPrecision, 
+import {
+  exportVideoPrecision,
   validateExportOptions,
   type PrecisionExportOptions,
   type EditorCaptionSegment,
   type ColorGradingOptions,
 } from '@/server/video/precisionVideoExporter'
+import type { MusicSegmentForExport } from '@/server/video/ffmpeg'
 import type { ExtendedCaptionStyle, EnhancedColorGradingProfile } from '@/shared/types/style'
 import path from 'path'
 import os from 'os'
@@ -62,11 +63,16 @@ interface ExportRequestBody {
     wordHighlighting?: boolean
     enableAnimations?: boolean
   }
-  /** 
+  /**
    * Color grading options for 98%+ accurate color cloning.
    * When lutCubeData is provided, uses FFmpeg lut3d filter.
    */
   colorGrading?: ColorGradingRequest
+  /**
+   * Music segments for background audio mixing.
+   * URLs must be absolute for server-side fetching.
+   */
+  musicSegments?: MusicSegmentForExport[]
 }
 
 export async function POST(request: NextRequest) {
@@ -136,6 +142,11 @@ export async function POST(request: NextRequest) {
       wordHighlighting: body.options?.wordHighlighting ?? true,
       enableAnimations: body.options?.enableAnimations ?? false,
       colorGrading,
+      musicSegments: body.musicSegments,
+    }
+
+    if (body.musicSegments && body.musicSegments.length > 0) {
+      console.log('[PrecisionExport API] Music segments:', body.musicSegments.length)
     }
     
     // Validate options
