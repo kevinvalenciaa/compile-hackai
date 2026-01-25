@@ -1,6 +1,13 @@
 "use client";
 
-import { memo, useLayoutEffect, useState, useRef } from "react";
+import {
+  memo,
+  useLayoutEffect,
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+} from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -10,47 +17,147 @@ import {
   TooltipTrigger,
 } from "@/shared/components/ui/tooltip";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/shared/components/ui/popover";
+import {
   Trash2,
   Film,
   ArrowRightLeft,
   Sparkles,
   Type,
   RotateCcw,
+  Pencil,
+  X,
 } from "lucide-react";
-
-// Import types
+import { ContextualBrollPopover } from "./ContextualBrollPopover";
+import { ContextualCaptionPopover } from "./ContextualCaptionPopover";
+import { AISuggestionPanel } from "./AISuggestionPanel";
 import type { CaptionPreset } from "@/shared/types";
 import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
   selectedElementIds: string[];
   selectedText?: string;
+  selectionRange?: { startMs: number; endMs: number } | null;
   hasDeletedInSelection: boolean;
   containerRef: React.RefObject<HTMLElement>;
   onDelete: () => void;
   onRestore: () => void;
-  onAddBroll: () => void;
+  currentBrollPexelsId?: number | null;
+  customCaptionPresets?: CaptionPreset[];
+  activeCaptionPresetId?: string;
+
   onAddTransition: () => void;
-  onRequestAI: () => void;
-  onAddCaption: () => void;
-  onApplyCaptionStyle?: (style: ExtendedCaptionStyle, presetName?: string) => void;
-  onSavePreset?: (name: string, style: ExtendedCaptionStyle) => void;
-  customPresets?: CaptionPreset[];
+
+  // New props for editing/removal
+  hasBrollInSelection?: boolean;
+  hasCaptionInSelection?: boolean;
+  onRemoveBroll?: () => void;
+  onRemoveCaption?: () => void;
+  openIntent?: "broll" | "caption" | "ai" | null;
+  onOpenIntentHandled?: () => void;
 }
 
 export const SelectionToolbar = memo(function SelectionToolbar({
   selectedElementIds,
+  selectedText = "",
+  selectionRange,
   hasDeletedInSelection,
   containerRef,
   onDelete,
   onRestore,
-  onAddBroll,
+  currentBrollPexelsId,
+  customCaptionPresets,
+  activeCaptionPresetId,
   onAddTransition,
-  onRequestAI,
-  onAddCaption,
+  hasBrollInSelection,
+  hasCaptionInSelection,
+  onRemoveBroll,
+  onRemoveCaption,
+  openIntent,
+  onOpenIntentHandled,
 }: SelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+
+  // Popover states
+  const [isBrollOpen, setIsBrollOpen] = useState(false);
+  const [isCaptionOpen, setIsCaptionOpen] = useState(false);
+  const [isAIOpen, setIsAIOpen] = useState(false);
+  const [brollQueryOverride, setBrollQueryOverride] = useState<string | null>(
+    null,
+  );
+
+  const openBroll = useCallback(
+    (query?: string) => {
+      if (query) setBrollQueryOverride(query);
+      setIsBrollOpen(true);
+      setIsCaptionOpen(false);
+      setIsAIOpen(false);
+    },
+    [],
+  );
+
+  const openCaption = useCallback(() => {
+    setIsCaptionOpen(true);
+    setIsBrollOpen(false);
+    setIsAIOpen(false);
+  }, []);
+
+  const openAI = useCallback(() => {
+    setIsAIOpen(true);
+    setIsBrollOpen(false);
+    setIsCaptionOpen(false);
+  }, []);
+
+  const handleBrollOpenChange = useCallback(
+    (open: boolean) => {
+      setIsBrollOpen(open);
+      if (!open) setBrollQueryOverride(null);
+      if (open) {
+        setIsCaptionOpen(false);
+        setIsAIOpen(false);
+      }
+    },
+    [],
+  );
+
+  const handleCaptionOpenChange = useCallback((open: boolean) => {
+    setIsCaptionOpen(open);
+    if (open) {
+      setIsBrollOpen(false);
+      setIsAIOpen(false);
+    }
+  }, []);
+
+  const handleAIOpenChange = useCallback((open: boolean) => {
+    setIsAIOpen(open);
+    if (open) {
+      setIsBrollOpen(false);
+      setIsCaptionOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!openIntent) return;
+    if (openIntent === "broll") openBroll();
+    if (openIntent === "caption") openCaption();
+    if (openIntent === "ai") openAI();
+    onOpenIntentHandled?.();
+  }, [openIntent, openBroll, openCaption, openAI, onOpenIntentHandled]);
+
+  useEffect(() => {
+    if (selectedElementIds.length > 0) return;
+    setIsBrollOpen(false);
+    setIsCaptionOpen(false);
+    setIsAIOpen(false);
+    setBrollQueryOverride(null);
+  }, [selectedElementIds.length]);
 
   // Calculate position based on selection using useLayoutEffect for DOM measurements
   useLayoutEffect(() => {
@@ -97,7 +204,10 @@ export const SelectionToolbar = memo(function SelectionToolbar({
       let top = minTop - containerRect.top + scrollTop - 48; // 48px above selection
 
       // Clamp to container bounds
-      left = Math.max(8, Math.min(left, container.clientWidth - toolbarWidth - 8));
+      left = Math.max(
+        8,
+        Math.min(left, container.clientWidth - toolbarWidth - 8),
+      );
       top = Math.max(8, top);
 
       setPosition({ top, left });
@@ -110,6 +220,19 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     return null;
   }
 
+  // Helper for popover completion
+  const handleBrollDone = (success: boolean) => {
+    if (success) setIsBrollOpen(false);
+    setBrollQueryOverride(null);
+  };
+
+  const handleCaptionDone = () => {
+    setIsCaptionOpen(false);
+  };
+
+  // Safe fallback range if missing
+  const safeRange = selectionRange || { startMs: 0, endMs: 1000 };
+
   return (
     <TooltipProvider delayDuration={300}>
       <div
@@ -118,15 +241,17 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           "absolute z-50 flex items-center gap-0.5",
           "bg-popover/95 backdrop-blur-sm border border-border",
           "rounded-lg shadow-lg px-1 py-1",
-          "animate-in fade-in-0 zoom-in-95 duration-150"
+          "animate-in fade-in-0 zoom-in-95 duration-150",
+          (isBrollOpen || isCaptionOpen || isAIOpen) && "opacity-100", // prevent fading out if interacting
         )}
         style={{
           top: position.top,
           left: position.left,
         }}
         onMouseDown={(e) => e.preventDefault()} // Prevent losing selection
+        onClick={(e) => e.stopPropagation()} // Prevent bubbling to editor container (which closes toolbar)
       >
-        {/* Delete button */}
+        {/* Delete button (Text Content) */}
         {!hasDeletedInSelection && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -140,7 +265,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              Delete selection
+              Delete text
               <span className="ml-2 text-muted-foreground">⌫</span>
             </TooltipContent>
           </Tooltip>
@@ -167,23 +292,74 @@ export const SelectionToolbar = memo(function SelectionToolbar({
 
         <div className="w-px h-5 bg-border mx-0.5" />
 
-        {/* B-roll button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-blue-400 hover:text-blue-400 hover:bg-blue-400/10"
-              onClick={onAddBroll}
-            >
-              <Film className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Add B-roll footage
-            <span className="ml-2 text-muted-foreground">⌘B</span>
-          </TooltipContent>
-        </Tooltip>
+        {/* B-roll Controls */}
+        {hasBrollInSelection ? (
+          <>
+            {/* Edit B-roll (Re-uses Popover but with different trigger/state potentially, or just re-opens) */}
+            <ContextualBrollPopover
+              isOpen={isBrollOpen}
+              onOpenChange={handleBrollOpenChange}
+              initialQuery={brollQueryOverride || selectedText || "video"}
+              insertPosition={safeRange}
+              currentBrollPexelsId={currentBrollPexelsId}
+              onComplete={handleBrollDone}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-blue-400 hover:text-blue-400 hover:bg-blue-400/10"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openBroll();
+                  }}
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+              }
+            />
+
+            {/* Remove B-roll */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-blue-400/70 hover:text-destructive hover:bg-destructive/10"
+                  onClick={onRemoveBroll}
+                >
+                  <div className="relative">
+                    <Film className="h-4 w-4" />
+                    <div className="absolute -bottom-1 -right-1 bg-background rounded-full p-[1px]">
+                      <X className="h-2 w-2" />
+                    </div>
+                  </div>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" className="text-xs">
+                Remove B-roll
+              </TooltipContent>
+            </Tooltip>
+          </>
+        ) : (
+          // Add B-roll
+          <ContextualBrollPopover
+            isOpen={isBrollOpen}
+            onOpenChange={handleBrollOpenChange}
+            initialQuery={brollQueryOverride || selectedText}
+            insertPosition={safeRange}
+            currentBrollPexelsId={null}
+            onComplete={handleBrollDone}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-blue-400 hover:text-blue-400 hover:bg-blue-400/10"
+              >
+                <Film className="h-4 w-4" />
+              </Button>
+            }
+          />
+        )}
 
         {/* Transition button */}
         <Tooltip>
@@ -202,42 +378,85 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           </TooltipContent>
         </Tooltip>
 
-        {/* Caption style button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
-              onClick={onAddCaption}
-            >
-              <Type className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Caption style
-            <span className="ml-2 text-muted-foreground">⌘⇧C</span>
-          </TooltipContent>
-        </Tooltip>
+        {/* Caption Controls */}
+        {hasCaptionInSelection ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-green-400/70 hover:text-destructive hover:bg-destructive/10"
+                onClick={onRemoveCaption}
+              >
+                <div className="relative">
+                  <Type className="h-4 w-4" />
+                  <div className="absolute -bottom-1 -right-1 bg-background rounded-full p-[1px]">
+                    <X className="h-2 w-2" />
+                  </div>
+                </div>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              Remove Caption
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <ContextualCaptionPopover
+            isOpen={isCaptionOpen}
+            onOpenChange={handleCaptionOpenChange}
+            selectedText={selectedText}
+            insertPosition={safeRange}
+            onComplete={handleCaptionDone}
+            customPresets={customCaptionPresets}
+            activePresetId={activeCaptionPresetId}
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-green-400 hover:text-green-400 hover:bg-green-400/10"
+              >
+                <Type className="h-4 w-4" />
+              </Button>
+            }
+          />
+        )}
 
         <div className="w-px h-5 bg-border mx-0.5" />
 
         {/* AI suggestions button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-amber-400 hover:text-amber-400 hover:bg-amber-400/10"
-              onClick={onRequestAI}
-            >
-              <Sparkles className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            AI suggestions
-          </TooltipContent>
-        </Tooltip>
+        <Popover open={isAIOpen} onOpenChange={handleAIOpenChange}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-amber-400 hover:text-amber-400 hover:bg-amber-400/10"
+                >
+                  <Sparkles className="h-4 w-4" />
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              AI suggestions
+            </TooltipContent>
+          </Tooltip>
+          <PopoverContent
+            className="w-[320px] p-3 shadow-xl border-border/50 backdrop-blur-md bg-card/95"
+            align="center"
+            sideOffset={8}
+          >
+            <AISuggestionPanel
+              selectedElementIds={selectedElementIds}
+              selectedText={selectedText}
+              onClose={() => setIsAIOpen(false)}
+              onBrollRequest={(query) => {
+                setIsAIOpen(false);
+                openBroll(query);
+              }}
+            />
+          </PopoverContent>
+        </Popover>
       </div>
     </TooltipProvider>
   );

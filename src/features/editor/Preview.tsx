@@ -873,6 +873,8 @@ function TitleOverlay({ titleOverlay, containerRef }: TitleOverlayProps) {
 export function Preview() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const preloadedClipUrlsRef = useRef<Map<string, string>>(new Map())
+  const createdPreloadUrlsRef = useRef<Set<string>>(new Set())
   const videoContainerRef = useRef<HTMLDivElement>(null)
 
   const {
@@ -885,16 +887,21 @@ export function Preview() {
     getClipAtTime,
     getElementAtTime,
     getTotalDuration,
+    getEditedDuration,
+    getEditedTimeFromRaw,
+    getRawTimeFromEdited,
     captionStyle,
     elements,
     globalCaptionStyle,
     updateSegment,
     project,
+    setVideoReady,
   } = useEditorStore()
 
   const [isMuted, setIsMuted] = useState(false)
   const [volume, setVolume] = useState(1)
   const [clipUrls, setClipUrls] = useState<Map<string, string>>(new Map())
+  const [preloadVersion, setPreloadVersion] = useState(0)
   const [isVideoLoading, setIsVideoLoading] = useState(false)
   const [videoError, setVideoError] = useState<string | null>(null)
 
@@ -1013,7 +1020,16 @@ export function Preview() {
   const [brollOpacity, setBrollOpacity] = useState(0)
   const [isBrollLoading, setIsBrollLoading] = useState(false)
 
+  // Signal video ready immediately if no clips
+  useEffect(() => {
+    if (clips.length === 0) {
+      setVideoReady(true)
+    }
+  }, [clips.length, setVideoReady])
+
   const totalDuration = getTotalDuration()
+  const editedDuration = getEditedDuration()
+  const editedPlayheadPosition = getEditedTimeFromRaw(playheadPosition)
   const currentElement = getElementAtTime(playheadPosition)
   
   // Get non-deleted word elements only (for captions)
@@ -1198,6 +1214,26 @@ export function Preview() {
     return !getActiveSegmentAt(ms)
   }, [getActiveSegmentAt])
 
+  // Ensure playhead stays at a valid (non-deleted) position when content is deleted
+  // Only check when not playing (during playback, handleTimeUpdate handles this)
+  useEffect(() => {
+    if (isPlaying || activeSegments.length === 0) return
+
+    // If current playhead position is in a deleted segment, move to nearest active
+    const currentSegment = getActiveSegmentAt(playheadPosition)
+    if (!currentSegment) {
+      const nextSegment = getNextActiveSegment(playheadPosition)
+      if (nextSegment) {
+        setPlayheadPosition(nextSegment.startMs)
+      } else {
+        // No segment after, go to first active segment
+        setPlayheadPosition(activeSegments[0].startMs)
+      }
+    }
+  // Only depend on activeSegments changing - not playheadPosition to avoid loops
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSegments])
+
   // Get caption phrase (current word + surrounding context) - only non-deleted words
   const captionPhrase = useMemo(() => {
     if (!currentElement || currentElement.type !== 'word' || activeWordElements.length === 0) return null
@@ -1241,7 +1277,8 @@ export function Preview() {
     const clipAtTime = getClipAtTime(playheadPosition)
     if (!clipAtTime) return null
 
-    const url = clipUrls.get(clipAtTime.clip.id)
+    const preloadedUrl = preloadedClipUrlsRef.current.get(clipAtTime.clip.id)
+    const url = preloadedUrl || clipUrls.get(clipAtTime.clip.id)
     if (!url) return null
 
     // Calculate offset within clip
@@ -1256,7 +1293,46 @@ export function Preview() {
       url,
       offset,
     }
-  }, [playheadPosition, clips, clipUrls, getClipAtTime])
+  }, [playheadPosition, clips, clipUrls, getClipAtTime, preloadVersion])
+
+  const preloadClipUrl = useCallback(async (clipId: string, url: string, fileSize?: number | null) => {
+    if (!url || url.startsWith('blob:') || url.startsWith('data:')) return
+    if (preloadedClipUrlsRef.current.has(clipId)) return
+
+    const MAX_PRELOAD_BYTES = 200 * 1024 * 1024
+    if (fileSize != null && fileSize > MAX_PRELOAD_BYTES) return
+
+    try {
+      const response = await fetch(url)
+      if (!response.ok) return
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+
+      preloadedClipUrlsRef.current.set(clipId, objectUrl)
+      createdPreloadUrlsRef.current.add(objectUrl)
+
+      const MAX_PRELOADED_CLIPS = 6
+      while (preloadedClipUrlsRef.current.size > MAX_PRELOADED_CLIPS) {
+        let removed = false
+        for (const [oldestClipId, oldestUrl] of preloadedClipUrlsRef.current.entries()) {
+          if (oldestClipId === currentClipInfo?.id) {
+            continue
+          }
+          preloadedClipUrlsRef.current.delete(oldestClipId)
+          if (createdPreloadUrlsRef.current.delete(oldestUrl)) {
+            URL.revokeObjectURL(oldestUrl)
+          }
+          removed = true
+          break
+        }
+        if (!removed) break
+      }
+
+      setPreloadVersion((version) => version + 1)
+    } catch (error) {
+      console.warn('[Preview] Failed to preload clip', clipId, error)
+    }
+  }, [currentClipInfo?.id])
 
   // Load clip URLs - prioritize local Object URLs for instant playback
   useEffect(() => {
@@ -1310,6 +1386,41 @@ export function Preview() {
 
     loadClipUrls()
   }, [clips])
+
+  // Preload the next clip for smoother cuts and scrubbing.
+  useEffect(() => {
+    if (!currentClipInfo) return
+
+    const nextSegment = getNextActiveSegment(Math.min(playheadPosition + 1, totalDuration))
+    if (!nextSegment) return
+
+    const nextClip = getClipAtTime(nextSegment.startMs)
+    if (!nextClip || nextClip.clip.id === currentClipInfo.id) return
+
+    const nextUrl = clipUrls.get(nextClip.clip.id)
+    if (!nextUrl) return
+
+    preloadClipUrl(nextClip.clip.id, nextUrl, nextClip.clip.file_size)
+  }, [
+    playheadPosition,
+    totalDuration,
+    currentClipInfo,
+    clipUrls,
+    getNextActiveSegment,
+    getClipAtTime,
+    preloadClipUrl,
+  ])
+
+  // Preload the current clip to keep within-clip cuts responsive.
+  useEffect(() => {
+    if (!currentClipInfo) return
+
+    const clipData = clips.find((c) => c.clip.id === currentClipInfo.id)
+    const url = clipUrls.get(currentClipInfo.id)
+    if (!clipData || !url) return
+
+    preloadClipUrl(currentClipInfo.id, url, clipData.clip.file_size)
+  }, [clips, clipUrls, currentClipInfo, preloadClipUrl])
 
   // Sync video time with playhead
   useEffect(() => {
@@ -1452,24 +1563,28 @@ export function Preview() {
   }
 
   const handlePlayPause = () => {
+    // If starting playback and current position is deleted, jump to first active segment
+    if (!isPlaying && activeSegments.length > 0) {
+      const currentSegment = getActiveSegmentAt(playheadPosition)
+      if (!currentSegment) {
+        // Current position is deleted, find nearest active segment
+        const nextSegment = getNextActiveSegment(playheadPosition)
+        if (nextSegment) {
+          setPlayheadPosition(nextSegment.startMs)
+        } else {
+          // No segment after current position, go to first segment
+          setPlayheadPosition(activeSegments[0].startMs)
+        }
+      }
+    }
     setIsPlaying(!isPlaying)
   }
 
   const handleSeek = (value: number[]) => {
-    let targetTime = value[0]
-    
-    // If seeking to a deleted segment, find the nearest active segment
-    if (isTimeDeleted(targetTime)) {
-      const nextSegment = getNextActiveSegment(targetTime)
-      if (nextSegment) {
-        targetTime = nextSegment.startMs
-      } else if (activeSegments.length > 0) {
-        // No segment after, go to last active segment
-        targetTime = activeSegments[activeSegments.length - 1].startMs
-      }
-    }
-    
-    setPlayheadPosition(targetTime)
+    // Slider value is in edited time, convert to raw time
+    const editedTime = value[0]
+    const rawTime = getRawTimeFromEdited(editedTime)
+    setPlayheadPosition(rawTime)
   }
 
   const handleSkipBack = () => {
@@ -1563,10 +1678,22 @@ export function Preview() {
 
   const hasClips = clips.length > 0
 
+  useEffect(() => {
+    return () => {
+      for (const url of preloadedClipUrlsRef.current.values()) {
+        if (createdPreloadUrlsRef.current.has(url)) {
+          URL.revokeObjectURL(url)
+        }
+      }
+      preloadedClipUrlsRef.current.clear()
+      createdPreloadUrlsRef.current.clear()
+    }
+  }, [])
+
   return (
     <div className="h-full flex flex-col border-l bg-background" ref={containerRef}>
       {/* Video container */}
-      <div ref={videoContainerRef} className="flex-1 relative flex items-center justify-center bg-sidebar overflow-hidden">
+      <div ref={videoContainerRef} className="flex-1 relative flex items-center justify-center bg-black/95 overflow-hidden rounded-lg m-2 shadow-inner">
         {hasClips && currentClipInfo?.url ? (
           <>
             <video
@@ -1580,7 +1707,10 @@ export function Preview() {
                 setIsVideoLoading(true)
                 setVideoError(null)
               }}
-              onCanPlay={() => setIsVideoLoading(false)}
+              onCanPlay={() => {
+                setIsVideoLoading(false)
+                setVideoReady(true)
+              }}
               onError={(e) => {
                 setIsVideoLoading(false)
                 const video = e.currentTarget
@@ -1595,6 +1725,7 @@ export function Preview() {
               }}
               playsInline
               muted={isMuted}
+              preload="auto"
             />
 
             {/* B-roll overlay */}
@@ -1606,6 +1737,7 @@ export function Preview() {
                 style={{ opacity: brollOpacity, filter: colorGradingFilter }}
                 muted
                 playsInline
+                preload="auto"
                 onLoadStart={() => setIsBrollLoading(true)}
                 onCanPlay={() => setIsBrollLoading(false)}
                 onError={(e) => {
@@ -1676,30 +1808,32 @@ export function Preview() {
       <div className="p-4 bg-background/95 backdrop-blur border-t space-y-3">
         {/* Progress bar */}
         <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground tabular-nums w-12">
-            {formatTime(playheadPosition)}
+          <span className="text-xs text-muted-foreground tabular-nums w-12 font-mono">
+            {formatTime(editedPlayheadPosition)}
           </span>
           <Slider
-            value={[playheadPosition]}
-            max={totalDuration || 100}
+            value={[editedPlayheadPosition]}
+            max={editedDuration || 100}
             step={100}
             onValueChange={handleSeek}
             disabled={!hasClips}
             className="flex-1"
           />
-          <span className="text-xs text-muted-foreground tabular-nums w-12 text-right">
-            {formatTime(totalDuration)}
+          <span className="text-xs text-muted-foreground tabular-nums w-12 text-right font-mono">
+            {formatTime(editedDuration)}
           </span>
         </div>
 
         {/* Playback controls */}
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1">
+          {/* Left controls - playback */}
+          <div className="flex items-center gap-0.5 bg-muted/30 rounded-lg p-1">
             <Button
               variant="ghost"
               size="icon"
               onClick={handleSkipBack}
               disabled={!hasClips}
+              className="h-8 w-8 hover:bg-muted"
             >
               <SkipBack className="h-4 w-4" />
             </Button>
@@ -1709,7 +1843,7 @@ export function Preview() {
               size="icon"
               onClick={handlePlayPause}
               disabled={!hasClips}
-              className="h-10 w-10"
+              className="h-10 w-10 hover:bg-muted"
             >
               {isPlaying ? (
                 <Pause className="h-5 w-5" />
@@ -1723,27 +1857,41 @@ export function Preview() {
               size="icon"
               onClick={handleSkipForward}
               disabled={!hasClips}
+              className="h-8 w-8 hover:bg-muted"
             >
               <SkipForward className="h-4 w-4" />
             </Button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={toggleMute}>
+          {/* Right controls - volume and fullscreen */}
+          <div className="flex items-center gap-1 bg-muted/30 rounded-lg p-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleMute}
+              className="h-8 w-8 hover:bg-muted"
+            >
               {isMuted ? (
                 <VolumeX className="h-4 w-4" />
               ) : (
                 <Volume2 className="h-4 w-4" />
               )}
             </Button>
-            <Slider
-              value={[isMuted ? 0 : volume]}
-              max={1}
-              step={0.1}
-              onValueChange={handleVolumeChange}
-              className="w-20"
-            />
-            <Button variant="ghost" size="icon" onClick={handleFullscreen}>
+            <div className="w-20 px-2">
+              <Slider
+                value={[isMuted ? 0 : volume]}
+                max={1}
+                step={0.1}
+                onValueChange={handleVolumeChange}
+              />
+            </div>
+            <div className="w-px h-4 bg-border" />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleFullscreen}
+              className="h-8 w-8 hover:bg-muted"
+            >
               <Maximize2 className="h-4 w-4" />
             </Button>
           </div>

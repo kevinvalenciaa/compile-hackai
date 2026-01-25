@@ -1,13 +1,13 @@
-"use client"
+"use client";
 
-import { useState, useEffect, useCallback, useRef } from "react"
-import { useBrollStore, createBrollSegment } from "@/shared/stores/brollStore"
-import { useEditorStore } from "@/shared/stores/editorStore"
-import { Button } from "@/shared/components/ui/button"
-import { Skeleton } from "@/shared/components/ui/skeleton"
-import { Input } from "@/shared/components/ui/input"
-import { cn } from "@/shared/lib/utils"
-import { toast } from "sonner"
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useBrollStore, createBrollSegment } from "@/shared/stores/brollStore";
+import { useEditorStore } from "@/shared/stores/editorStore";
+import { Button } from "@/shared/components/ui/button";
+import { Skeleton } from "@/shared/components/ui/skeleton";
+import { Input } from "@/shared/components/ui/input";
+import { cn } from "@/shared/lib/utils";
+import { toast } from "sonner";
 import {
   Search,
   RefreshCw,
@@ -16,19 +16,20 @@ import {
   AlertCircle,
   Check,
   Sparkles,
-} from "lucide-react"
+  X,
+} from "lucide-react";
 
 interface InsertPosition {
-  startMs: number
-  endMs: number
+  startMs: number;
+  endMs: number;
 }
 
 interface InlineBrollGalleryProps {
-  initialQuery: string
-  insertPosition: InsertPosition
-  currentBrollPexelsId?: number | null
-  onComplete: (success: boolean, message: string) => void
-  onCancel: () => void
+  initialQuery: string;
+  insertPosition: InsertPosition;
+  currentBrollPexelsId?: number | null;
+  onComplete: (success: boolean, message: string) => void;
+  onCancel: () => void;
 }
 
 export function InlineBrollGallery({
@@ -38,120 +39,114 @@ export function InlineBrollGallery({
   onComplete,
   onCancel,
 }: InlineBrollGalleryProps) {
-  const {
-    videos,
-    isLoading,
-    error,
-    hasMore,
-    fetchVideos,
-    loadMore,
-  } = useBrollStore()
+  const { videos, isLoading, error, hasMore, fetchVideos, loadMore } =
+    useBrollStore();
 
-  const { project, addSegment } = useEditorStore()
+  const { project, addSegment } = useEditorStore();
 
-  const [searchQuery, setSearchQuery] = useState(initialQuery)
-  const [selectedVideoId, setSelectedVideoId] = useState<number | null>(null)
-  const [hoveredVideoId, setHoveredVideoId] = useState<number | null>(null)
-  const [isInserting, setIsInserting] = useState(false)
-  const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null)
-  const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map())
-  const videoLoadedRef = useRef<Set<number>>(new Set())
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
+  const [selectedVideoId, setSelectedVideoId] = useState<number | null>(null);
+  const [hoveredVideoId, setHoveredVideoId] = useState<number | null>(null);
+  const [isInserting, setIsInserting] = useState(false);
+  const hoverTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const videoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
+  const videoLoadedRef = useRef<Set<number>>(new Set());
 
   // Fetch videos on mount
   useEffect(() => {
     if (initialQuery) {
-      fetchVideos(initialQuery, true)
+      fetchVideos(initialQuery, true);
     }
-  }, [initialQuery, fetchVideos])
+  }, [initialQuery, fetchVideos]);
 
   // Handle hover preview
   useEffect(() => {
     return () => {
       if (hoverTimeoutRef.current) {
-        clearTimeout(hoverTimeoutRef.current)
+        clearTimeout(hoverTimeoutRef.current);
       }
-    }
-  }, [])
+    };
+  }, []);
 
   const handleMouseEnter = useCallback((videoId: number) => {
     if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current)
+      clearTimeout(hoverTimeoutRef.current);
     }
 
     // Instant hover for better UX
     hoverTimeoutRef.current = setTimeout(() => {
-      setHoveredVideoId(videoId)
-      const videoEl = videoRefs.current.get(videoId)
+      setHoveredVideoId(videoId);
+      const videoEl = videoRefs.current.get(videoId);
       if (videoEl && videoEl.src) {
         // Reset to beginning and play
-        videoEl.currentTime = 0
+        videoEl.currentTime = 0;
         // Check if video is ready to play
         if (videoEl.readyState >= 2) {
-          const playPromise = videoEl.play()
+          const playPromise = videoEl.play();
           if (playPromise !== undefined) {
             playPromise.catch((err) => {
               // Video play was interrupted or failed - this is fine for hover previews
-              console.debug("Video preview play interrupted:", err.message)
-            })
+              console.debug("Video preview play interrupted:", err.message);
+            });
           }
         } else {
           // Wait for video to be ready, then play
           const handleCanPlay = () => {
-            videoEl.play().catch(() => {})
-            videoEl.removeEventListener("canplay", handleCanPlay)
-          }
-          videoEl.addEventListener("canplay", handleCanPlay)
-          videoEl.load() // Force load
+            videoEl.play().catch(() => {});
+            videoEl.removeEventListener("canplay", handleCanPlay);
+          };
+          videoEl.addEventListener("canplay", handleCanPlay);
+          videoEl.load(); // Force load
         }
       }
-    }, 100) // Reduced delay for faster response
-  }, [])
+    }, 100); // Reduced delay for faster response
+  }, []);
 
   const handleMouseLeave = useCallback((videoId: number) => {
     if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current)
+      clearTimeout(hoverTimeoutRef.current);
     }
 
-    setHoveredVideoId(null)
-    const videoEl = videoRefs.current.get(videoId)
+    setHoveredVideoId(null);
+    const videoEl = videoRefs.current.get(videoId);
     if (videoEl) {
-      videoEl.pause()
-      videoEl.currentTime = 0
+      videoEl.pause();
+      videoEl.currentTime = 0;
     }
-  }, [])
+  }, []);
 
   const handleSearch = useCallback(
     (e: React.FormEvent) => {
-      e.preventDefault()
+      e.preventDefault();
       if (searchQuery.trim()) {
-        fetchVideos(searchQuery, true)
+        fetchVideos(searchQuery, true);
       }
     },
-    [searchQuery, fetchVideos]
-  )
+    [searchQuery, fetchVideos],
+  );
 
   const handleSelectAndInsert = useCallback(
     async (videoId: number) => {
-      const video = videos.find((v) => v.id === videoId)
+      const video = videos.find((v) => v.id === videoId);
 
       if (!video) {
-        toast.error("Video not found")
-        onComplete(false, "Video not found")
-        return
+        toast.error("Video not found");
+        onComplete(false, "Video not found");
+        return;
       }
 
       if (!project?.id) {
-        toast.error("No project loaded - please refresh the page")
-        onComplete(false, "No project loaded")
-        return
+        toast.error("No project loaded - please refresh the page");
+        onComplete(false, "No project loaded");
+        return;
       }
 
-      setSelectedVideoId(videoId)
-      setIsInserting(true)
+      setSelectedVideoId(videoId);
+      setIsInserting(true);
 
       // Calculate duration based on selection range
-      const duration = insertPosition.endMs - insertPosition.startMs
-      const clampedDuration = Math.max(1000, Math.min(duration, 10000)) // 1-10 seconds
+      const duration = insertPosition.endMs - insertPosition.startMs;
+      const clampedDuration = Math.max(1000, Math.min(duration, 10000)); // 1-10 seconds
 
       try {
         // Create and add the segment
@@ -159,30 +154,30 @@ export function InlineBrollGallery({
           video,
           project.id,
           insertPosition,
-          clampedDuration
-        )
+          clampedDuration,
+        );
 
-        addSegment(segment)
+        addSegment(segment);
 
         // Small delay for visual feedback
-        await new Promise((resolve) => setTimeout(resolve, 300))
+        await new Promise((resolve) => setTimeout(resolve, 300));
 
         onComplete(
           true,
-          `Added "${video.photographer}" B-roll (${(clampedDuration / 1000).toFixed(1)}s) at ${(insertPosition.startMs / 1000).toFixed(1)}s`
-        )
+          `Added "${video.photographer}" B-roll (${(clampedDuration / 1000).toFixed(1)}s) at ${(insertPosition.startMs / 1000).toFixed(1)}s`,
+        );
       } catch (err) {
-        console.error("Failed to insert B-roll:", err)
-        toast.error("Failed to insert B-roll")
-        onComplete(false, "Failed to insert B-roll")
+        console.error("Failed to insert B-roll:", err);
+        toast.error("Failed to insert B-roll");
+        onComplete(false, "Failed to insert B-roll");
       } finally {
-        setIsInserting(false)
+        setIsInserting(false);
       }
     },
-    [videos, project, insertPosition, addSegment, onComplete]
-  )
+    [videos, project, insertPosition, addSegment, onComplete],
+  );
 
-  const selectedVideo = videos.find((v) => v.id === selectedVideoId)
+  const selectedVideo = videos.find((v) => v.id === selectedVideoId);
 
   return (
     <div className="flex flex-col gap-3 bg-transparent rounded-lg max-h-full">
@@ -197,9 +192,20 @@ export function InlineBrollGallery({
             • {(insertPosition.startMs / 1000).toFixed(1)}s
           </span>
         </div>
-        <span className="text-xs text-muted-foreground">
-          Searching: &ldquo;{searchQuery}&rdquo;
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            Searching: &ldquo;{searchQuery}&rdquo;
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 -mr-1"
+            onClick={onCancel}
+            title="Close B-roll gallery"
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </div>
 
       {/* Search */}
@@ -221,7 +227,9 @@ export function InlineBrollGallery({
           className="h-9 px-3"
           disabled={isLoading}
         >
-          <RefreshCw className={cn("h-3.5 w-3.5", isLoading && "animate-spin")} />
+          <RefreshCw
+            className={cn("h-3.5 w-3.5", isLoading && "animate-spin")}
+          />
         </Button>
       </form>
 
@@ -254,11 +262,14 @@ export function InlineBrollGallery({
 
       {/* Video Grid */}
       {videos.length > 0 && (
-        <div className="grid grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto overflow-x-hidden pr-1 pb-1" style={{ gridAutoRows: 'min-content' }}>
+        <div
+          className="grid grid-cols-4 gap-2.5 max-h-[280px] overflow-y-auto overflow-x-hidden pr-1 pb-1"
+          style={{ gridAutoRows: "min-content" }}
+        >
           {videos.map((video, index) => {
-            const isSelected = selectedVideoId === video.id
-            const isHovered = hoveredVideoId === video.id
-            const isCurrent = currentBrollPexelsId === video.id
+            const isSelected = selectedVideoId === video.id;
+            const isHovered = hoveredVideoId === video.id;
+            const isCurrent = currentBrollPexelsId === video.id;
 
             return (
               <button
@@ -269,9 +280,12 @@ export function InlineBrollGallery({
                   "hover:ring-2 hover:ring-primary hover:shadow-lg hover:z-10",
                   isSelected && "ring-2 ring-primary z-10",
                   isCurrent && !isSelected && "ring-2 ring-blue-500 z-10",
-                  isInserting && isSelected && "opacity-50"
+                  isInserting && isSelected && "opacity-50",
                 )}
-                style={{ animationDelay: `${index * 30}ms`, contain: 'layout paint' }}
+                style={{
+                  animationDelay: `${index * 30}ms`,
+                  contain: "layout paint",
+                }}
                 onClick={() => handleSelectAndInsert(video.id)}
                 onMouseEnter={() => handleMouseEnter(video.id)}
                 onMouseLeave={() => handleMouseLeave(video.id)}
@@ -283,7 +297,7 @@ export function InlineBrollGallery({
                   alt={`By ${video.photographer}`}
                   className={cn(
                     "absolute inset-0 w-full h-full object-cover transition-opacity duration-200",
-                    isHovered && "opacity-0"
+                    isHovered && "opacity-0",
                   )}
                   loading="lazy"
                 />
@@ -292,23 +306,23 @@ export function InlineBrollGallery({
                 {video.previewUrl && (
                   <video
                     ref={(el) => {
-                      if (el) videoRefs.current.set(video.id, el)
-                      else videoRefs.current.delete(video.id)
+                      if (el) videoRefs.current.set(video.id, el);
+                      else videoRefs.current.delete(video.id);
                     }}
                     src={video.previewUrl}
                     className={cn(
                       "absolute inset-0 w-full h-full object-cover transition-opacity duration-200 pointer-events-none",
-                      isHovered ? "opacity-100 visible" : "opacity-0 invisible"
+                      isHovered ? "opacity-100 visible" : "opacity-0 invisible",
                     )}
                     muted
                     loop
                     playsInline
                     preload="metadata"
                     onLoadedData={() => {
-                      videoLoadedRef.current.add(video.id)
+                      videoLoadedRef.current.add(video.id);
                     }}
                     onError={(e) => {
-                      console.debug("Video load error for", video.id, e)
+                      console.debug("Video load error for", video.id, e);
                     }}
                   />
                 )}
@@ -354,7 +368,7 @@ export function InlineBrollGallery({
                   </div>
                 )}
               </button>
-            )
+            );
           })}
         </div>
       )}
@@ -370,7 +384,6 @@ export function InlineBrollGallery({
           Load More
         </Button>
       )}
-
     </div>
-  )
+  );
 }

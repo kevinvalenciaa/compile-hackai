@@ -40,7 +40,16 @@ const ALLOWED_MIME_TYPES = [
 ];
 
 // File extensions that need server-side conversion for browser playback
-const NEEDS_CONVERSION = ["mov", "mkv", "avi", "wmv", "flv", "m4v", "hevc", "h265"];
+const NEEDS_CONVERSION = [
+  "mov",
+  "mkv",
+  "avi",
+  "wmv",
+  "flv",
+  "m4v",
+  "hevc",
+  "h265",
+];
 
 /**
  * Check if a file needs conversion for browser playback
@@ -55,10 +64,10 @@ function needsConversion(filename: string): boolean {
  */
 async function convertToMp4(
   file: File,
-  onProgress?: (message: string) => void
+  onProgress?: (message: string) => void,
 ): Promise<Blob> {
   onProgress?.("Uploading to server for conversion...");
-  
+
   // Send raw binary with filename in header (avoids FormData body size limits)
   const response = await fetch("/api/convert", {
     method: "POST",
@@ -70,12 +79,14 @@ async function convertToMp4(
   });
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: "Unknown error" }));
+    const errorData = await response
+      .json()
+      .catch(() => ({ error: "Unknown error" }));
     throw new Error(errorData.error || `Conversion failed: ${response.status}`);
   }
 
   onProgress?.("Conversion complete!");
-  
+
   const blob = await response.blob();
   return blob;
 }
@@ -104,6 +115,55 @@ function sanitizeFilename(filename: string): string {
   const name = filename.split(/[/\\]/).pop() || "video";
   // Remove any characters that could be problematic
   return name.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+/**
+ * Generate a thumbnail from a video file using a hidden video element and canvas
+ */
+async function generateThumbnail(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    // Create hidden video element
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.playsInline = true;
+    video.muted = true;
+
+    // Create object URL
+    const url = URL.createObjectURL(file);
+    video.src = url;
+
+    // Wait for data to load
+    video.onloadeddata = () => {
+      // Seek to 1s or 25% of duration, whichever is smaller, to avoid black frames at start
+      // BUT ensure we don"t seek past duration
+      video.currentTime = Math.min(1, video.duration * 0.25 || 0);
+    };
+
+    video.onseeked = () => {
+      // Create canvas
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const thumbnailUrl = canvas.toDataURL("image/jpeg", 0.7);
+        resolve(thumbnailUrl);
+      } else {
+        resolve(""); // Fallback
+      }
+
+      // Cleanup
+      URL.revokeObjectURL(url);
+      video.remove();
+    };
+
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve("");
+    };
+  });
 }
 
 export function MediaBrowser({ projectId }: MediaBrowserProps) {
@@ -177,13 +237,18 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Check if file needs conversion for browser playback
             let playableFile: File | Blob = file;
-            
+
             if (needsConversion(file.name)) {
               // Update status to converting
               setUploadingFiles((prev) =>
                 prev.map((f) =>
                   f.id === uploadId
-                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    ? {
+                        ...f,
+                        status: "transcoding",
+                        progress: 50,
+                        statusMessage: "Converting video for playback...",
+                      }
                     : f,
                 ),
               );
@@ -192,17 +257,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 playableFile = await convertToMp4(file, (message) => {
                   setUploadingFiles((prev) =>
                     prev.map((f) =>
-                      f.id === uploadId
-                        ? { ...f, statusMessage: message }
-                        : f,
+                      f.id === uploadId ? { ...f, statusMessage: message } : f,
                     ),
                   );
                 });
                 toast.success(`Converted ${file.name} to MP4`);
               } catch (convertError) {
-                console.error("[MediaBrowser] Conversion failed:", convertError);
+                console.error(
+                  "[MediaBrowser] Conversion failed:",
+                  convertError,
+                );
                 toast.error(`Failed to convert ${file.name}`, {
-                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  description:
+                    convertError instanceof Error
+                      ? convertError.message
+                      : "Try using an MP4 file instead",
                   duration: 5000,
                 });
                 // Continue with original file, it might still work on Safari
@@ -213,7 +282,12 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             setUploadingFiles((prev) =>
               prev.map((f) =>
                 f.id === uploadId
-                  ? { ...f, status: "transcribing", progress: 100, statusMessage: undefined }
+                  ? {
+                      ...f,
+                      status: "transcribing",
+                      progress: 100,
+                      statusMessage: undefined,
+                    }
                   : f,
               ),
             );
@@ -233,6 +307,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               video.src = URL.createObjectURL(playableFile);
             });
 
+            // Generate thumbnail
+            // Generate thumbnail
+            const thumbnailUrl = await generateThumbnail(playableFile as File);
+
             // Create mock clip with playable Object URL
             const clipId = nanoid();
             const mockClip: Clip = {
@@ -244,7 +322,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
               duration_ms: videoDuration,
               width: 1080,
               height: 1920,
-              thumbnail_url: null,
+              thumbnail_url: thumbnailUrl || null,
               order_index: clips.length,
               transcript_path: null,
               transcription_status: "completed",
@@ -252,7 +330,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             };
 
             // Generate mock transcript with proper duration
-            const mockTranscript = generateMockTranscript(clipId, videoDuration);
+            const mockTranscript = generateMockTranscript(
+              clipId,
+              videoDuration,
+            );
 
             // Add clip to store
             addClip(mockClip, mockTranscript);
@@ -283,13 +364,18 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
 
             // Check if file needs conversion for browser playback
             let playableFile: File | Blob = file;
-            
+
             if (needsConversion(file.name)) {
               // Update status to converting
               setUploadingFiles((prev) =>
                 prev.map((f) =>
                   f.id === uploadId
-                    ? { ...f, status: "transcoding", progress: 50, statusMessage: "Converting video for playback..." }
+                    ? {
+                        ...f,
+                        status: "transcoding",
+                        progress: 50,
+                        statusMessage: "Converting video for playback...",
+                      }
                     : f,
                 ),
               );
@@ -298,17 +384,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 playableFile = await convertToMp4(file, (message) => {
                   setUploadingFiles((prev) =>
                     prev.map((f) =>
-                      f.id === uploadId
-                        ? { ...f, statusMessage: message }
-                        : f,
+                      f.id === uploadId ? { ...f, statusMessage: message } : f,
                     ),
                   );
                 });
                 toast.success(`Converted ${file.name} to MP4`);
               } catch (convertError) {
-                console.error("[MediaBrowser] Conversion failed:", convertError);
+                console.error(
+                  "[MediaBrowser] Conversion failed:",
+                  convertError,
+                );
                 toast.error(`Failed to convert ${file.name}`, {
-                  description: convertError instanceof Error ? convertError.message : 'Try using an MP4 file instead',
+                  description:
+                    convertError instanceof Error
+                      ? convertError.message
+                      : "Try using an MP4 file instead",
                   duration: 5000,
                 });
                 // Continue with original file, it might still work on Safari
@@ -319,7 +409,12 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             setUploadingFiles((prev) =>
               prev.map((f) =>
                 f.id === uploadId
-                  ? { ...f, status: "uploading", progress: 0, statusMessage: undefined }
+                  ? {
+                      ...f,
+                      status: "uploading",
+                      progress: 0,
+                      statusMessage: undefined,
+                    }
                   : f,
               ),
             );
@@ -351,7 +446,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             // Security: Generate safe file path with sanitized extension
             // If file was converted, use .mp4 extension
             const wasConverted = playableFile !== file;
-            const fileExt = wasConverted ? 'mp4' : getFileExtension(file.name);
+            const fileExt = wasConverted ? "mp4" : getFileExtension(file.name);
             const safeFilename = `${nanoid()}.${fileExt}`;
             // RLS requires path to start with user_id
             const filePath = `${project.user_id}/${projectId}/${safeFilename}`;
@@ -360,7 +455,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             const { error: uploadError } = await supabase.storage
               .from("videos")
               .upload(filePath, playableFile, {
-                contentType: wasConverted ? 'video/mp4' : file.type,
+                contentType: wasConverted ? "video/mp4" : file.type,
               });
 
             if (uploadError) throw uploadError;
@@ -371,6 +466,10 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 f.id === uploadId ? { ...f, progress: 100 } : f,
               ),
             );
+
+            // Generate thumbnail client-side for immediate feedback
+            // Generate thumbnail client-side for immediate feedback
+            const thumbnailUrl = await generateThumbnail(playableFile as File);
 
             // Create clip record with transcription_status = 'pending'
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -386,6 +485,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 height: videoMetadata.height,
                 order_index: clips.length,
                 transcription_status: "pending",
+                thumbnail_url: thumbnailUrl,
               })
               .select()
               .single();
@@ -405,15 +505,21 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
             addClip(clip, null, localObjectUrl);
 
             // Trigger transcription via API
-            console.log("[MediaBrowser] Calling transcription API for clip:", clip.id);
-            
+            console.log(
+              "[MediaBrowser] Calling transcription API for clip:",
+              clip.id,
+            );
+
             const transcribeRes = await fetch("/api/transcribe", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ clipId: clip.id }),
             });
 
-            console.log("[MediaBrowser] Transcription API response status:", transcribeRes.status);
+            console.log(
+              "[MediaBrowser] Transcription API response status:",
+              transcribeRes.status,
+            );
 
             if (!transcribeRes.ok) {
               let errorData;
@@ -421,20 +527,32 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 errorData = await transcribeRes.json();
               } catch (e) {
                 const textError = await transcribeRes.text();
-                console.error("[MediaBrowser] Failed to parse error JSON. Response text:", textError);
-                errorData = { error: `API returned ${transcribeRes.status}: ${textError || 'Unknown error'}` };
+                console.error(
+                  "[MediaBrowser] Failed to parse error JSON. Response text:",
+                  textError,
+                );
+                errorData = {
+                  error: `API returned ${transcribeRes.status}: ${textError || "Unknown error"}`,
+                };
               }
-              
+
               console.error("[MediaBrowser] Transcription failed:", errorData);
-              toast.error(errorData.error || `Transcription failed with status ${transcribeRes.status}`);
+              toast.error(
+                errorData.error ||
+                  `Transcription failed with status ${transcribeRes.status}`,
+              );
               // Keep the clip even if transcription fails
             } else {
               const transcriptData = await transcribeRes.json();
-              console.log("[MediaBrowser] Transcription successful, word count:", transcriptData.transcript?.content?.words?.length);
+              console.log(
+                "[MediaBrowser] Transcription successful, word count:",
+                transcriptData.transcript?.content?.words?.length,
+              );
 
               // Update clip with transcript
               if (transcriptData?.transcript) {
-                const wordCount = transcriptData.transcript.content?.words?.length || 0;
+                const wordCount =
+                  transcriptData.transcript.content?.words?.length || 0;
 
                 if (wordCount === 0) {
                   toast.warning("No speech detected in video");
@@ -443,7 +561,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
                 useEditorStore
                   .getState()
                   .updateClipTranscript(clip.id, transcriptData.transcript);
-                  
+
                 toast.success("Transcription complete!");
               }
             }
@@ -513,7 +631,7 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
   };
 
   return (
-    <div className="h-full flex flex-col bg-muted/5">
+    <div className="h-full flex flex-col bg-muted/5 min-h-0">
       <div className="p-4">
         <label
           className={cn(
@@ -551,145 +669,150 @@ export function MediaBrowser({ projectId }: MediaBrowserProps) {
         </label>
       </div>
 
-      <ScrollArea className="flex-1 px-4 pb-4">
-        <div className="flex flex-col gap-6">
-          {/* Uploading files */}
-          {uploadingFiles.map((file) => (
-            <div
-              key={file.id}
-              className="p-3 rounded-xl border border-border/50 bg-background shadow-sm"
-            >
-              <div className="flex items-center gap-3 mb-2">
-                {file.status === "error" ? (
-                  <AlertCircle className="h-4 w-4 text-destructive" />
-                ) : (
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                )}
-                <span className="text-xs font-medium truncate flex-1 leading-none">
-                  {file.name}
-                </span>
+      <div className="flex-1 min-h-0 relative">
+        <ScrollArea className="h-full w-full absolute inset-0">
+          <div className="flex flex-col gap-6 p-4">
+            {/* Uploading files */}
+            {uploadingFiles.map((file) => (
+              <div
+                key={file.id}
+                className="p-3 rounded-xl border border-border/50 bg-background shadow-sm"
+              >
+                <div className="flex items-center gap-3 mb-2">
+                  {file.status === "error" ? (
+                    <AlertCircle className="h-4 w-4 text-destructive" />
+                  ) : (
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  )}
+                  <span className="text-xs font-medium truncate flex-1 leading-none">
+                    {file.name}
+                  </span>
+                </div>
+                <Progress value={file.progress} className="h-1 bg-muted" />
+                <div className="flex justify-between items-center mt-2">
+                  <span className="text-[10px] text-muted-foreground">
+                    {file.status === "uploading" && "Uploading media..."}
+                    {file.status === "transcoding" &&
+                      (file.statusMessage || "Converting for playback...")}
+                    {file.status === "transcribing" &&
+                      "Generating transcript..."}
+                    {file.status === "complete" && "Ready"}
+                    {file.status === "error" && "Upload failed"}
+                  </span>
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    {file.progress}%
+                  </span>
+                </div>
               </div>
-              <Progress value={file.progress} className="h-1 bg-muted" />
-              <div className="flex justify-between items-center mt-2">
-                <span className="text-[10px] text-muted-foreground">
-                  {file.status === "uploading" && "Uploading media..."}
-                  {file.status === "transcoding" && (file.statusMessage || "Converting for playback...")}
-                  {file.status === "transcribing" && "Generating transcript..."}
-                  {file.status === "complete" && "Ready"}
-                  {file.status === "error" && "Upload failed"}
-                </span>
-                <span className="text-[10px] font-medium text-muted-foreground">
-                  {file.progress}%
-                </span>
-              </div>
-            </div>
-          ))}
+            ))}
 
-          {/* Clips */}
-          {clips.map((clipData, index) => (
-            <ContextMenu key={clipData.clip.id}>
-              <ContextMenuTrigger>
-                <div className="group relative rounded-xl overflow-hidden border border-border/40 bg-background shadow-sm transition-all duration-300 hover:shadow-md hover:border-primary/20 cursor-pointer">
-                  <div className="aspect-video relative bg-muted/30">
-                    {clipData.clip.thumbnail_url ? (
-                      <img
-                        src={clipData.clip.thumbnail_url}
-                        alt={clipData.clip.file_name}
-                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center gap-2">
-                        <Film className="h-6 w-6 text-muted-foreground/30" />
-                        <span className="text-[10px] text-muted-foreground/50 font-medium uppercase tracking-wider">
-                          No Preview
+            {/* Clips */}
+            {clips.map((clipData, index) => (
+              <ContextMenu key={clipData.clip.id}>
+                <ContextMenuTrigger>
+                  <div className="group relative rounded-xl overflow-hidden border border-border/40 bg-background shadow-sm transition-all duration-300 hover:shadow-md hover:border-primary/20 cursor-pointer">
+                    <div className="aspect-video relative bg-muted/30">
+                      {clipData.clip.thumbnail_url ? (
+                        <img
+                          src={clipData.clip.thumbnail_url}
+                          alt={clipData.clip.file_name}
+                          className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-2">
+                          <Film className="h-6 w-6 text-muted-foreground/30" />
+                          <span className="text-[10px] text-muted-foreground/50 font-medium uppercase tracking-wider">
+                            No Preview
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Gradient Overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+
+                      {/* Always visible gradient for text legibility at bottom */}
+                      <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent opacity-60" />
+
+                      {/* Duration badge */}
+                      <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/40 backdrop-blur-md border border-white/10 flex items-center gap-1.5 shadow-sm">
+                        <Clock className="h-2.5 w-2.5 text-white/70" />
+                        <span className="text-[10px] font-medium text-white/90 font-mono">
+                          {formatDuration(clipData.clip.duration_ms)}
                         </span>
                       </div>
-                    )}
 
-                    {/* Gradient Overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                      {/* Clip Index Indicator */}
+                      <div
+                        className="absolute top-2 left-2 w-5 h-5 rounded-full flex items-center justify-center shadow-sm ring-1 ring-white/10 backdrop-blur-sm"
+                        style={{ backgroundColor: clipData.color }}
+                      >
+                        <span className="text-[10px] font-bold text-white drop-shadow-sm">
+                          {index + 1}
+                        </span>
+                      </div>
 
-                    {/* Always visible gradient for text legibility at bottom */}
-                    <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent opacity-60" />
-
-                    {/* Duration badge */}
-                    <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/40 backdrop-blur-md border border-white/10 flex items-center gap-1.5 shadow-sm">
-                      <Clock className="h-2.5 w-2.5 text-white/70" />
-                      <span className="text-[10px] font-medium text-white/90 font-mono">
-                        {formatDuration(clipData.clip.duration_ms)}
-                      </span>
+                      {/* Transcription status */}
+                      {clipData.clip.transcription_status === "pending" && (
+                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-blue-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                          Pending
+                        </div>
+                      )}
+                      {clipData.clip.transcription_status === "processing" && (
+                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-amber-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                          Processing
+                        </div>
+                      )}
+                      {clipData.clip.transcription_status === "failed" && (
+                        <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-red-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                          Failed
+                        </div>
+                      )}
+                      {!clipData.transcript &&
+                        !clipData.clip.transcription_status && (
+                          <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
+                            No Transcript
+                          </div>
+                        )}
                     </div>
 
-                    {/* Clip Index Indicator */}
-                    <div
-                      className="absolute top-2 left-2 w-5 h-5 rounded-full flex items-center justify-center shadow-sm ring-1 ring-white/10 backdrop-blur-sm"
-                      style={{ backgroundColor: clipData.color }}
-                    >
-                      <span className="text-[10px] font-bold text-white drop-shadow-sm">
-                        {index + 1}
+                    {/* File Info Footer (Optional, keeps it cleaner without, or we can add small text below) */}
+                    <div className="px-3 py-2 bg-card border-t border-border/40 flex items-center justify-between">
+                      <span className="text-xs font-medium text-foreground/80 truncate max-w-[180px]">
+                        {clipData.clip.file_name}
                       </span>
+                      {/* Can add small action button here later if needed */}
                     </div>
-
-                    {/* Transcription status */}
-                    {clipData.clip.transcription_status === "pending" && (
-                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-blue-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
-                        Pending
-                      </div>
-                    )}
-                    {clipData.clip.transcription_status === "processing" && (
-                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-amber-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
-                        Processing
-                      </div>
-                    )}
-                    {clipData.clip.transcription_status === "failed" && (
-                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-red-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
-                        Failed
-                      </div>
-                    )}
-                    {!clipData.transcript && !clipData.clip.transcription_status && (
-                      <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-gray-500/90 backdrop-blur-md text-white text-[10px] font-medium shadow-sm">
-                        No Transcript
-                      </div>
-                    )}
                   </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
+                    onClick={() => handleDelete(clipData.clip.id)}
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete Clip
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
+            ))}
 
-                  {/* File Info Footer (Optional, keeps it cleaner without, or we can add small text below) */}
-                  <div className="px-3 py-2 bg-card border-t border-border/40 flex items-center justify-between">
-                    <span className="text-xs font-medium text-foreground/80 truncate max-w-[180px]">
-                      {clipData.clip.file_name}
-                    </span>
-                    {/* Can add small action button here later if needed */}
-                  </div>
+            {/* Empty state */}
+            {clips.length === 0 && uploadingFiles.length === 0 && (
+              <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
+                <div className="w-12 h-12 rounded-full bg-muted/50 flex items-center justify-center mb-3">
+                  <Film className="h-5 w-5 text-muted-foreground/50" />
                 </div>
-              </ContextMenuTrigger>
-              <ContextMenuContent>
-                <ContextMenuItem
-                  className="text-destructive focus:text-destructive focus:bg-destructive/10"
-                  onClick={() => handleDelete(clipData.clip.id)}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete Clip
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-          ))}
-
-          {/* Empty state */}
-          {clips.length === 0 && uploadingFiles.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
-              <div className="w-12 h-12 rounded-full bg-muted/50 flex items-center justify-center mb-3">
-                <Film className="h-5 w-5 text-muted-foreground/50" />
+                <p className="text-sm font-medium text-foreground/60">
+                  No clips added
+                </p>
+                <p className="text-xs text-muted-foreground/50 mt-1 max-w-[150px]">
+                  Upload videos above to start editing
+                </p>
               </div>
-              <p className="text-sm font-medium text-foreground/60">
-                No clips added
-              </p>
-              <p className="text-xs text-muted-foreground/50 mt-1 max-w-[150px]">
-                Upload videos above to start editing
-              </p>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
+            )}
+          </div>
+        </ScrollArea>
+      </div>
     </div>
   );
 }
