@@ -27,11 +27,30 @@ export interface FrameExtractionOptions {
   maxHeight?: number
 }
 
+// TRUE PRECISION MODE: Maximum resolution for pixel-perfect text detection
+// We extract at the highest resolution the video supports for true 1:1 cloning
+// Quality 1 provides lossless-quality JPEG output
 const DEFAULT_OPTIONS: Required<FrameExtractionOptions> = {
-  frameCount: 10,
-  quality: 5,
-  maxWidth: 640,
-  maxHeight: 360,
+  frameCount: 15,
+  quality: 1, // Best quality (1-31 scale) - 1 for near-lossless
+  maxWidth: 3840, // 4K width for true precision
+  maxHeight: 2160, // 4K height for true precision
+}
+
+// True precision options for 1:1 style cloning - MAXIMUM QUALITY
+export const TRUE_PRECISION_OPTIONS: Required<FrameExtractionOptions> = {
+  frameCount: 20,
+  quality: 1, // Lossless quality
+  maxWidth: 3840, // Full 4K
+  maxHeight: 2160,
+}
+
+// High precision options for style cloning (legacy compatibility)
+export const HIGH_PRECISION_OPTIONS: Required<FrameExtractionOptions> = {
+  frameCount: 15,
+  quality: 1, // Best quality
+  maxWidth: 2560, // 2K for maximum detail
+  maxHeight: 1440,
 }
 
 /**
@@ -300,6 +319,60 @@ export async function getVideoDuration(videoUrl: string): Promise<number> {
   } catch (error) {
     console.error('Duration extraction error:', error)
     throw new Error('Failed to get video duration')
+  }
+}
+
+/**
+ * Get video duration from Blob
+ * Returns duration in milliseconds
+ */
+export async function getVideoDurationFromBlob(videoBlob: Blob): Promise<number> {
+  const ff = await initFFmpeg()
+
+  try {
+    const videoData = await fetchFile(videoBlob)
+    await ff.writeFile('input.mp4', videoData)
+
+    let durationSec = 0
+
+    // Temporary override of log handler to capture duration
+    const originalLog = console.log
+    const logs: string[] = []
+
+    console.log = (...args) => {
+      logs.push(args.join(' '))
+      originalLog(...args)
+    }
+
+    try {
+      await ff.exec([
+        '-i', 'input.mp4',
+        '-f', 'null',
+        '-t', '0.001',
+        '-',
+      ])
+    } catch {
+      // Expected to fail, but we got the logs
+    }
+
+    console.log = originalLog
+
+    // Parse duration from logs
+    const durationMatch = logs.join('\n').match(/Duration:\s*(\d+):(\d+):(\d+\.?\d*)/i)
+
+    if (durationMatch) {
+      const hours = parseInt(durationMatch[1], 10)
+      const minutes = parseInt(durationMatch[2], 10)
+      const seconds = parseFloat(durationMatch[3])
+      durationSec = hours * 3600 + minutes * 60 + seconds
+    }
+
+    await ff.deleteFile('input.mp4').catch(() => {})
+
+    return Math.round(durationSec * 1000)
+  } catch (error) {
+    console.error('Duration extraction error:', error)
+    throw new Error('Failed to get video duration from blob')
   }
 }
 

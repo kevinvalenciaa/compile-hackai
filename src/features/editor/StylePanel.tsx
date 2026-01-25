@@ -27,6 +27,9 @@ import {
   Palette as PaletteIcon,
   Layers,
   Eye,
+  Upload,
+  Link,
+  FileVideo,
 } from "lucide-react"
 
 export function StylePanel() {
@@ -41,6 +44,7 @@ export function StylePanel() {
     isAnalyzing,
     analysisProgress,
     analysisVideoUrl,
+    analysisFile,
     isApplying,
     applicationOptions,
     closePanel,
@@ -50,14 +54,17 @@ export function StylePanel() {
     hoverProfile,
     getSelectedProfile,
     setAnalysisVideoUrl,
+    setAnalysisFile,
     analyzeVideo,
+    analyzeVideoFile,
     applyProfile,
     setApplicationOption,
     deleteProfile,
   } = useStyleStore()
 
-  const { project } = useEditorStore()
+  const { project, refreshSegments, setGlobalCaptionStyle, setCaptionsEnabled } = useEditorStore()
   const [styleName, setStyleName] = useState("")
+  const [inputMode, setInputMode] = useState<"url" | "file">("file")
 
   // Focus handling for analyze tab
   useEffect(() => {
@@ -81,24 +88,46 @@ export function StylePanel() {
   }, [isPanelOpen, closePanel])
 
   const handleAnalyze = useCallback(async () => {
-    if (!analysisVideoUrl.trim()) {
-      toast.error("Please enter a video URL")
-      return
-    }
-
     if (!styleName.trim()) {
       toast.error("Please enter a name for this style")
       return
     }
 
-    const result = await analyzeVideo(analysisVideoUrl, styleName)
+    if (inputMode === "url") {
+      if (!analysisVideoUrl.trim()) {
+        toast.error("Please enter a video URL")
+        return
+      }
 
-    if (result) {
-      toast.success("Style profile created!")
-      setAnalysisVideoUrl("")
-      setStyleName("")
+      const result = await analyzeVideo(analysisVideoUrl, styleName)
+
+      if (result) {
+        toast.success("Style profile created!")
+        setAnalysisVideoUrl("")
+        setStyleName("")
+      }
+    } else {
+      if (!analysisFile) {
+        toast.error("Please select a video file")
+        return
+      }
+
+      const result = await analyzeVideoFile(analysisFile, styleName)
+
+      if (result) {
+        toast.success("Style profile created!")
+        setAnalysisFile(null)
+        setStyleName("")
+      }
     }
-  }, [analysisVideoUrl, styleName, analyzeVideo, setAnalysisVideoUrl])
+  }, [analysisVideoUrl, analysisFile, styleName, inputMode, analyzeVideo, analyzeVideoFile, setAnalysisVideoUrl, setAnalysisFile])
+
+  const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      setAnalysisFile(file)
+    }
+  }, [setAnalysisFile])
 
   const handleApply = useCallback(async () => {
     const selectedProfile = getSelectedProfile()
@@ -113,15 +142,27 @@ export function StylePanel() {
       return
     }
 
-    const success = await applyProfile(selectedProfile.id, project.id)
+    const result = await applyProfile(selectedProfile.id, project.id)
 
-    if (success) {
-      toast.success(`Applied "${selectedProfile.name}" style`)
+    if (result) {
+      // Refresh segments to show the newly created caption segments
+      await refreshSegments(project.id)
+
+      // Update global caption style with the applied style
+      if (result.appliedStyle?.extendedCaptionStyle) {
+        setGlobalCaptionStyle(result.appliedStyle.extendedCaptionStyle)
+      }
+
+      // Enable captions so they're visible
+      setCaptionsEnabled(true)
+
+      const segmentCount = result.segmentsCreated || 0
+      toast.success(`Applied "${selectedProfile.name}" style to ${segmentCount} words`)
       closePanel()
     } else {
       toast.error("Failed to apply style")
     }
-  }, [getSelectedProfile, project, applyProfile, closePanel])
+  }, [getSelectedProfile, project, applyProfile, closePanel, refreshSegments, setGlobalCaptionStyle, setCaptionsEnabled])
 
   const handleDelete = useCallback(
     async (id: string) => {
@@ -295,23 +336,121 @@ export function StylePanel() {
         <TabsContent value="analyze" className="flex-1 overflow-hidden m-0">
           <ScrollArea className="h-full">
             <div className="p-4 space-y-4">
-              <div>
-                <Label htmlFor="video-url" className="text-sm">
-                  Video URL
-                </Label>
-                <Input
-                  id="video-url"
-                  type="url"
-                  placeholder="https://instagram.com/reel/..."
-                  value={analysisVideoUrl}
-                  onChange={(e) => setAnalysisVideoUrl(e.target.value)}
+              {/* Input Mode Toggle */}
+              <div className="flex gap-2 p-1 bg-muted rounded-lg">
+                <button
+                  onClick={() => setInputMode("file")}
                   disabled={isAnalyzing}
-                  className="mt-1.5"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Enter a URL to a TikTok, Instagram Reel, or video file
-                </p>
+                  className={cn(
+                    "flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-sm font-medium transition-colors",
+                    inputMode === "file"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload File
+                </button>
+                <button
+                  onClick={() => setInputMode("url")}
+                  disabled={isAnalyzing}
+                  className={cn(
+                    "flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-sm font-medium transition-colors",
+                    inputMode === "url"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Link className="h-3.5 w-3.5" />
+                  Video URL
+                </button>
               </div>
+
+              {/* File Upload Input */}
+              {inputMode === "file" && (
+                <div>
+                  <Label className="text-sm">Video File</Label>
+                  <div className="mt-1.5">
+                    <label
+                      htmlFor="video-file"
+                      className={cn(
+                        "flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition-colors",
+                        analysisFile
+                          ? "border-primary bg-primary/5"
+                          : "border-muted-foreground/25 hover:border-muted-foreground/50 bg-muted/30",
+                        isAnalyzing && "pointer-events-none opacity-50"
+                      )}
+                    >
+                      {analysisFile ? (
+                        <div className="flex flex-col items-center gap-2 text-center px-4">
+                          <FileVideo className="h-8 w-8 text-primary" />
+                          <div>
+                            <p className="text-sm font-medium truncate max-w-[200px]">
+                              {analysisFile.name}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {(analysisFile.size / (1024 * 1024)).toFixed(1)} MB
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center gap-2 text-center">
+                          <Upload className="h-8 w-8 text-muted-foreground" />
+                          <div>
+                            <p className="text-sm font-medium">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              MP4, MOV, WebM up to 100MB
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                      <input
+                        id="video-file"
+                        type="file"
+                        accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,video/x-matroska,.mp4,.mov,.webm,.avi,.mkv,.m4v"
+                        onChange={handleFileSelect}
+                        disabled={isAnalyzing}
+                        className="hidden"
+                      />
+                    </label>
+                    {analysisFile && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2 w-full"
+                        onClick={() => setAnalysisFile(null)}
+                        disabled={isAnalyzing}
+                      >
+                        <X className="h-3.5 w-3.5 mr-1" />
+                        Remove file
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* URL Input */}
+              {inputMode === "url" && (
+                <div>
+                  <Label htmlFor="video-url" className="text-sm">
+                    Video URL
+                  </Label>
+                  <Input
+                    id="video-url"
+                    type="url"
+                    placeholder="https://example.com/video.mp4"
+                    value={analysisVideoUrl}
+                    onChange={(e) => setAnalysisVideoUrl(e.target.value)}
+                    disabled={isAnalyzing}
+                    className="mt-1.5"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Enter a direct URL to a video file (MP4, MOV, WebM)
+                  </p>
+                </div>
+              )}
 
               <div>
                 <Label htmlFor="style-name" className="text-sm">
@@ -344,7 +483,12 @@ export function StylePanel() {
               <Button
                 className="w-full"
                 onClick={handleAnalyze}
-                disabled={isAnalyzing || !analysisVideoUrl.trim() || !styleName.trim()}
+                disabled={
+                  isAnalyzing ||
+                  !styleName.trim() ||
+                  (inputMode === "url" && !analysisVideoUrl.trim()) ||
+                  (inputMode === "file" && !analysisFile)
+                }
               >
                 {isAnalyzing ? (
                   <>

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { IS_MOCK_MODE } from '@/config/data'
 import { analyzeVideoStyle, validateVideoUrl } from '@/server/style/analyzer'
-import { getAllPresets } from '@/server/style/presets'
 import type { StyleProfile, StyleAnalysisProgress } from '@/shared/types/style'
 
 /**
@@ -40,16 +39,51 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Mock mode - return a preset-based mock result
+    // Mock mode - return a mock result with NEUTRAL defaults (not preset-based)
+    // This ensures testing doesn't accidentally use preset styles
     if (IS_MOCK_MODE) {
-      const preset = getAllPresets()[0]
       const mockProfile: StyleProfile = {
-        ...preset,
         id: `analyzed-${Date.now()}`,
         user_id: 'mock-user',
         name,
-        description: `Extracted from: ${videoUrl}`,
+        description: `Extracted from: ${videoUrl} (MOCK MODE - Run with real APIs for actual extraction)`,
+        thumbnail_url: null,
         source_video_url: videoUrl,
+        caption_style: {
+          fontFamily: 'Inter',
+          fontSize: 32,
+          fontWeight: 700,
+          color: '#ffffff',
+          strokeColor: null,
+          strokeWidth: 0,
+          backgroundColor: 'transparent',  // IMPORTANT: No fake backgrounds
+          position: 'bottom',
+          animation: 'none',
+          highlightColor: null,
+          letterSpacing: 0,
+          textTransform: 'none',
+          shadow: null,
+          behindSubject: false,
+        },
+        color_grading: {
+          lutData: null,
+          brightness: 0,
+          contrast: 0,
+          saturation: 0,
+          temperature: 0,
+          dominantColors: [],
+        },
+        pacing: {
+          averageCutLengthMs: 2000,
+          cutsPerMinute: 30,
+          rhythmPattern: [],
+        },
+        text_positioning: {
+          x: 0.5,
+          y: 0.85,
+          avoidSubject: false,
+          subjectMaskEnabled: false,
+        },
         is_public: false,
         use_count: 0,
         created_at: new Date().toISOString(),
@@ -59,7 +93,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         profile: mockProfile,
-        message: 'Style analysis complete (mock mode)',
+        message: 'Style analysis complete (MOCK MODE - Enable APIs for real extraction)',
       })
     }
 
