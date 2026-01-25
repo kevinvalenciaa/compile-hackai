@@ -416,92 +416,9 @@ export const TranscriptEditor = forwardRef<
       // Reset drag tracking
       hasDraggedRef.current = false;
 
-      // If clicking a word that is part of a B-roll or Caption segment, we want to select the WHOLE segment by default
-      // to allow the toolbar to show the context actions (Edit/Remove)
-
-      // Check B-roll context - use ref for current brollElementIds
-      const hasBroll = brollElementIdsRef.current.has(elementId);
-      if (hasBroll) {
-        const clickedElement = elements.find((e) => e.id === elementId);
-        if (clickedElement) {
-          const brollSegments = segments.filter(
-            (s) => s.type === "broll" && s.properties.brollUrl,
-          );
-          const containingBroll = brollSegments.find(
-            (s) =>
-              clickedElement.start_ms < s.end_ms &&
-              clickedElement.end_ms > s.start_ms,
-          );
-
-          if (containingBroll) {
-            // Select the whole B-roll segment
-            const brollElements = elementsWithContext
-              .filter(
-                ({ element }) =>
-                  !element.isDeleted &&
-                  element.start_ms < containingBroll.end_ms &&
-                  element.end_ms > containingBroll.start_ms,
-              )
-              .map(({ element }) => element);
-
-            if (brollElements.length > 0) {
-              setSelection({
-                anchorElementId: brollElements[0].id,
-                focusElementId: brollElements[brollElements.length - 1].id,
-                isSelecting: false,
-                hasDragged: false,
-              });
-              setCursorElementId(elementId);
-              return;
-            }
-          }
-        }
-      }
-
-      // Check Caption context (if not B-roll, or prioritize B-roll?)
-      // User might want to edit caption. Let's prioritize B-roll selection if both exist for now,
-      // or check if we can select based on what was "clicked" more precisely?
-      // Actually, if we just select the word, the toolbar might not know it's part of a segment.
-      // Let's replicate the "Select Whole Segment" logic for Caption too if no B-roll.
-      // Use ref for current captionElementInfo
-      const hasCaption = captionElementInfoRef.current.ids.has(elementId);
-      if (hasCaption && !hasBroll) {
-        const clickedElement = elements.find((e) => e.id === elementId);
-        if (clickedElement) {
-          const captionSegments = segments.filter(
-            (s) => s.type === "caption" && s.properties.captionStyle,
-          );
-          const containingCaption = captionSegments.find(
-            (s) =>
-              clickedElement.start_ms < s.end_ms &&
-              clickedElement.end_ms > s.start_ms,
-          );
-
-          if (containingCaption) {
-            const captionElements = elementsWithContext
-              .filter(
-                ({ element }) =>
-                  !element.isDeleted &&
-                  element.start_ms < containingCaption.end_ms &&
-                  element.end_ms > containingCaption.start_ms,
-              )
-              .map(({ element }) => element);
-
-            if (captionElements.length > 0) {
-              setSelection({
-                anchorElementId: captionElements[0].id,
-                focusElementId: captionElements[captionElements.length - 1].id,
-                isSelecting: false,
-                hasDragged: false,
-              });
-              setCursorElementId(elementId);
-              return;
-            }
-          }
-        }
-      }
-
-      // Default single word click - select the single word immediately
+      // Words remain individually selectable even if they're part of a B-roll or Caption segment.
+      // The toolbar can still detect segment context from the selection and show Edit/Remove actions.
+      // Single word click - select the single word immediately
       // This allows the contextual toolbar to appear for single-word actions
       setSelection({
         anchorElementId: elementId,
@@ -1079,45 +996,9 @@ export const TranscriptEditor = forwardRef<
                 const isInSelection = selectedElementIds.has(element.id);
                 const showSeparator = elementIndex > 0;
 
-                // Check if previous element was also selected (for separator highlighting)
-                const prevElement =
-                  elementIndex > 0 ? group.elements[elementIndex - 1] : null;
-                const prevInSelection = prevElement
-                  ? selectedElementIds.has(prevElement.element.id)
-                  : false;
-                const separatorInSelection = isInSelection && prevInSelection;
-
-                // Check if both current and previous elements have B-roll (for continuous highlight)
-                const currentHasBroll = brollElementIds.has(element.id);
-                const prevHasBroll = prevElement
-                  ? brollElementIds.has(prevElement.element.id)
-                  : false;
-                const separatorHasBroll =
-                  currentHasBroll &&
-                  prevHasBroll &&
-                  !element.isDeleted &&
-                  !prevElement?.element.isDeleted;
-
-                // Check if both current and previous elements have caption styles (for continuous highlight)
-                const currentHasCaption = captionElementInfo.ids.has(element.id);
-                const prevHasCaption = prevElement
-                  ? captionElementInfo.ids.has(prevElement.element.id)
-                  : false;
-                const separatorHasCaptionStyle =
-                  currentHasCaption &&
-                  prevHasCaption &&
-                  !element.isDeleted &&
-                  !prevElement?.element.isDeleted;
-
                 return (
                   <Fragment key={element.id}>
-                    {showSeparator && (
-                      <WordSeparator
-                        isInSelection={separatorInSelection}
-                        hasBroll={separatorHasBroll}
-                        hasCaptionStyle={separatorHasCaptionStyle}
-                      />
-                    )}
+                    {showSeparator && <WordSeparator />}
 
                     <TranscriptWord
                       element={element}

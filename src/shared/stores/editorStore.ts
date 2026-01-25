@@ -212,6 +212,21 @@ interface EditorState {
   dragClipId: string | null
   dropTargetIndex: number | null
 
+  // Current text selection (for AI chat integration)
+  currentSelection: {
+    elementIds: string[]
+    text: string
+    startMs: number
+    endMs: number
+  } | null
+
+  // Pending B-roll gallery request (from AI agent)
+  pendingBrollGallery: {
+    query: string
+    startMs: number
+    endMs: number
+  } | null
+
   // Actions
   initializeEditor: (
     project: Project,
@@ -274,6 +289,21 @@ interface EditorState {
   // Timeline selection actions
   setSelectedTimelineClip: (clipId: string | null, track?: 'video' | 'broll' | 'transition' | 'caption' | 'music' | null) => void
   clearTimelineSelection: () => void
+
+  // Text selection actions (for AI chat integration)
+  setCurrentSelection: (selection: {
+    elementIds: string[]
+    text: string
+    startMs: number
+    endMs: number
+  } | null) => void
+
+  // B-roll gallery actions (for AI agent)
+  setPendingBrollGallery: (request: {
+    query: string
+    startMs: number
+    endMs: number
+  } | null) => void
 
   // Clip transition actions (synced with annotations)
   setClipTransition: (fromClipId: string, transition: ClipTransition | null) => void
@@ -361,6 +391,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isDraggingClip: false,
   dragClipId: null,
   dropTargetIndex: null,
+  currentSelection: null,
+  pendingBrollGallery: null,
 
   // Initialize editor with project data
   initializeEditor: (project, clips, segments) => {
@@ -941,6 +973,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   clearTimelineSelection: () => {
     set({ selectedTimelineClipId: null, selectedTimelineTrack: null })
+  },
+
+  // Text selection action (for AI chat integration)
+  setCurrentSelection: (selection) => {
+    set({ currentSelection: selection })
+  },
+
+  setPendingBrollGallery: (request) => {
+    set({ pendingBrollGallery: request })
   },
 
   // Clip transition actions (synced with annotations)

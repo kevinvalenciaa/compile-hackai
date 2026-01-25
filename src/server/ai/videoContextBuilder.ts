@@ -53,8 +53,7 @@ interface EditorState {
     text: string
     startMs: number
     endMs: number
-    startLine: number
-    endLine: number
+    elementIds: string[]
   } | null
 }
 
@@ -320,20 +319,25 @@ function buildSelectionContext(
 ): SelectionContext | null {
   if (!selectionContext) return null
 
-  // Find elements in the selection range
-  const selectedElements = elements.filter(
-    (el) => el.start_ms >= selectionContext.startMs && el.end_ms <= selectionContext.endMs
-  )
+  // Use passed elementIds if available, otherwise compute from time range
+  const elementIds =
+    selectionContext.elementIds.length > 0
+      ? selectionContext.elementIds
+      : elements
+          .filter(
+            (el) => el.start_ms >= selectionContext.startMs && el.end_ms <= selectionContext.endMs
+          )
+          .map((el) => el.id)
 
   // Find which clip the selection is in
-  const firstElement = selectedElements[0]
-  const clipIndex = firstElement ? firstElement.clipIndex + 1 : 1
+  const firstSelectedElement = elements.find((el) => elementIds.includes(el.id))
+  const clipIndex = firstSelectedElement ? firstSelectedElement.clipIndex + 1 : 1
 
   return {
     text: selectionContext.text,
     startMs: selectionContext.startMs,
     endMs: selectionContext.endMs,
-    elementIds: selectedElements.map((el) => el.id),
+    elementIds,
     clipIndex,
   }
 }

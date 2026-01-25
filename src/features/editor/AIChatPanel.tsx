@@ -198,6 +198,9 @@ export function AIChatPanel() {
     setShowActionPreview,
     confirmPendingAction,
     rejectPendingAction,
+    // Selection-to-chat integration
+    inputPrefill,
+    clearInputPrefill,
   } = useAIChatStore()
 
   const {
@@ -210,7 +213,10 @@ export function AIChatPanel() {
     markElementsDeleted,
     restoreElements,
     setClipTransition,
+    trimClip,
     undo,
+    currentSelection,
+    setPendingBrollGallery,
   } = useEditorStore()
 
   const [inputValue, setInputValue] = useState("")
@@ -235,11 +241,18 @@ export function AIChatPanel() {
       segments,
       playheadPosition,
       editHistory,
-      selectionContext: null, // TODO: Get from selection state
+      selectionContext: currentSelection
+        ? {
+            text: currentSelection.text,
+            startMs: currentSelection.startMs,
+            endMs: currentSelection.endMs,
+            elementIds: currentSelection.elementIds,
+          }
+        : null,
     }
 
     return buildVideoContext(editorState)
-  }, [project, clips, elements, segments, playheadPosition, editHistory])
+  }, [project, clips, elements, segments, playheadPosition, editHistory, currentSelection])
 
   // Update video context in store when it changes
   useEffect(() => {
@@ -255,6 +268,24 @@ export function AIChatPanel() {
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
+
+  // Handle selection-to-chat prefill (ChatGPT-style agent invocation from selection toolbar)
+  useEffect(() => {
+    if (inputPrefill) {
+      // Build the prefilled input with agent command
+      const agentPrefix = inputPrefill.agent ? `@${inputPrefill.agent} ` : ""
+      const prefillText = `${agentPrefix}${inputPrefill.text}`.trim()
+
+      setInputValue(prefillText)
+      clearInputPrefill()
+
+      // Focus and select the input for easy editing
+      setTimeout(() => {
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      }, 0)
+    }
+  }, [inputPrefill, clearInputPrefill])
 
   // Execute action when confirmed
   const executeAction = useCallback(
@@ -288,6 +319,21 @@ export function AIChatPanel() {
                   type: transitionType as any,
                   duration: durationMs,
                 })
+              }
+              break
+            }
+            case "trim_clip": {
+              const clipId = step.params.clipId as string
+              const trimFrom = step.params.trimFrom as 'start' | 'end'
+              const amountMs = step.params.amountMs as number
+
+              // Find the clip to get its duration
+              const clipData = clips.find(c => c.clip.id === clipId)
+              if (clipData) {
+                const clipDuration = clipData.clip.duration_ms || 0
+                const newInMs = trimFrom === 'start' ? amountMs : 0
+                const newOutMs = trimFrom === 'end' ? clipDuration - amountMs : clipDuration
+                trimClip(clipId, newInMs, newOutMs)
               }
               break
             }
@@ -342,6 +388,8 @@ export function AIChatPanel() {
       markElementsDeleted,
       restoreElements,
       setClipTransition,
+      trimClip,
+      clips,
       undo,
       addActionToHistory,
       updateLastMessage,
@@ -367,12 +415,25 @@ export function AIChatPanel() {
     async (agentType: string, query: string) => {
       setAgentExecuting(true, agentType)
       try {
+        // Build selection context for the agent
+        const selection = currentSelection
+          ? {
+              text: currentSelection.text,
+              startMs: currentSelection.startMs,
+              endMs: currentSelection.endMs,
+              elementIds: currentSelection.elementIds,
+            }
+          : null
+
         const response = await fetch(`/api/agents/${agentType}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            query,
             projectId: project?.id,
+            selection,
+            params: {
+              query: query || currentSelection?.text,
+            },
           }),
         })
 
@@ -382,12 +443,25 @@ export function AIChatPanel() {
 
         const data = await response.json()
 
-        updateLastMessage({
-          content: `${agentType.charAt(0).toUpperCase() + agentType.slice(1)} agent completed: ${data.message || "Action executed successfully"}`,
-          status: "complete",
-        })
-
-        toast.success(`${agentType} agent completed`)
+        // Handle B-roll gallery action
+        if (data.action === "open_gallery" && data.insertPosition) {
+          setPendingBrollGallery({
+            query: data.searchQuery || query || currentSelection?.text || "",
+            startMs: data.insertPosition.startMs,
+            endMs: data.insertPosition.endMs,
+          })
+          updateLastMessage({
+            content: `Opening B-roll gallery for "${data.searchQuery}"...`,
+            status: "complete",
+          })
+          toast.success("Opening B-roll gallery")
+        } else {
+          updateLastMessage({
+            content: `${agentType.charAt(0).toUpperCase() + agentType.slice(1)} agent completed: ${data.message || "Action executed successfully"}`,
+            status: "complete",
+          })
+          toast.success(`${agentType} agent completed`)
+        }
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : "Agent execution failed"
         updateLastMessage({
@@ -399,7 +473,7 @@ export function AIChatPanel() {
         setAgentExecuting(false)
       }
     },
-    [project?.id, setAgentExecuting, updateLastMessage]
+    [project?.id, currentSelection, setAgentExecuting, updateLastMessage, setPendingBrollGallery]
   )
 
   // Handle submit with orchestrator mode
@@ -653,6 +727,7 @@ export function AIChatPanel() {
   }
 
   const handleChipClick = (command: string) => {
+    // Just add the command - selection context is passed implicitly
     setInputValue((prev) => {
       const trimmed = prev.trim()
       if (trimmed) {
@@ -823,6 +898,23 @@ export function AIChatPanel() {
         <div ref={messagesEndRef} />
       </div>
 
+      {/* Selection context indicator */}
+      {currentSelection && (
+        <div className="px-4 pb-2">
+          <div className="text-[10px] text-muted-foreground bg-muted/50 rounded-md px-2 py-1.5 border border-border/50">
+            <span className="font-medium text-foreground/70">Selected:</span>{" "}
+            <span className="text-foreground/90">
+              "{currentSelection.text.length > 50
+                ? currentSelection.text.slice(0, 50) + "..."
+                : currentSelection.text}"
+            </span>
+            <span className="ml-2 text-muted-foreground">
+              ({formatTime(currentSelection.startMs)} - {formatTime(currentSelection.endMs)})
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Agent chips */}
       <div className="px-4 pb-2">
         <div className="flex gap-2 flex-wrap">
@@ -830,7 +922,11 @@ export function AIChatPanel() {
             <button
               key={chip.id}
               onClick={() => handleChipClick(chip.command)}
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full transition-colors ${
+                currentSelection
+                  ? "bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20"
+                  : "bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground"
+              }`}
             >
               <chip.icon className="h-3 w-3" />
               {chip.label}

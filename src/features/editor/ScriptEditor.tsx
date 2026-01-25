@@ -27,6 +27,9 @@ export function ScriptEditor() {
     removeSegment,
     addAnnotation,
     customCaptionPresets,
+    setCurrentSelection,
+    pendingBrollGallery,
+    setPendingBrollGallery,
   } = useEditorStore();
   const [toolbarIntent, setToolbarIntent] = useState<ToolbarIntent>(null);
 
@@ -91,6 +94,18 @@ export function ScriptEditor() {
       const timeRange = editorRef.current?.getSelectedTimeRange();
       setSelectionRange(timeRange || null);
 
+      // Update the global selection in editor store (for AI chat integration)
+      if (elementIds.length > 0 && timeRange) {
+        setCurrentSelection({
+          elementIds,
+          text,
+          startMs: timeRange.startMs,
+          endMs: timeRange.endMs,
+        });
+      } else {
+        setCurrentSelection(null);
+      }
+
       // Don't auto-show toolbar here - only show on right-click or drag selection complete
       // Hide toolbar when selection is cleared
       if (elementIds.length === 0) {
@@ -101,7 +116,7 @@ export function ScriptEditor() {
         setShowToolbar(true);
       }
     },
-    [],
+    [setCurrentSelection],
   );
 
   // Handle right click to show toolbar
@@ -511,6 +526,8 @@ export function ScriptEditor() {
             onRemoveCaption={handleRemoveCaption}
             openIntent={toolbarIntent}
             onOpenIntentHandled={() => setToolbarIntent(null)}
+            pendingBrollRequest={pendingBrollGallery}
+            onPendingBrollHandled={() => setPendingBrollGallery(null)}
           />
         )}
       </div>

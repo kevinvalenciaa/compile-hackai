@@ -58,6 +58,10 @@ interface SelectionToolbarProps {
   onRemoveCaption?: () => void;
   openIntent?: "broll" | "caption" | "ai" | null;
   onOpenIntentHandled?: () => void;
+
+  // Pending B-roll request from AI (to open gallery with specific query)
+  pendingBrollRequest?: { query: string; startMs: number; endMs: number } | null;
+  onPendingBrollHandled?: () => void;
 }
 
 export const SelectionToolbar = memo(function SelectionToolbar({
@@ -78,6 +82,8 @@ export const SelectionToolbar = memo(function SelectionToolbar({
   onRemoveCaption,
   openIntent,
   onOpenIntentHandled,
+  pendingBrollRequest,
+  onPendingBrollHandled,
 }: SelectionToolbarProps) {
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{
@@ -158,6 +164,14 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     setIsAIOpen(false);
     setBrollQueryOverride(null);
   }, [selectedElementIds.length]);
+
+  // Handle pending B-roll request from AI agent
+  useEffect(() => {
+    if (!pendingBrollRequest) return;
+    // Open the B-roll gallery with the query from the AI
+    openBroll(pendingBrollRequest.query);
+    onPendingBrollHandled?.();
+  }, [pendingBrollRequest, openBroll, onPendingBrollHandled]);
 
   // Calculate position based on selection using useLayoutEffect for DOM measurements
   useLayoutEffect(() => {

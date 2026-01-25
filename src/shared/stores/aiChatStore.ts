@@ -77,6 +77,14 @@ interface AIChatState {
   // Show action preview modal
   showActionPreview: boolean
 
+  // ========== NEW: Selection-to-Chat Integration ==========
+  // Prefill input from selection toolbar (ChatGPT-style agent invocation)
+  inputPrefill: {
+    text: string
+    agent?: 'broll' | 'caption' | 'transition'
+    selectionRange?: { startMs: number; endMs: number }
+  } | null
+
   // ========== Actions ==========
   showPrompt: (context: SelectionContext) => void
   hidePrompt: () => void
@@ -107,6 +115,14 @@ interface AIChatState {
 
   // Undo last AI action
   undoLastAIAction: () => string | null // Returns planId if undoable
+
+  // ========== Selection-to-Chat Actions ==========
+  setInputPrefill: (prefill: {
+    text: string
+    agent?: 'broll' | 'caption' | 'transition'
+    selectionRange?: { startMs: number; endMs: number }
+  } | null) => void
+  clearInputPrefill: () => void
 }
 
 export const useAIChatStore = create<AIChatState>((set, get) => ({
@@ -128,6 +144,9 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   pendingAction: null,
   aiActionHistory: [],
   showActionPreview: false,
+
+  // Selection-to-chat integration
+  inputPrefill: null,
 
   // ========== Legacy Actions ==========
   showPrompt: (context) => {
@@ -315,5 +334,14 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
     }
 
     return null
+  },
+
+  // ========== Selection-to-Chat Actions ==========
+  setInputPrefill: (prefill) => {
+    set({ inputPrefill: prefill })
+  },
+
+  clearInputPrefill: () => {
+    set({ inputPrefill: null })
   },
 }))

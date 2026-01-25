@@ -3,7 +3,8 @@
     "allow": [
       "Read(//tmp/omniclip/**)",
       "Read(//private/tmp/omniclip/**)",
-      "Read(//Users/justinbadua/Documents/compile-hackai/**)"
+      "Read(//Users/justinbadua/Documents/compile-hackai/**)",
+      "Bash(timeout 20 npm run dev:*)"
     ]
   }
 }
