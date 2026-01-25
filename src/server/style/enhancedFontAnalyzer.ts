@@ -368,64 +368,65 @@ export async function analyzeFont(
 async function analyzeWithClaudeVision(
   frames: ExtractedFrame[]
 ): Promise<Array<{ fontFamily: string; confidence: number }>> {
-  const results: Array<{ fontFamily: string; confidence: number }> = []
-
-  for (const frame of frames) {
-    try {
-      const response = await createMessageWithRetry({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 512,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: {
-                  type: 'base64',
-                  media_type: 'image/jpeg',
-                  data: frame.imageBase64,
+  // Process all frames in parallel for faster analysis
+  const frameResults = await Promise.all(
+    frames.map(async (frame) => {
+      try {
+        const response = await createMessageWithRetry({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 512,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'image',
+                  source: {
+                    type: 'base64',
+                    media_type: 'image/jpeg',
+                    data: frame.imageBase64,
+                  },
                 },
-              },
-              {
-                type: 'text',
-                text: `Identify the Google Font used for text in this image. Respond with ONLY a JSON object, no explanations.
+                {
+                  type: 'text',
+                  text: `Identify the Google Font used for text in this image. Respond with ONLY a JSON object, no explanations.
 
 {"fontFamily": "FontName", "confidence": 0.8}
 
 Common fonts: Inter, Montserrat, Bebas Neue, Anton, Oswald, Poppins, Roboto, Open Sans, Playfair Display, Lato`,
-              },
-            ],
-          },
-        ],
-      })
+                },
+              ],
+            },
+          ],
+        })
 
-      const content = response.content[0]
-      if (content.type === 'text') {
-        const text = content.text.trim()
-        
-        // Try multiple methods to extract JSON
-        const parsed = extractJsonFromResponse(text)
-        
-        if (parsed && parsed.fontFamily) {
-          results.push({
-            fontFamily: mapToGoogleFont(parsed.fontFamily) || parsed.fontFamily,
-            confidence: parsed.confidence || 0.7,
-          })
+        const content = response.content[0]
+        if (content.type === 'text') {
+          const text = content.text.trim()
+
+          // Try multiple methods to extract JSON
+          const parsed = extractJsonFromResponse(text)
+
+          if (parsed && parsed.fontFamily) {
+            return {
+              fontFamily: mapToGoogleFont(parsed.fontFamily) || parsed.fontFamily,
+              confidence: parsed.confidence || 0.7,
+            }
+          }
         }
+        return null
+      } catch (error) {
+        // Only log actual errors, not JSON parsing issues (those are handled gracefully)
+        if (!(error instanceof SyntaxError)) {
+          console.warn('Claude font analysis error:', error)
+        }
+        return null
       }
-    } catch (error) {
-      // Only log actual errors, not JSON parsing issues (those are handled gracefully)
-      if (!(error instanceof SyntaxError)) {
-        console.warn('Claude font analysis error:', error)
-      }
-    }
+    })
+  )
 
-    // Small delay to avoid rate limiting
-    await new Promise(resolve => setTimeout(resolve, 100))
-  }
-
-  return results
+  // Filter out null results
+  return frameResults.filter((r): r is { fontFamily: string; confidence: number } => r !== null)
 }
 
 /**

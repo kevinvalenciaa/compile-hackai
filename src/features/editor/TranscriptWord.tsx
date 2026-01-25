@@ -124,10 +124,10 @@ export const TranscriptWord = memo(function TranscriptWord({
           "cursor-pointer",
         ],
 
-        // B-roll state - Subtle background highlight
+        // B-roll state - Visible background highlight
         hasBroll &&
           !isDeleted && [
-            "bg-blue-500/15", // Background for video
+            "bg-blue-500/30", // Background for video
             "mx-0 px-0",
             // Remove default roundedness to allow continuous flow
             "rounded-none",
@@ -166,7 +166,7 @@ export const TranscriptWord = memo(function TranscriptWord({
         isSelected &&
           hasBroll &&
           !isDeleted && [
-            "bg-blue-500/35",
+            "bg-blue-500/50",
             "text-blue-50",
             "shadow-[0_0_0_1px_rgba(59,130,246,0.5),0_0_8px_rgba(59,130,246,0.2)]",
             "relative z-10",
@@ -277,8 +277,8 @@ export const WordSeparator = memo(function WordSeparator({
       className={cn(
         "select-none",
         // Only B-roll segments highlight spaces (continuous visual block)
-        hasBroll && "bg-blue-500/15",
-        hasBroll && isInSelection && "bg-blue-500/25",
+        hasBroll && "bg-blue-500/30",
+        hasBroll && isInSelection && "bg-blue-500/40",
 
         // Caption underline extends through spaces for continuity
         hasCaptionStyle && "border-b-2 border-green-500/80 pb-[1px]",

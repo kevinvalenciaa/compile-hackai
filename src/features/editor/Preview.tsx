@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useEffect, useState, useCallback, useMemo } from 'react'
+import { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react'
 import { useEditorStore } from '@/shared/stores/editorStore'
 import { IS_MOCK_MODE } from '@/config/data'
 import { createClient } from '@/database/client'
@@ -178,33 +178,40 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
 
   // TRUE PRECISION MODE: Scale font size based on container dimensions
   // Uses TRUE precision measurements when available for 1:1 accuracy
-  // NO clamping or rounding - exact values preserved
+  // Clamps to reasonable bounds to prevent text overflow
   const getScaledFontSize = useCallback(() => {
     const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
-    const sourceHeight = activeStyle.sourceVideoHeight || 
+    const sourceHeight = activeStyle.sourceVideoHeight ||
       activeStyle.precision?.sourceFrame?.height || 720
-    
+
+    // Maximum font size: 12% of container height to ensure text fits
+    const maxFontSize = containerHeight * 0.12
+    // Minimum font size for readability
+    const minFontSize = 12
+
+    let fontSize: number
+
     // PRIORITY 1: Use TRUE precision font height if available
     if (activeStyle.precision?.font?.heightPixels && sourceHeight > 0) {
       const scaleFactor = containerHeight / sourceHeight
-      // Preserve sub-pixel precision - NO rounding
-      return activeStyle.precision.font.heightPixels * scaleFactor
+      fontSize = activeStyle.precision.font.heightPixels * scaleFactor
     }
-    
     // PRIORITY 2: Use precision sizePercent if available
-    if (activeStyle.precision?.font?.sizePercent && activeStyle.precision.font.sizePercent > 0) {
-      return containerHeight * activeStyle.precision.font.sizePercent / 100
+    else if (activeStyle.precision?.font?.sizePercent && activeStyle.precision.font.sizePercent > 0) {
+      fontSize = containerHeight * activeStyle.precision.font.sizePercent / 100
     }
-    
     // PRIORITY 3: Use fontSizePercent for scaling
-    if (activeStyle.fontSizePercent && activeStyle.fontSizePercent > 0) {
-      // Calculate font size as percentage of container height
-      return containerHeight * activeStyle.fontSizePercent / 100
+    else if (activeStyle.fontSizePercent && activeStyle.fontSizePercent > 0) {
+      fontSize = containerHeight * activeStyle.fontSizePercent / 100
     }
-    
     // PRIORITY 4: Scale the extracted fontSize proportionally
-    const scaleFactor = containerHeight / sourceHeight
-    return activeStyle.fontSize * scaleFactor
+    else {
+      const scaleFactor = containerHeight / sourceHeight
+      fontSize = activeStyle.fontSize * scaleFactor
+    }
+
+    // Clamp font size to reasonable bounds
+    return Math.max(minFontSize, Math.min(maxFontSize, fontSize))
   }, [activeStyle.fontSize, activeStyle.fontSizePercent, activeStyle.sourceVideoHeight, activeStyle.precision?.font?.heightPixels, activeStyle.precision?.font?.sizePercent, activeStyle.precision?.sourceFrame?.height, containerRef])
 
   // Interaction state
@@ -225,12 +232,56 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   // IMPROVED: Use scaled font size based on container
   const scaledFontSize = getScaledFontSize()
 
+  // Auto-fit state: track scale transform to ensure text fits within bounds
+  const textContentRef = useRef<HTMLDivElement>(null)
+  const [textScale, setTextScale] = useState(1)
+  const [measureKey, setMeasureKey] = useState(0)
+
   // Sync values with style changes
   useEffect(() => {
     setCurrentFontSize(scaledFontSize)
     setCurrentPaddingX(activeStyle.paddingX ?? defaultPaddingX)
     setCurrentPaddingY(activeStyle.paddingY ?? defaultPaddingY)
+    // Reset scale and trigger re-measure when font size changes
+    setTextScale(1)
+    setMeasureKey(k => k + 1)
   }, [scaledFontSize, activeStyle.paddingX, activeStyle.paddingY])
+
+  // Auto-fit: measure text and apply CSS scale transform to fit within container bounds
+  // Uses useLayoutEffect to measure before paint, preventing flash of oversized text
+  useLayoutEffect(() => {
+    if (!textContentRef.current || !containerRef.current) return
+
+    // Small delay to ensure fonts are loaded and rendered
+    const measureAndFit = () => {
+      if (!textContentRef.current || !containerRef.current) return
+
+      const container = containerRef.current.getBoundingClientRect()
+      const textEl = textContentRef.current
+
+      // Reset scale to 1 to get true text width
+      textEl.style.transform = 'scale(1)'
+      const textRect = textEl.getBoundingClientRect()
+
+      // Max width is 90% of container to leave margin
+      const maxWidth = container.width * 0.90
+      const padding = 20 // Extra padding for safety
+
+      if (textRect.width > maxWidth - padding) {
+        // Calculate scale to fit text within bounds
+        const newScale = (maxWidth - padding) / textRect.width
+        setTextScale(Math.max(0.3, Math.min(1, newScale))) // Clamp between 0.3 and 1
+      } else {
+        setTextScale(1)
+      }
+    }
+
+    // Run immediately and also after a short delay for font loading
+    measureAndFit()
+    const timer = setTimeout(measureAndFit, 100)
+
+    return () => clearTimeout(timer)
+  }, [scaledFontSize, captionPhrase.words, containerRef, measureKey])
 
   // TRUE PRECISION MODE: Get position offset using EXACT precision data when available
   // Returns position as 0-1 values with anchor information - NO hardcoded fallbacks when precision exists
@@ -312,7 +363,15 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
     }
   }
 
-  const customOffset = getPositionOffset()
+  const rawOffset = getPositionOffset()
+
+  // BOUNDS CLAMPING: Ensure caption stays within visible area after cloning
+  // Clamp position to safe bounds (5-95% vertically, 10-90% horizontally)
+  const customOffset = {
+    ...rawOffset,
+    x: Math.max(0.1, Math.min(0.9, rawOffset.x)),
+    y: Math.max(0.05, Math.min(0.95, rawOffset.y)),
+  }
 
   // PRECISION MODE: Use anchor-aware positioning for 1:1 accuracy
   // Different anchor points require different CSS transforms
@@ -554,10 +613,10 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
         cursor: isDragging ? 'grabbing' : isResizing ? getResizeCursor(resizeHandle.current || '') : 'move',
         userSelect: 'none',
         zIndex: isInteracting ? 100 : 50,
-        // Ensure caption fits within preview - max 90% width with padding
-        maxWidth: '90%',
         // Force single line display
         whiteSpace: 'nowrap',
+        // Constrain to container bounds
+        maxWidth: '90%',
       }}
       onMouseDown={handleMouseDown}
       onMouseEnter={() => setIsHovered(true)}
@@ -688,10 +747,16 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
           boxShadow: isInteracting ? '0 4px 20px rgba(0,0,0,0.3)' : undefined,
           // SINGLE LINE: Force text to stay on one line
           whiteSpace: 'nowrap',
-          // Don't use overflow:hidden - it cuts off letters
-          // Let the container handle sizing instead
         }}
       >
+        <div
+          ref={textContentRef}
+          style={{
+            display: 'inline-block',
+            transform: `scale(${textScale})`,
+            transformOrigin: 'center center',
+          }}
+        >
         {captionPhrase.words.map((word, idx) => {
           const wordStyle = word.style || activeStyle
           // FIXED: Don't default to 'highlight' - use the actual extracted animation
@@ -709,9 +774,6 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
             wordColor = wordStyle.highlightColor
           }
 
-          // Get scaled font size for this word
-          const scaledFontSize = getScaledFontSize()
-
           return (
             <span
               key={idx}
@@ -719,8 +781,8 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
                 // PRECISION: Use precision color if available
                 color: wordColor,
                 // FIXED: Don't increase font weight for current word unless animation requires it
-                fontWeight: (animation === 'highlight' || animation === 'pop') && word.isCurrent 
-                  ? Math.min((wordStyle.fontWeight as number) + 100, 1000) 
+                fontWeight: (animation === 'highlight' || animation === 'pop') && word.isCurrent
+                  ? Math.min((wordStyle.fontWeight as number) + 100, 1000)
                   : wordStyle.fontWeight as number,
                 textShadow: getTextShadow(wordStyle),
                 letterSpacing: wordStyle.letterSpacing,
@@ -728,7 +790,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
                 transition: animation !== 'none' ? 'color 0.1s, font-weight 0.1s, transform 0.2s' : undefined,
                 display: 'inline-block',
                 marginRight: idx < captionPhrase.words.length - 1 ? '0.3em' : 0,
-                // Apply scaled font size from precision data
+                // Use scaled font size - container scaling handles overflow
                 fontSize: scaledFontSize,
                 ...animationStyles,
               }}
@@ -737,6 +799,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
             </span>
           )
         })}
+        </div>
       </div>
 
       {/* CSS animations for captions */}

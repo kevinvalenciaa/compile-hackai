@@ -651,11 +651,17 @@ export async function identifyFontFromFrames(
   const framesToAnalyze = frames.slice(0, 3)
   const allMatches: FontMatch[] = []
 
-  for (const frame of framesToAnalyze) {
-    const result = await identifyFontFromImage(frame.imageBase64)
-    if (result.success) {
-      allMatches.push(...result.matches)
-    }
+  // Process all frames in parallel for faster analysis
+  const frameResults = await Promise.all(
+    framesToAnalyze.map(async (frame) => {
+      const result = await identifyFontFromImage(frame.imageBase64)
+      return result.success ? result.matches : []
+    })
+  )
+
+  // Flatten all matches from parallel results
+  for (const matches of frameResults) {
+    allMatches.push(...matches)
   }
 
   if (allMatches.length === 0) {

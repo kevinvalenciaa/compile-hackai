@@ -116,7 +116,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
   analysisVideoUrl: '',
   analysisFile: null,
   // Clone mode initial state
-  isCloneMode: false,
+  isCloneMode: true,
   cloneTargetAccuracy: 0.98,
   cloneEnableAutoTuning: true,
   cloneQuickMode: false,
@@ -561,7 +561,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       analysisProgress: null,
       analysisVideoUrl: '',
       analysisFile: null,
-      isCloneMode: false,
+      isCloneMode: true,
       cloneTargetAccuracy: 0.98,
       cloneEnableAutoTuning: true,
       cloneQuickMode: false,
