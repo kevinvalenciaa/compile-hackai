@@ -166,6 +166,19 @@ export interface PrecisionExportOptions {
     endMs: number
   }>
   /**
+   * Clip transitions for smooth cuts between clips
+   * Maps fromClipIndex (0-based) to transition settings
+   * Transitions are applied between clip[i] and clip[i+1]
+   */
+  clipTransitions?: Array<{
+    /** Index of the "from" clip (0-based, transition occurs between this clip and the next) */
+    fromClipIndex: number
+    /** Transition type: 'fade' (cross-dissolve), 'fadeBlack' (fade through black), 'cut' (no transition) */
+    type: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut'
+    /** Duration of the transition in milliseconds (default: 300) */
+    durationMs: number
+  }>
+  /**
    * Use the first frame of the video as the thumbnail for social media platforms
    * When enabled:
    * - Extracts the first frame from the source video
@@ -1187,6 +1200,17 @@ export async function exportVideoPrecision(
     let rangeMapping: Array<{ originalStart: number; originalEnd: number; newStart: number }> = []
 
     console.log(`[PrecisionExport] clipSegments received:`, JSON.stringify(options.clipSegments?.length || 0), 'clips')
+    if (options.clipSegments && options.clipSegments.length > 0) {
+      options.clipSegments.forEach((cs, i) => {
+        console.log(`[PrecisionExport]   Clip ${i}: globalOffsetMs=${cs.globalOffsetMs}, ranges=${JSON.stringify(cs.ranges)}`)
+      })
+    }
+    console.log(`[PrecisionExport] Caption segments received:`, options.segments?.length || 0)
+    if (options.segments && options.segments.length > 0) {
+      options.segments.slice(0, 3).forEach((s, i) => {
+        console.log(`[PrecisionExport]   Caption ${i}: startMs=${s.startMs}, endMs=${s.endMs}, text="${s.text?.slice(0, 30)}..."`)
+      })
+    }
     console.log(`[PrecisionExport] trimRanges received:`, JSON.stringify(options.trimRanges))
     console.log(`[PrecisionExport] Original source video:`, options.sourceVideo)
 
@@ -1273,25 +1297,151 @@ export async function exportVideoPrecision(
       console.log(`[PrecisionExport] Total segments extracted: ${allSegmentPaths.length}`)
       console.log(`[PrecisionExport] Expected total duration: ${totalExpectedDuration}ms`)
 
-      // Concatenate all segments
+      // Concatenate all segments (with optional transitions)
       if (allSegmentPaths.length > 1) {
-        const concatFilePath = path.join(tempDir, 'concat_list.txt')
-        const concatContent = allSegmentPaths.map(p => `file '${p}'`).join('\n')
-        await fs.writeFile(concatFilePath, concatContent)
+        const hasTransitions = options.clipTransitions && options.clipTransitions.length > 0 &&
+          options.clipTransitions.some(t => t.type !== 'cut' && t.durationMs > 0)
 
-        const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
-        const { spawn } = await import('child_process')
-        await new Promise<void>((resolve, reject) => {
-          const ffmpeg = spawn('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatFilePath, '-c', 'copy', trimmedPath])
-          let stderrOutput = ''
-          ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
-          ffmpeg.on('close', (code) => {
-            if (code === 0) resolve()
-            else reject(new Error(`FFmpeg concat failed: ${stderrOutput.slice(-500)}`))
+        if (hasTransitions && options.clipTransitions) {
+          // Use xfade filter for smooth transitions between clips
+          console.log(`[PrecisionExport] Applying transitions with xfade filter`)
+          
+          const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+          const { spawn } = await import('child_process')
+          
+          // Build filter_complex with chained xfade filters
+          // Get segment durations for offset calculation
+          const segmentDurations: number[] = []
+          for (const segPath of allSegmentPaths) {
+            try {
+              const info = await getVideoInfo(segPath)
+              segmentDurations.push(info.duration)
+            } catch (e) {
+              console.warn(`[PrecisionExport] Could not get duration for ${segPath}, using 0`)
+              segmentDurations.push(0)
+            }
+          }
+          
+          // Build input args
+          const inputArgs: string[] = ['-y']
+          for (const segPath of allSegmentPaths) {
+            inputArgs.push('-i', segPath)
+          }
+          
+          // Build xfade filter chain with proper handling for mixed transitions
+          // Strategy: Chain all videos together, using xfade for transitions and concat for cuts
+          let filterComplex = ''
+          let currentOutput = '[0:v]'
+          let cumulativeOffset = 0
+          
+          // First, build individual xfade operations
+          let xfadeCount = 0
+          for (let i = 0; i < allSegmentPaths.length - 1; i++) {
+            const transitionConfig = options.clipTransitions.find(t => t.fromClipIndex === i)
+            const duration = segmentDurations[i] || 0
+            const transitionType = transitionConfig?.type || 'cut'
+            const transitionDuration = (transitionConfig?.durationMs && transitionType !== 'cut') 
+              ? transitionConfig.durationMs / 1000 
+              : 0
+            
+            const nextInput = `[${i + 1}:v]`
+            const isLastPair = i === allSegmentPaths.length - 2
+            
+            if (transitionType !== 'cut' && transitionDuration > 0) {
+              // Use xfade for smooth transition
+              const xfadeOffset = Math.max(0, cumulativeOffset + duration - transitionDuration)
+              const outputLabel = isLastPair ? '[vout]' : `[v${xfadeCount}]`
+              
+              // Map transition type to FFmpeg xfade transition name
+              let xfadeType = 'fade' // cross-dissolve
+              if (transitionType === 'fadeBlack') xfadeType = 'fadeblack'
+              else if (transitionType === 'fadeWhite') xfadeType = 'fadewhite'
+              
+              filterComplex += `${currentOutput}${nextInput}xfade=transition=${xfadeType}:duration=${transitionDuration.toFixed(3)}:offset=${xfadeOffset.toFixed(3)}${outputLabel};`
+              currentOutput = outputLabel
+              xfadeCount++
+              
+              // Xfade reduces total duration by transitionDuration
+              cumulativeOffset += duration - transitionDuration
+              
+              console.log(`[PrecisionExport] Transition ${i}: ${transitionType} (xfade) at offset ${xfadeOffset.toFixed(3)}s for ${transitionDuration.toFixed(3)}s`)
+            } else {
+              // Hard cut - use concat filter for this pair
+              const outputLabel = isLastPair ? '[vout]' : `[v${xfadeCount}]`
+              
+              filterComplex += `${currentOutput}${nextInput}concat=n=2:v=1:a=0${outputLabel};`
+              currentOutput = outputLabel
+              xfadeCount++
+              
+              cumulativeOffset += duration
+              
+              console.log(`[PrecisionExport] Transition ${i}: cut (concat)`)
+            }
+          }
+          
+          // Remove trailing semicolon if present
+          if (filterComplex.endsWith(';')) {
+            filterComplex = filterComplex.slice(0, -1)
+          }
+          
+          // If no filter was created (shouldn't happen), fall back to simple concat
+          if (!filterComplex) {
+            console.warn(`[PrecisionExport] No filter created, falling back to concat`)
+            const inputs = allSegmentPaths.map((_, i) => `[${i}:v]`).join('')
+            filterComplex = `${inputs}concat=n=${allSegmentPaths.length}:v=1:a=0[vout]`
+          }
+          
+          // Build full FFmpeg command
+          const ffmpegArgs = [
+            ...inputArgs,
+            '-filter_complex', filterComplex,
+            '-map', '[vout]',
+            '-map', '0:a?', // Audio from first input (if exists)
+            '-c:v', 'libx264',
+            '-preset', 'fast',
+            '-crf', '23',
+            '-c:a', 'aac',
+            '-b:a', '192k',
+            trimmedPath,
+          ]
+          
+          console.log(`[PrecisionExport] xfade filter_complex: ${filterComplex}`)
+          
+          await new Promise<void>((resolve, reject) => {
+            const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+            let stderrOutput = ''
+            ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+            ffmpeg.on('close', (code) => {
+              if (code === 0) resolve()
+              else {
+                console.error(`[FFmpeg] xfade failed. Args:`, ffmpegArgs.slice(0, 10), '...')
+                console.error(`[FFmpeg] stderr: ${stderrOutput.slice(-800)}`)
+                reject(new Error(`FFmpeg xfade concat failed with code ${code}: ${stderrOutput.slice(-500)}`))
+              }
+            })
+            ffmpeg.on('error', reject)
           })
-          ffmpeg.on('error', reject)
-        })
-        effectiveSourceVideo = trimmedPath
+          effectiveSourceVideo = trimmedPath
+        } else {
+          // No transitions - use simple concat demuxer (stream copy, faster)
+          const concatFilePath = path.join(tempDir, 'concat_list.txt')
+          const concatContent = allSegmentPaths.map(p => `file '${p}'`).join('\n')
+          await fs.writeFile(concatFilePath, concatContent)
+
+          const trimmedPath = path.join(tempDir, 'trimmed_source.mp4')
+          const { spawn } = await import('child_process')
+          await new Promise<void>((resolve, reject) => {
+            const ffmpeg = spawn('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', concatFilePath, '-c', 'copy', trimmedPath])
+            let stderrOutput = ''
+            ffmpeg.stderr?.on('data', (data) => { stderrOutput += data.toString() })
+            ffmpeg.on('close', (code) => {
+              if (code === 0) resolve()
+              else reject(new Error(`FFmpeg concat failed: ${stderrOutput.slice(-500)}`))
+            })
+            ffmpeg.on('error', reject)
+          })
+          effectiveSourceVideo = trimmedPath
+        }
       } else if (allSegmentPaths.length === 1) {
         effectiveSourceVideo = allSegmentPaths[0]
       }
@@ -1464,6 +1614,12 @@ export async function exportVideoPrecision(
     if (mapTimestamp) {
       console.log(`[PrecisionExport] Remapping ${precisionSegments.length} caption segments to trimmed timeline`)
 
+      // Log rangeMapping for debugging coordinate issues
+      console.log(`[PrecisionExport] rangeMapping has ${rangeMapping.length} ranges for overlap checking:`)
+      rangeMapping.forEach((r, i) => {
+        console.log(`[PrecisionExport]   Range ${i}: originalStart=${r.originalStart}ms, originalEnd=${r.originalEnd}ms, newStart=${r.newStart}ms`)
+      })
+
       // Build a sorted list of ranges from the mapping for overlap detection
       const sortedRanges = rangeMapping.sort((a, b) => a.originalStart - b.originalStart)
 
@@ -1510,12 +1666,18 @@ export async function exportVideoPrecision(
       }
 
       // Check if a caption overlaps with any included range
-      const hasOverlap = (startMs: number, endMs: number): boolean => {
+      const hasOverlap = (startMs: number, endMs: number, logContext?: string): boolean => {
         for (const mapping of sortedRanges) {
           // Caption overlaps if: caption.start < range.end AND caption.end > range.start
           if (startMs < mapping.originalEnd && endMs > mapping.originalStart) {
             return true
           }
+        }
+        // Log why overlap failed when debugging
+        if (logContext && sortedRanges.length > 0) {
+          const firstRange = sortedRanges[0]
+          const lastRange = sortedRanges[sortedRanges.length - 1]
+          console.log(`[PrecisionExport] ${logContext} (${startMs}-${endMs}ms) has no overlap. Ranges span ${firstRange.originalStart}-${lastRange.originalEnd}ms`)
         }
         return false
       }
@@ -1523,11 +1685,11 @@ export async function exportVideoPrecision(
       precisionSegments = precisionSegments
         .map(segment => {
           // First check if this caption overlaps with any included range
-          const overlaps = hasOverlap(segment.startMs, segment.endMs)
+          const overlaps = hasOverlap(segment.startMs, segment.endMs, `Caption "${segment.text?.slice(0, 20)}..."`)
           console.log(`[PrecisionExport] Caption "${segment.text?.slice(0, 20)}..." (${segment.startMs}-${segment.endMs}ms) overlaps: ${overlaps}`)
 
           if (!overlaps) {
-            console.log(`[PrecisionExport]   -> Skipped (no overlap)`)
+            console.log(`[PrecisionExport]   -> Skipped (no overlap with any included range)`)
             return null
           }
 
@@ -1618,6 +1780,23 @@ export async function exportVideoPrecision(
     }
 
     if (precisionSegments.length === 0) {
+      // If we had segments before remapping but none after, provide a helpful error
+      const originalSegmentCount = options.segments?.length || 0
+      if (originalSegmentCount > 0 && rangeMapping.length > 0) {
+        // Captions were provided but filtered out during remapping
+        const firstCaption = options.segments[0]
+        const rangeInfo = rangeMapping.length > 0
+          ? `Included ranges: ${rangeMapping.map(r => `${r.originalStart}-${r.originalEnd}ms`).join(', ')}`
+          : 'No ranges defined'
+        console.error(`[PrecisionExport] ERROR: All ${originalSegmentCount} caption segments were filtered out during timestamp remapping.`)
+        console.error(`[PrecisionExport] First caption was at ${firstCaption.startMs}-${firstCaption.endMs}ms`)
+        console.error(`[PrecisionExport] ${rangeInfo}`)
+        console.error(`[PrecisionExport] This usually means the captions are positioned outside the trimmed video regions.`)
+        return {
+          success: false,
+          error: `No caption segments overlap with the exported video timeline. Captions are at ${firstCaption.startMs}-${firstCaption.endMs}ms but video only includes: ${rangeInfo}`,
+        }
+      }
       return {
         success: false,
         error: 'No caption segments provided',

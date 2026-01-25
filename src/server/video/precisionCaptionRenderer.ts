@@ -356,12 +356,13 @@ function estimateTextWidth(text: string, fontSize: number, fontFamily: string): 
 /**
  * Calculate font size from style with precision priority
  *
- * MATCH PREVIEW EXACTLY: Uses the same priority and calculation as PixiPreview.tsx
+ * MATCH PREVIEW EXACTLY: Uses the same priority and calculation as Preview.tsx
  * 1. precision.font.heightPixels (scaled from source to container)
- * 2. fontSizePercent (percentage of container height)
- * 3. fontSize (scaled from source to container)
+ * 2. precision.font.sizePercent (percentage of container height)
+ * 3. fontSizePercent (percentage of container height)
+ * 4. fontSize (scaled from source to container)
  *
- * NOTE: Preview does NOT clamp font sizes, so we don't either
+ * CLAMPS font size to prevent overflow (matches Preview.tsx lines 291-318)
  */
 function calculateFontSize(
   style: ExtendedCaptionStyle,
@@ -372,6 +373,11 @@ function calculateFontSize(
   // MATCH PREVIEW EXACTLY: Use sourceVideoHeight || 720 as fallback
   const sourceHeight = style.sourceVideoHeight || 720
 
+  // MATCH PREVIEW: Maximum font size: 12% of container height to ensure text fits
+  const maxFontSize = containerHeight * 0.12
+  // MATCH PREVIEW: Minimum font size for readability
+  const minFontSize = 12
+
   let fontSize: number
 
   // Priority 1: TRUE precision font height (scale from source to container)
@@ -380,20 +386,25 @@ function calculateFontSize(
     const scaleFactor = containerHeight / sourceHeight
     fontSize = style.precision.font.heightPixels * scaleFactor
   }
-  // Priority 2: Font size percent (percentage of container height)
+  // Priority 2: Precision sizePercent (percentage of container height)
+  // MATCH PREVIEW: if (activeStyle.precision?.font?.sizePercent && activeStyle.precision.font.sizePercent > 0)
+  else if (style.precision?.font?.sizePercent && style.precision.font.sizePercent > 0) {
+    fontSize = containerHeight * style.precision.font.sizePercent / 100
+  }
+  // Priority 3: Font size percent (percentage of container height)
   // MATCH PREVIEW: if (activeStyle.fontSizePercent && activeStyle.fontSizePercent > 0)
   else if (style.fontSizePercent && style.fontSizePercent > 0) {
     fontSize = containerHeight * style.fontSizePercent / 100
   }
-  // Priority 3: Fixed font size (scale from source to container)
+  // Priority 4: Fixed font size (scale from source to container)
   // MATCH PREVIEW: const scaleFactor = containerHeight / sourceHeight
   else {
     const scaleFactor = containerHeight / sourceHeight
     fontSize = style.fontSize * scaleFactor
   }
 
-  // MATCH PREVIEW: No clamping - preview doesn't clamp font sizes
-  return fontSize
+  // MATCH PREVIEW: Clamp font size to reasonable bounds (lines 317-318)
+  return Math.max(minFontSize, Math.min(maxFontSize, fontSize))
 }
 
 /**
@@ -492,10 +503,12 @@ function calculatePosition(
     }
   }
 
-  // MATCH PREVIEW: Do NOT clamp positions - preview doesn't clamp
-  // The user's position should be respected exactly
+  // MATCH PREVIEW: Apply bounds clamping to ensure caption stays within visible area
+  // Preview.tsx lines 472-478: Clamp to safe bounds (5-95% vertically, 10-90% horizontally)
+  const clampedX = Math.max(10, Math.min(90, posX))
+  const clampedY = Math.max(5, Math.min(95, posY))
 
-  return { x: posX, y: posY, translateX, translateY }
+  return { x: clampedX, y: clampedY, translateX, translateY }
 }
 
 /**
@@ -755,8 +768,13 @@ function generatePrecisionHTML(
       /* MATCH PREVIEW: flex justify-center to center children horizontally */
       display: flex;
       justify-content: center;
-      /* Constrain to container bounds */
-      max-width: 90%;
+      /* Position-aware max-width to prevent overflow */
+      /* For center anchor: 2 * min(posX, 100-posX), for left: 100-posX, for right: posX */
+      max-width: ${position.translateX === '-50%'
+        ? Math.min(2 * position.x, 2 * (100 - position.x))
+        : position.translateX === '0%'
+          ? (100 - position.x)
+          : position.x}%;
       /* MATCH PREVIEW: Force single line display */
       white-space: nowrap;
       ${animationStyle}
@@ -778,9 +796,14 @@ function generatePrecisionHTML(
     }
 
     /* Auto-fit text wrapper - matches Preview's transform scale wrapper */
+    /* Position-aware max-width to prevent overflow based on anchor type */
     .caption-text-wrapper {
       display: inline-block;
-      max-width: ${width * 0.9}px;
+      max-width: ${Math.floor(width * (position.translateX === '-50%'
+        ? Math.min(2 * position.x, 2 * (100 - position.x))
+        : position.translateX === '0%'
+          ? (100 - position.x)
+          : position.x) / 100)}px;
       transform-origin: center center;
     }
   </style>
@@ -793,18 +816,27 @@ function generatePrecisionHTML(
   </div>
   <script>
     // Auto-fit: scale text to fit within container bounds (matches Preview.tsx textScale EXACTLY)
+    // Uses position-aware max-width calculation to prevent overflow
     (function() {
       const wrapper = document.querySelector('.caption-text-wrapper');
       if (!wrapper) return;
 
-      // MATCH PREVIEW EXACTLY:
-      // const maxWidth = container.width * 0.90
-      // const padding = 20 // Extra padding for safety
-      // if (textRect.width > maxWidth - padding) {
-      //   const newScale = (maxWidth - padding) / textRect.width
-      //   setTextScale(Math.max(0.3, Math.min(1, newScale)))
-      // }
-      const maxWidth = ${width} * 0.90;
+      // Position-aware max width calculation
+      // For center anchor (-50%): 2 * min(posX, 100-posX)
+      // For left anchor (0%): 100 - posX
+      // For right anchor (-100%): posX
+      const posX = ${position.x};
+      const translateX = '${position.translateX}';
+      let maxWidthPercent;
+      if (translateX === '-50%') {
+        maxWidthPercent = Math.min(2 * posX, 2 * (100 - posX));
+      } else if (translateX === '0%') {
+        maxWidthPercent = 100 - posX;
+      } else {
+        maxWidthPercent = posX;
+      }
+
+      const maxWidth = ${width} * (maxWidthPercent / 100);
       const padding = 20;  // Extra padding for safety (matches Preview)
       const textWidth = wrapper.offsetWidth;
 

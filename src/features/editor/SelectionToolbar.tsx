@@ -34,7 +34,8 @@ import {
 import { ContextualBrollPopover } from "./ContextualBrollPopover";
 import { ContextualCaptionPopover } from "./ContextualCaptionPopover";
 import { AISuggestionPanel } from "./AISuggestionPanel";
-import type { CaptionPreset } from "@/shared/types";
+import { TransitionPicker } from "./TransitionPicker";
+import type { CaptionPreset, TransitionType, ClipTransition } from "@/shared/types";
 import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
@@ -49,7 +50,11 @@ interface SelectionToolbarProps {
   customCaptionPresets?: CaptionPreset[];
   activeCaptionPresetId?: string;
 
-  onAddTransition: () => void;
+  // Transition props
+  onSelectTransition: (type: TransitionType, duration: number, audioOffset?: number) => void;
+  onRemoveTransition?: () => void;
+  currentTransition?: ClipTransition | null;
+  hasTransitionAtCutPoint?: boolean;
 
   // New props for editing/removal
   hasBrollInSelection?: boolean;
@@ -75,7 +80,10 @@ export const SelectionToolbar = memo(function SelectionToolbar({
   currentBrollPexelsId,
   customCaptionPresets,
   activeCaptionPresetId,
-  onAddTransition,
+  onSelectTransition,
+  onRemoveTransition,
+  currentTransition,
+  hasTransitionAtCutPoint,
   hasBrollInSelection,
   hasCaptionInSelection,
   onRemoveBroll,
@@ -95,6 +103,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
   const [isBrollOpen, setIsBrollOpen] = useState(false);
   const [isCaptionOpen, setIsCaptionOpen] = useState(false);
   const [isAIOpen, setIsAIOpen] = useState(false);
+  const [isTransitionOpen, setIsTransitionOpen] = useState(false);
   const [brollQueryOverride, setBrollQueryOverride] = useState<string | null>(
     null,
   );
@@ -105,6 +114,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
       setIsBrollOpen(true);
       setIsCaptionOpen(false);
       setIsAIOpen(false);
+      setIsTransitionOpen(false);
     },
     [],
   );
@@ -113,12 +123,21 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     setIsCaptionOpen(true);
     setIsBrollOpen(false);
     setIsAIOpen(false);
+    setIsTransitionOpen(false);
   }, []);
 
   const openAI = useCallback(() => {
     setIsAIOpen(true);
     setIsBrollOpen(false);
     setIsCaptionOpen(false);
+    setIsTransitionOpen(false);
+  }, []);
+
+  const openTransition = useCallback(() => {
+    setIsTransitionOpen(true);
+    setIsBrollOpen(false);
+    setIsCaptionOpen(false);
+    setIsAIOpen(false);
   }, []);
 
   const handleBrollOpenChange = useCallback(
@@ -128,6 +147,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
       if (open) {
         setIsCaptionOpen(false);
         setIsAIOpen(false);
+        setIsTransitionOpen(false);
       }
     },
     [],
@@ -138,6 +158,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     if (open) {
       setIsBrollOpen(false);
       setIsAIOpen(false);
+      setIsTransitionOpen(false);
     }
   }, []);
 
@@ -146,6 +167,16 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     if (open) {
       setIsBrollOpen(false);
       setIsCaptionOpen(false);
+      setIsTransitionOpen(false);
+    }
+  }, []);
+
+  const handleTransitionOpenChange = useCallback((open: boolean) => {
+    setIsTransitionOpen(open);
+    if (open) {
+      setIsBrollOpen(false);
+      setIsCaptionOpen(false);
+      setIsAIOpen(false);
     }
   }, []);
 
@@ -162,8 +193,23 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     setIsBrollOpen(false);
     setIsCaptionOpen(false);
     setIsAIOpen(false);
+    setIsTransitionOpen(false);
     setBrollQueryOverride(null);
   }, [selectedElementIds.length]);
+
+  // Handle transition selection from picker
+  const handleTransitionSelect = useCallback(
+    (type: TransitionType, duration: number, audioOffset?: number) => {
+      onSelectTransition(type, duration, audioOffset);
+      setIsTransitionOpen(false);
+    },
+    [onSelectTransition]
+  );
+
+  const handleTransitionRemove = useCallback(() => {
+    onRemoveTransition?.();
+    setIsTransitionOpen(false);
+  }, [onRemoveTransition]);
 
   // Handle pending B-roll request from AI agent
   useEffect(() => {
@@ -256,7 +302,7 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           "bg-popover/95 backdrop-blur-sm border border-border",
           "rounded-lg shadow-lg px-1 py-1",
           "animate-in fade-in-0 zoom-in-95 duration-150",
-          (isBrollOpen || isCaptionOpen || isAIOpen) && "opacity-100", // prevent fading out if interacting
+          (isBrollOpen || isCaptionOpen || isAIOpen || isTransitionOpen) && "opacity-100", // prevent fading out if interacting
         )}
         style={{
           top: position.top,
@@ -375,22 +421,43 @@ export const SelectionToolbar = memo(function SelectionToolbar({
           />
         )}
 
-        {/* Transition button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-purple-400 hover:text-purple-400 hover:bg-purple-400/10"
-              onClick={onAddTransition}
-            >
-              <ArrowRightLeft className="h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" className="text-xs">
-            Add transition
-          </TooltipContent>
-        </Tooltip>
+        {/* Transition button with picker popover */}
+        <Popover open={isTransitionOpen} onOpenChange={handleTransitionOpenChange}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "h-8 w-8",
+                    hasTransitionAtCutPoint
+                      ? "text-purple-400 bg-purple-400/20"
+                      : "text-purple-400 hover:text-purple-400 hover:bg-purple-400/10"
+                  )}
+                >
+                  <ArrowRightLeft className="h-4 w-4" />
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              {hasTransitionAtCutPoint ? "Edit transition" : "Add transition"}
+            </TooltipContent>
+          </Tooltip>
+          <PopoverContent
+            className="w-auto p-0 border-0 bg-transparent shadow-none"
+            align="center"
+            sideOffset={8}
+          >
+            <TransitionPicker
+              currentTransition={currentTransition || null}
+              onSelect={handleTransitionSelect}
+              onRemove={hasTransitionAtCutPoint ? handleTransitionRemove : undefined}
+              onClose={() => setIsTransitionOpen(false)}
+              positionRelative={false}
+            />
+          </PopoverContent>
+        </Popover>
 
         {/* Caption Controls */}
         {hasCaptionInSelection ? (

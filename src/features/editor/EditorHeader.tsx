@@ -41,6 +41,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
     annotations,
     elements,
     deletedClipIds,
+    clips,
     markElementsDeleted,
     pushEditAction,
     globalCaptionStyle,

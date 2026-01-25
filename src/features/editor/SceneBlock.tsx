@@ -168,6 +168,7 @@ export const SceneBlock = memo(function SceneBlock({
         <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
         <div className="flex-1 h-0.5 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.3)]" />
       </div>
+
     </div>
   );
 });

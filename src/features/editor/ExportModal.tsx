@@ -87,6 +87,12 @@ interface PrecisionExportRequest {
     startMs: number
     endMs: number
   }>
+  /** Clip transitions for smooth cuts between clips */
+  clipTransitions?: Array<{
+    fromClipIndex: number
+    type: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut'
+    durationMs: number
+  }>
 }
 
 interface ExportModalProps {
@@ -105,7 +111,8 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     segments,
     elements,
     globalCaptionStyle,
-    getEffectiveTimeRanges
+    getEffectiveTimeRanges,
+    clipTransitions,
   } = useEditorStore()
 
   // ---------------------------------------------------------------------------
@@ -160,12 +167,62 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       // This matches how preview builds captionPhrase from words
       const text = seg.properties.text || wordsInRange.map(w => w.text).join(' ')
 
+      // CRITICAL FIX: Use word timestamps if available, as they're in the correct coordinate system
+      // The segment's start_ms/end_ms might be in a different coordinate system than expected
+      // Word timestamps are always in GLOBAL coordinates (cumulativeOffset + clip-local)
+      let effectiveStartMs = seg.start_ms
+      let effectiveEndMs = seg.end_ms
+      let finalWordsInRange = wordsInRange
+
+      if (wordsInRange.length > 0) {
+        const wordStart = wordsInRange[0].start_ms
+        const wordEnd = wordsInRange[wordsInRange.length - 1].end_ms
+
+        // Check if segment timestamps differ significantly from word timestamps
+        // This catches coordinate system mismatches
+        if (Math.abs(effectiveStartMs - wordStart) > 1000) {
+          console.warn(`[ExportModal] WARNING: Segment ${seg.id} start_ms (${effectiveStartMs}) differs from first word start (${wordStart}) by ${effectiveStartMs - wordStart}ms`)
+          console.warn(`[ExportModal] Using word timestamps instead for correct coordinate system`)
+          effectiveStartMs = wordStart
+          effectiveEndMs = wordEnd
+        }
+      } else {
+        // No words found in the segment's time range - this is suspicious
+        // Try to find ANY words that might belong to this caption by looking at all non-deleted words
+        console.warn(`[ExportModal] WARNING: No words found in segment ${seg.id} range (${seg.start_ms}-${seg.end_ms}ms)`)
+
+        // Find all active words and see if the segment's stored text matches any of them
+        const allActiveWords = elements.filter(el => el.type === 'word' && !el.isDeleted)
+        const segmentText = seg.properties.text || ''
+
+        if (segmentText && allActiveWords.length > 0) {
+          // Try to find words that match the segment's text
+          const textWords = segmentText.toLowerCase().split(/\s+/).filter(w => w.length > 0)
+          const matchingWords = allActiveWords.filter(w =>
+            textWords.some(tw => w.text.toLowerCase().includes(tw) || tw.includes(w.text.toLowerCase()))
+          )
+
+          if (matchingWords.length > 0) {
+            console.warn(`[ExportModal] Found ${matchingWords.length} matching words by text comparison`)
+            effectiveStartMs = matchingWords[0].start_ms
+            effectiveEndMs = matchingWords[matchingWords.length - 1].end_ms
+            finalWordsInRange = matchingWords.map(el => ({
+              text: el.text,
+              start_ms: el.start_ms,
+              end_ms: el.end_ms,
+            }))
+          }
+        }
+
+        console.warn(`[ExportModal] Word range in timeline: ${allActiveWords[0]?.start_ms || 'none'} to ${allActiveWords[allActiveWords.length - 1]?.end_ms || 'none'}`)
+      }
+
       captionSegments.push({
         id: seg.id,
         text,
-        startMs: seg.start_ms,
-        endMs: seg.end_ms,
-        words: wordsInRange.length > 0 ? wordsInRange : undefined,
+        startMs: effectiveStartMs,
+        endMs: effectiveEndMs,
+        words: finalWordsInRange.length > 0 ? finalWordsInRange : undefined,
         captionStyle: segmentStyle,
       })
     }
@@ -297,6 +354,15 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
         rangesByClip.set(range.clipId, existing)
       }
 
+      // DEBUG: Log clip data to diagnose production issues
+      console.log('[ExportModal] DEBUG - Clips data:', clips.map(c => ({
+        id: c.clip.id,
+        duration_ms: c.clip.duration_ms,
+        hasLocalUrl: !!c.localUrl,
+        file_path: c.clip.file_path?.slice(0, 50),
+      })))
+      console.log('[ExportModal] DEBUG - Effective ranges:', effectiveRanges)
+
       // Build per-clip video segments with URLs and global offsets
       // globalOffsetMs represents where this clip starts in the ORIGINAL timeline
       // This MUST use FULL clip duration to match how word timestamps are calculated in editorStore
@@ -307,6 +373,11 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       for (const c of clips) {
         const ranges = rangesByClip.get(c.clip.id) || []
         const clipDuration = c.clip.duration_ms || 0
+
+        // WARN if clip duration is 0 - this would break timestamp mapping
+        if (clipDuration === 0) {
+          console.error(`[ExportModal] WARNING: Clip ${c.clip.id} has duration_ms=0! This will break caption timestamp mapping.`)
+        }
 
         if (ranges.length > 0) {
           // IMPORTANT: Always use signed URLs for server-side export
@@ -319,6 +390,8 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             throw new Error(`Failed to get video URL for clip ${c.clip.id}`)
           }
           const url = data.signedUrl
+
+          console.log(`[ExportModal] DEBUG - Clip ${c.clip.id}: globalOffsetMs=${cumulativeOffset}, ranges=${JSON.stringify(ranges)}, duration=${clipDuration}`)
 
           clipSegments.push({
             clipId: c.clip.id,
@@ -336,6 +409,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
 
       console.log('[ExportModal] Clip segments for export:', clipSegments.length, 'clips')
       console.log('[ExportModal] Total ranges:', effectiveRanges.length)
+      console.log('[ExportModal] Total cumulative offset (should match total video duration):', cumulativeOffset)
 
       // Use first clip URL as primary source (for backwards compatibility)
       const sourceVideoUrl = clipSegments[0]?.url
@@ -347,6 +421,35 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
 
       // Build caption segments with word timing
       const captionSegments = buildPrecisionCaptionSegments()
+
+      // DEBUG: Log caption segments to diagnose production issues
+      console.log('[ExportModal] DEBUG - Caption segments:', captionSegments.length)
+      if (captionSegments.length > 0) {
+        captionSegments.slice(0, 5).forEach((seg, i) => {
+          console.log(`[ExportModal] DEBUG - Caption ${i}: startMs=${seg.startMs}, endMs=${seg.endMs}, text="${seg.text?.slice(0, 30)}..."`)
+        })
+
+        // Check if captions will overlap with ranges
+        const totalRangeStart = clipSegments.length > 0
+          ? clipSegments[0].globalOffsetMs + (clipSegments[0].ranges[0]?.startMs || 0)
+          : 0
+        const lastClip = clipSegments[clipSegments.length - 1]
+        const lastRange = lastClip?.ranges[lastClip.ranges.length - 1]
+        const totalRangeEnd = lastClip
+          ? lastClip.globalOffsetMs + (lastRange?.endMs || 0)
+          : 0
+
+        console.log(`[ExportModal] DEBUG - Video timeline spans approximately ${totalRangeStart}ms to ${totalRangeEnd}ms`)
+        console.log(`[ExportModal] DEBUG - Caption timestamps span ${captionSegments[0]?.startMs}ms to ${captionSegments[captionSegments.length-1]?.endMs}ms`)
+
+        // Warn if captions are outside video range
+        const firstCaptionStart = captionSegments[0]?.startMs || 0
+        const lastCaptionEnd = captionSegments[captionSegments.length - 1]?.endMs || 0
+        if (firstCaptionStart > totalRangeEnd || lastCaptionEnd < totalRangeStart) {
+          console.error(`[ExportModal] ERROR: Captions (${firstCaptionStart}-${lastCaptionEnd}ms) are OUTSIDE video range (${totalRangeStart}-${totalRangeEnd}ms)!`)
+          console.error('[ExportModal] This will cause all captions to be filtered out during export.')
+        }
+      }
 
       if (captionSegments.length === 0 && options.includeCaptions) {
         console.warn('[PrecisionExport] No caption segments found')
@@ -442,6 +545,25 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             startMs: s.start_ms,
             endMs: s.end_ms,
           })),
+        // Include clip transitions for smooth cuts between clips
+        clipTransitions: clips.length > 1 ? clips.slice(0, -1).map((c, index) => {
+          const transition = clipTransitions.get(c.clip.id)
+          if (!transition || transition.type === 'cut') {
+            return null
+          }
+          // Map transition type to export format
+          let exportType: 'fade' | 'fadeBlack' | 'fadeWhite' | 'cut' = 'fade'
+          if (transition.type === 'fadeBlack') exportType = 'fadeBlack'
+          else if (transition.type === 'fadeWhite') exportType = 'fadeWhite'
+          else if (transition.type === 'fade') exportType = 'fade'
+          else exportType = 'cut'
+          
+          return {
+            fromClipIndex: index,
+            type: exportType,
+            durationMs: transition.duration || 300,
+          }
+        }).filter((t): t is NonNullable<typeof t> => t !== null) : undefined,
         // Social media thumbnail: use first frame as the video thumbnail
         // This ensures Instagram, TikTok, etc. display the intended thumbnail
         // Enabled by default for social media compatibility
