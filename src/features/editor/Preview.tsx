@@ -1048,9 +1048,11 @@ export function Preview() {
   const editedPlayheadPosition = getEditedTimeFromRaw(playheadPosition)
   const currentElement = getElementAtTime(playheadPosition)
   
-  // Get non-deleted word elements only (for captions)
+  // Get non-deleted word elements only (for captions), sorted by start time
   const activeWordElements = useMemo(() => {
-    return elements.filter(el => el.type === 'word' && !el.isDeleted)
+    return elements
+      .filter(el => el.type === 'word' && !el.isDeleted)
+      .sort((a, b) => a.start_ms - b.start_ms)
   }, [elements])
 
   // Get caption style from segments for a given element (like B-roll)
@@ -1427,19 +1429,50 @@ export function Preview() {
 
   // Get caption phrase (current word + surrounding context) - only non-deleted words
   const captionPhrase = useMemo(() => {
-    if (!currentElement || currentElement.type !== 'word' || activeWordElements.length === 0) return null
+    if (activeWordElements.length === 0 || !currentCaptionSegment) return null
 
-    const currentIndex = activeWordElements.findIndex(
-      w => w.start_ms === currentElement.start_ms && w.end_ms === currentElement.end_ms
+    // Filter words to only those within the current caption segment's time range
+    const segmentWords = activeWordElements.filter(w =>
+      w.start_ms >= currentCaptionSegment.start_ms && w.start_ms < currentCaptionSegment.end_ms
     )
+
+    if (segmentWords.length === 0) return null
+
+    // Find the current word based on playhead position
+    // Show a word from when it starts until the NEXT word starts (not when current word ends)
+    // This ensures short words like "i" and "the" aren't skipped during playback
+    let currentIndex = -1
+
+    for (let i = 0; i < segmentWords.length; i++) {
+      const word = segmentWords[i]
+      const nextWord = segmentWords[i + 1]
+
+      // Word's display range: from its start until the next word starts
+      // For the last word in segment, use segment end time
+      const displayEnd = nextWord ? nextWord.start_ms : currentCaptionSegment.end_ms
+
+      if (playheadPosition >= word.start_ms && playheadPosition < displayEnd) {
+        currentIndex = i
+        break
+      }
+    }
+
+    // If playhead is past all segment words but still in segment, show the last word
+    if (currentIndex === -1 && segmentWords.length > 0) {
+      const lastWord = segmentWords[segmentWords.length - 1]
+      if (playheadPosition >= lastWord.start_ms && playheadPosition < currentCaptionSegment.end_ms) {
+        currentIndex = segmentWords.length - 1
+      }
+    }
+
     if (currentIndex === -1) return null
 
     // Show only current word - single line at a time (no context words)
     const CONTEXT_WORDS = 0
     const startIdx = Math.max(0, currentIndex - CONTEXT_WORDS)
-    const endIdx = Math.min(activeWordElements.length - 1, currentIndex + CONTEXT_WORDS)
+    const endIdx = Math.min(segmentWords.length - 1, currentIndex + CONTEXT_WORDS)
 
-    const phraseWords = activeWordElements.slice(startIdx, endIdx + 1)
+    const phraseWords = segmentWords.slice(startIdx, endIdx + 1)
     const currentWordInPhrase = currentIndex - startIdx
 
     // Get style override for the phrase (check if any word has a caption style annotation)
@@ -1461,7 +1494,7 @@ export function Preview() {
       fullText: phraseWords.map(w => w.text).join(' '),
       phraseStyle,
     }
-  }, [currentElement, activeWordElements, getStyleForElement])
+  }, [playheadPosition, activeWordElements, currentCaptionSegment, getStyleForElement])
 
   // Compute current clip info based on playhead position
   const currentClipInfo = useMemo(() => {
@@ -1760,6 +1793,35 @@ export function Preview() {
       setPlayheadPosition(activeSegments[0]?.startMs ?? 0)
     }
   }, [isPlaying, currentClipInfo, activeSegments, getActiveSegmentAt, getNextActiveSegment, getClipAtTime, clips, setIsPlaying, setPlayheadPosition])
+
+  // High-frequency playhead update for smooth caption transitions
+  // The video's timeupdate event only fires ~4Hz which is too slow for word-by-word captions
+  useEffect(() => {
+    if (!isPlaying || !videoRef.current || !currentClipInfo) return
+
+    let animationFrameId: number
+
+    const updatePlayhead = () => {
+      if (!videoRef.current || !isPlaying) return
+
+      const video = videoRef.current
+      const videoTime = video.currentTime * 1000
+      const globalTime = currentClipInfo.offset + videoTime
+
+      // Update playhead position at 60fps for smooth caption transitions
+      setPlayheadPosition(globalTime)
+
+      animationFrameId = requestAnimationFrame(updatePlayhead)
+    }
+
+    animationFrameId = requestAnimationFrame(updatePlayhead)
+
+    return () => {
+      if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId)
+      }
+    }
+  }, [isPlaying, currentClipInfo, setPlayheadPosition])
 
   // Handle video seeking completed - ensure playback resumes
   const handleSeeked = useCallback(() => {

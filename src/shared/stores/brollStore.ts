@@ -5,7 +5,7 @@ import type { ExtendedCaptionStyle } from '@/shared/types/style'
 // Generate a UUID that works in all environments
 function generateId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return generateId()
+    return crypto.randomUUID()
   }
   // Fallback for environments without crypto.randomUUID
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {

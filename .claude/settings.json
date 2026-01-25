@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//tmp/omniclip/**)",
+      "Read(//private/tmp/omniclip/**)"
+    ]
+  }
+}
