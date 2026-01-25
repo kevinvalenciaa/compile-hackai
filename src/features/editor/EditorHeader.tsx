@@ -19,10 +19,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/shared/components/ui/tooltip'
-import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type, Scissors } from 'lucide-react'
+import { ArrowLeft, Save, Download, MoreHorizontal, Check, Loader2, Type, Scissors, Image } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/database/client'
 import { ExportModal } from './ExportModal'
+import { ThumbnailModal } from './ThumbnailModal'
 import { CaptionStylePopover } from './CaptionStylePopover'
 import type { Project } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
@@ -53,6 +54,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
   const [showExportModal, setShowExportModal] = useState(false)
+  const [showThumbnailModal, setShowThumbnailModal] = useState(false)
 
   const hasSilentGaps = elements.some(
     (element) => element.type === 'silence' && !element.isDeleted
@@ -272,6 +274,15 @@ export function EditorHeader({ project }: EditorHeaderProps) {
           <span className="ml-2">Save</span>
         </Button>
 
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setShowThumbnailModal(true)}
+        >
+          <Image className="h-4 w-4" />
+          <span className="ml-2 hidden sm:inline">Thumbnail</span>
+        </Button>
+
         <Button size="sm" onClick={handleExport}>
           <Download className="h-4 w-4" />
           <span className="ml-2">Export</span>
@@ -288,6 +299,10 @@ export function EditorHeader({ project }: EditorHeaderProps) {
               <Type className="h-4 w-4 mr-2" />
               Caption Settings
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setShowThumbnailModal(true)}>
+              <Image className="h-4 w-4 mr-2" />
+              Generate Thumbnail
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled>Project Settings</DropdownMenuItem>
             <DropdownMenuItem disabled>Keyboard Shortcuts</DropdownMenuItem>
@@ -296,6 +311,7 @@ export function EditorHeader({ project }: EditorHeaderProps) {
       </div>
 
       <ExportModal open={showExportModal} onOpenChange={setShowExportModal} />
+      <ThumbnailModal open={showThumbnailModal} onOpenChange={setShowThumbnailModal} />
     </header>
   )
 }

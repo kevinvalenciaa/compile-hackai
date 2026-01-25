@@ -35,6 +35,7 @@ import { ContextualBrollPopover } from "./ContextualBrollPopover";
 import { ContextualCaptionPopover } from "./ContextualCaptionPopover";
 import { AISuggestionPanel } from "./AISuggestionPanel";
 import type { CaptionPreset } from "@/shared/types";
+import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
   selectedElementIds: string[];

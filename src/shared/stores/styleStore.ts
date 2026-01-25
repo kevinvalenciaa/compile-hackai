@@ -3,6 +3,9 @@ import type {
   StyleProfile,
   StyleAnalysisProgress,
   StyleApplicationOptions,
+  ExtendedCaptionStyle,
+  ColorGradingProfile,
+  TitleOverlayStyle,
   DEFAULT_APPLICATION_OPTIONS,
 } from '@/shared/types/style'
 
@@ -25,6 +28,7 @@ interface StyleState {
   isAnalyzing: boolean
   analysisProgress: StyleAnalysisProgress | null
   analysisVideoUrl: string
+  analysisFile: File | null
 
   // Application state
   isApplying: boolean
@@ -39,8 +43,19 @@ interface StyleState {
   hoverProfile: (id: string | null) => void
   getSelectedProfile: () => StyleProfile | null
   setAnalysisVideoUrl: (url: string) => void
+  setAnalysisFile: (file: File | null) => void
   analyzeVideo: (videoUrl: string, name: string) => Promise<StyleProfile | null>
-  applyProfile: (profileId: string, projectId: string) => Promise<boolean>
+  analyzeVideoFile: (file: File, name: string) => Promise<StyleProfile | null>
+  applyProfile: (profileId: string, projectId: string) => Promise<{
+    success: boolean
+    appliedStyle?: {
+      extendedCaptionStyle?: ExtendedCaptionStyle
+      colorGrading?: ColorGradingProfile | null
+      titleOverlay?: TitleOverlayStyle | null
+      textStyleType?: string
+    }
+    segmentsCreated?: number
+  } | false>
   setApplicationOption: <K extends keyof StyleApplicationOptions>(
     key: K,
     value: StyleApplicationOptions[K]
@@ -70,6 +85,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
   isAnalyzing: false,
   analysisProgress: null,
   analysisVideoUrl: '',
+  analysisFile: null,
   isApplying: false,
   applicationOptions: defaultApplicationOptions,
 
@@ -93,6 +109,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       error: null,
       analysisProgress: null,
       analysisVideoUrl: '',
+      analysisFile: null,
     })
   },
 
@@ -144,7 +161,11 @@ export const useStyleStore = create<StyleState>((set, get) => ({
   },
 
   setAnalysisVideoUrl: (url) => {
-    set({ analysisVideoUrl: url })
+    set({ analysisVideoUrl: url, analysisFile: null })
+  },
+
+  setAnalysisFile: (file) => {
+    set({ analysisFile: file, analysisVideoUrl: '' })
   },
 
   analyzeVideo: async (videoUrl, name) => {
@@ -203,21 +224,78 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     }
   },
 
+  analyzeVideoFile: async (file, name) => {
+    set({
+      isAnalyzing: true,
+      analysisProgress: {
+        stage: 'uploading',
+        progress: 0,
+        message: 'Uploading video...',
+      },
+      error: null,
+    })
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('name', name)
+
+      const response = await fetch('/api/style/analyze/upload', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to analyze video')
+      }
+
+      const data = await response.json()
+
+      if (data.success && data.profile) {
+        set((state) => ({
+          isAnalyzing: false,
+          analysisProgress: {
+            stage: 'complete',
+            progress: 100,
+            message: 'Style profile created!',
+          },
+          profiles: [data.profile, ...state.profiles],
+          selectedProfileId: data.profile.id,
+          activeTab: 'preview',
+          analysisFile: null,
+        }))
+
+        return data.profile
+      } else {
+        throw new Error(data.error || 'Analysis failed')
+      }
+    } catch (error) {
+      set({
+        isAnalyzing: false,
+        analysisProgress: {
+          stage: 'error',
+          progress: 0,
+          message: error instanceof Error ? error.message : 'Analysis failed',
+        },
+        error: error instanceof Error ? error.message : 'Failed to analyze video',
+      })
+      return null
+    }
+  },
+
   applyProfile: async (profileId, projectId) => {
     const { applicationOptions } = get()
 
     set({ isApplying: true, error: null })
 
     try {
-      const response = await fetch('/api/agents/style', {
+      const response = await fetch('/api/style/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectId,
-          params: {
-            action: 'apply',
-            profileId,
-          },
+          profileId,
           options: applicationOptions,
         }),
       })
@@ -231,7 +309,8 @@ export const useStyleStore = create<StyleState>((set, get) => ({
 
       set({ isApplying: false })
 
-      return data.success || false
+      // Return the full result so the UI can show what was applied
+      return data.success ? data : false
     } catch (error) {
       set({
         isApplying: false,
@@ -291,6 +370,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       isAnalyzing: false,
       analysisProgress: null,
       analysisVideoUrl: '',
+      analysisFile: null,
       isApplying: false,
       applicationOptions: defaultApplicationOptions,
     })
