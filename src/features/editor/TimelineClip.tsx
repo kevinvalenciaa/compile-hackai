@@ -13,6 +13,7 @@ interface TimelineClipProps {
   width: number
   zoom: number
   isSelected: boolean
+  isScrubbing?: boolean
   onSelect: (clipId: string, e: React.MouseEvent) => void
 }
 
@@ -25,6 +26,7 @@ export const TimelineClip = memo(function TimelineClip({
   width,
   zoom,
   isSelected,
+  isScrubbing = false,
   onSelect,
 }: TimelineClipProps) {
   const {
@@ -49,8 +51,10 @@ export const TimelineClip = memo(function TimelineClip({
 
   const handleClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
+    // Don't select clips while scrubbing the timeline
+    if (isScrubbing) return
     onSelect(clipId, e)
-  }, [clipId, onSelect])
+  }, [clipId, isScrubbing, onSelect])
 
   // Trim handle mouse down
   const handleTrimMouseDown = useCallback((edge: 'in' | 'out', e: React.MouseEvent) => {

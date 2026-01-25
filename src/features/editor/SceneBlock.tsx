@@ -1,0 +1,155 @@
+"use client";
+
+import { memo, useCallback, useRef } from "react";
+import { GripVertical } from "lucide-react";
+import { cn } from "@/shared/lib/utils";
+
+interface SceneBlockProps {
+  clipId: string;
+  clipIndex: number;
+  clipName: string;
+  color: string;
+  isDragging: boolean;
+  isDropTarget: boolean;
+  dropPosition: "before" | "after" | null;
+  onDragStart: (clipIndex: number, e: React.PointerEvent) => void;
+  children: React.ReactNode;
+}
+
+export const SceneBlock = memo(function SceneBlock({
+  clipId,
+  clipIndex,
+  clipName,
+  color,
+  isDragging,
+  isDropTarget,
+  dropPosition,
+  onDragStart,
+  children,
+}: SceneBlockProps) {
+  const blockRef = useRef<HTMLDivElement>(null);
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onDragStart(clipIndex, e);
+    },
+    [clipIndex, onDragStart]
+  );
+
+  return (
+    <div
+      ref={blockRef}
+      data-clip-index={clipIndex}
+      data-clip-id={clipId}
+      className={cn(
+        "scene-block relative transition-all duration-200 ease-out",
+        isDragging && "opacity-30 scale-[0.98]"
+      )}
+    >
+      {/* Drop indicator - before */}
+      <div
+        className={cn(
+          "absolute -top-3 left-0 right-0 z-30 flex items-center gap-2 transition-all duration-100",
+          isDropTarget && dropPosition === "before"
+            ? "opacity-100 scale-100"
+            : "opacity-0 scale-95 pointer-events-none"
+        )}
+      >
+        <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
+        <div className="flex-1 h-0.5 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.3)]" />
+      </div>
+
+      {/* Scene container */}
+      <div
+        className={cn(
+          "relative flex gap-2 rounded-lg transition-all duration-100 p-2 -m-2",
+          "border-2 border-transparent",
+          isDropTarget && "border-primary/40 bg-primary/5"
+        )}
+      >
+        {/* Drag handle - only this triggers drag */}
+        <div
+          onPointerDown={handlePointerDown}
+          className="flex flex-col items-center pt-0.5 shrink-0 select-none touch-none"
+        >
+          {/* Drag handle icon */}
+          <div
+            className={cn(
+              "p-1.5 rounded-md cursor-grab",
+              "text-muted-foreground/40 transition-all duration-100",
+              "hover:text-muted-foreground hover:bg-muted/50",
+              "active:cursor-grabbing active:scale-90 active:bg-muted/70"
+            )}
+          >
+            <GripVertical className="h-4 w-4" />
+          </div>
+
+          {/* Color bar */}
+          <div
+            className="w-1 flex-1 rounded-full mt-1.5 min-h-[24px]"
+            style={{ backgroundColor: color }}
+          />
+        </div>
+
+        {/* Scene header and content */}
+        <div className="flex-1 min-w-0 py-1">
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs text-muted-foreground/70 font-medium truncate max-w-[200px]" title={clipName}>
+              {clipName}
+            </span>
+          </div>
+
+          {/* Scene content (words) */}
+          <div className="leading-relaxed text-base">{children}</div>
+        </div>
+      </div>
+
+      {/* Drop indicator - after */}
+      <div
+        className={cn(
+          "absolute -bottom-3 left-0 right-0 z-30 flex items-center gap-2 transition-all duration-100",
+          isDropTarget && dropPosition === "after"
+            ? "opacity-100 scale-100"
+            : "opacity-0 scale-95 pointer-events-none"
+        )}
+      >
+        <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
+        <div className="flex-1 h-0.5 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.3)]" />
+      </div>
+    </div>
+  );
+});
+
+// Ghost element that follows the cursor during drag
+export const DragGhost = memo(function DragGhost({
+  children,
+  x,
+  y,
+  width,
+}: {
+  children: React.ReactNode;
+  x: number;
+  y: number;
+  width: number;
+}) {
+  return (
+    <div
+      className="fixed pointer-events-none z-[100] animate-in fade-in zoom-in-95 duration-150"
+      style={{
+        left: x,
+        top: y,
+        width,
+        transform: "translate(-50%, -30px)",
+      }}
+    >
+      <div
+        className="bg-background/95 backdrop-blur-md border-2 border-primary rounded-lg p-3 shadow-2xl shadow-primary/20"
+        style={{ transform: "rotate(1.5deg)" }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+});

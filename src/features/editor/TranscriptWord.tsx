@@ -281,7 +281,7 @@ export const WordSeparator = memo(function WordSeparator({
   );
 });
 
-// Line break between clips
+// Line break between clips (kept for compatibility, but SceneBlock is preferred)
 export const ClipBreak = memo(function ClipBreak({
   clipIndex,
   color,

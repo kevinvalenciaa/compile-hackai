@@ -16,9 +16,9 @@ import { useEditorStore } from "@/shared/stores/editorStore";
 import {
   TranscriptWord,
   WordSeparator,
-  ClipBreak,
   type WordState,
 } from "./TranscriptWord";
+import { SceneBlock, DragGhost } from "./SceneBlock";
 import { InlineAnnotationChip } from "./InlineAnnotationChip";
 import { cn } from "@/shared/lib/utils";
 import type { EditorElement, InlineAnnotation, Segment } from "@/shared/types";
@@ -81,6 +81,12 @@ export const TranscriptEditor = forwardRef<
     pushEditAction,
     undo,
     redo,
+    isDraggingClip,
+    dragClipId,
+    dropTargetIndex,
+    setDropTarget,
+    setDragState,
+    reorderClips,
   } = useEditorStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,6 +95,23 @@ export const TranscriptEditor = forwardRef<
 
   // Track when the editor is ready for interaction
   const [isReady, setIsReady] = useState(false);
+
+  // Custom drag state for smooth pointer-based dragging
+  const [dragState, setLocalDragState] = useState<{
+    isDragging: boolean;
+    dragIndex: number | null;
+    mouseX: number;
+    mouseY: number;
+    startY: number;
+    containerWidth: number;
+  }>({
+    isDragging: false,
+    dragIndex: null,
+    mouseX: 0,
+    mouseY: 0,
+    startY: 0,
+    containerWidth: 400,
+  });
 
   // Defer expensive elements array to avoid blocking initial render
   const deferredElements = useDeferredValue(elements);
@@ -713,8 +736,146 @@ export const TranscriptEditor = forwardRef<
     }
   }, [currentPlayingElementId]);
 
-  // Render content
-  let currentClipIndex = -1;
+  // Group elements by clip for scene-based rendering
+  const clipGroups = useMemo(() => {
+    const groups: Array<{
+      clipId: string;
+      clipIndex: number;
+      clipName: string;
+      clipColor: string;
+      elements: typeof elementsWithContext;
+    }> = [];
+
+    let currentGroup: (typeof groups)[0] | null = null;
+
+    elementsWithContext.forEach((item) => {
+      if (!currentGroup || currentGroup.clipIndex !== item.clipIndex) {
+        // Start a new group
+        const clip = deferredClips[item.clipIndex];
+        currentGroup = {
+          clipId: clip?.clip.id || "",
+          clipIndex: item.clipIndex,
+          clipName: clip?.clip.file_name || `Clip ${item.clipIndex + 1}`,
+          clipColor: item.clipColor,
+          elements: [],
+        };
+        groups.push(currentGroup);
+      }
+      currentGroup.elements.push(item);
+    });
+
+    return groups;
+  }, [elementsWithContext, deferredClips]);
+
+  // Custom pointer-based drag handlers for smooth interaction
+  const handleSceneDragStart = useCallback(
+    (clipIndex: number, e: React.PointerEvent) => {
+      // Capture pointer for smooth tracking even outside the element
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+
+      const containerWidth = containerRef.current?.offsetWidth || 400;
+
+      setLocalDragState({
+        isDragging: true,
+        dragIndex: clipIndex,
+        mouseX: e.clientX,
+        mouseY: e.clientY,
+        startY: e.clientY,
+        containerWidth: Math.min(containerWidth - 80, 500),
+      });
+
+      setDragState(true, clipGroups[clipIndex]?.clipId || null);
+
+      // Prevent text selection during drag
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "grabbing";
+    },
+    [clipGroups, setDragState]
+  );
+
+  // Handle pointer move during drag
+  useEffect(() => {
+    if (!dragState.isDragging) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      setLocalDragState((prev) => ({
+        ...prev,
+        mouseX: e.clientX,
+        mouseY: e.clientY,
+      }));
+
+      // Calculate drop target based on mouse position
+      if (containerRef.current) {
+        const sceneBlocks = containerRef.current.querySelectorAll(".scene-block");
+        let newDropTarget: number | null = null;
+
+        sceneBlocks.forEach((block, index) => {
+          const rect = block.getBoundingClientRect();
+          const midY = rect.top + rect.height / 2;
+
+          if (e.clientY < midY && newDropTarget === null) {
+            newDropTarget = index;
+          }
+        });
+
+        // If we're past all blocks, drop at the end
+        if (newDropTarget === null) {
+          newDropTarget = clipGroups.length;
+        }
+
+        setDropTarget(newDropTarget);
+      }
+    };
+
+    const handlePointerUp = () => {
+      const fromIndex = dragState.dragIndex;
+      const toIndex = dropTargetIndex;
+
+      // Perform reorder if valid
+      if (
+        fromIndex !== null &&
+        toIndex !== null &&
+        fromIndex !== toIndex &&
+        fromIndex !== toIndex - 1
+      ) {
+        const adjustedTarget = fromIndex < toIndex ? toIndex - 1 : toIndex;
+        reorderClips(fromIndex, adjustedTarget);
+      }
+
+      // Reset drag state
+      setLocalDragState({
+        isDragging: false,
+        dragIndex: null,
+        mouseX: 0,
+        mouseY: 0,
+        startY: 0,
+        containerWidth: 400,
+      });
+      setDragState(false, null);
+      setDropTarget(null);
+
+      // Restore body styles
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+
+    document.addEventListener("pointermove", handlePointerMove);
+    document.addEventListener("pointerup", handlePointerUp);
+
+    return () => {
+      document.removeEventListener("pointermove", handlePointerMove);
+      document.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [
+    dragState.isDragging,
+    dragState.dragIndex,
+    dropTargetIndex,
+    clipGroups.length,
+    reorderClips,
+    setDragState,
+    setDropTarget,
+  ]);
+
 
   // Show loading skeleton for instant feedback before content is ready
   if (!isInitialized || !isReady) {
@@ -777,91 +938,152 @@ export const TranscriptEditor = forwardRef<
       aria-multiline="true"
       aria-readonly="false"
     >
-      <div className="max-w-3xl mx-auto leading-loose text-base">
-        {elementsWithContext.map(
-          (
-            { element, clipIndex, clipColor, isFirstInClip, annotation },
-            index,
-          ) => {
-            const showClipBreak = clipIndex !== currentClipIndex;
-            currentClipIndex = clipIndex;
+      <div className="max-w-3xl mx-auto space-y-6">
+        {clipGroups.map((group) => {
+          // Determine drop position for this block
+          const isBeingDragged = dragClipId === group.clipId;
+          const isDropTarget =
+            isDraggingClip &&
+            !isBeingDragged &&
+            (dropTargetIndex === group.clipIndex ||
+              dropTargetIndex === group.clipIndex + 1);
+          const dropPosition: "before" | "after" | null =
+            dropTargetIndex === group.clipIndex
+              ? "before"
+              : dropTargetIndex === group.clipIndex + 1
+                ? "after"
+                : null;
 
-            const wordState = getWordState(element.id);
-            const isInSelection = selectedElementIds.has(element.id);
-            const showSeparator = index > 0 && !isFirstInClip;
+          return (
+            <SceneBlock
+              key={group.clipId}
+              clipId={group.clipId}
+              clipIndex={group.clipIndex}
+              clipName={group.clipName}
+              color={group.clipColor}
+              isDragging={isBeingDragged}
+              isDropTarget={isDropTarget}
+              dropPosition={dropPosition}
+              onDragStart={handleSceneDragStart}
+            >
+              {group.elements.map(({ element, annotation }, elementIndex) => {
+                const wordState = getWordState(element.id);
+                const isInSelection = selectedElementIds.has(element.id);
+                const showSeparator = elementIndex > 0;
 
-            // Check if previous element was also selected (for separator highlighting)
-            const prevElement =
-              index > 0 ? elementsWithContext[index - 1] : null;
-            const prevInSelection = prevElement
-              ? selectedElementIds.has(prevElement.element.id)
-              : false;
-            const separatorInSelection = isInSelection && prevInSelection;
+                // Check if previous element was also selected (for separator highlighting)
+                const prevElement =
+                  elementIndex > 0 ? group.elements[elementIndex - 1] : null;
+                const prevInSelection = prevElement
+                  ? selectedElementIds.has(prevElement.element.id)
+                  : false;
+                const separatorInSelection = isInSelection && prevInSelection;
 
-            // Check if both current and previous elements have B-roll (for continuous highlight)
-            const currentHasBroll = brollElementIds.has(element.id);
-            const prevHasBroll = prevElement
-              ? brollElementIds.has(prevElement.element.id)
-              : false;
-            const separatorHasBroll =
-              currentHasBroll &&
-              prevHasBroll &&
-              !element.isDeleted &&
-              !prevElement?.element.isDeleted;
+                // Check if both current and previous elements have B-roll (for continuous highlight)
+                const currentHasBroll = brollElementIds.has(element.id);
+                const prevHasBroll = prevElement
+                  ? brollElementIds.has(prevElement.element.id)
+                  : false;
+                const separatorHasBroll =
+                  currentHasBroll &&
+                  prevHasBroll &&
+                  !element.isDeleted &&
+                  !prevElement?.element.isDeleted;
 
-            // Check if both current and previous elements have caption styles (for continuous highlight)
-            const currentHasCaption = captionElementInfo.ids.has(element.id);
-            const prevHasCaption = prevElement
-              ? captionElementInfo.ids.has(prevElement.element.id)
-              : false;
-            const separatorHasCaptionStyle =
-              currentHasCaption &&
-              prevHasCaption &&
-              !element.isDeleted &&
-              !prevElement?.element.isDeleted;
+                // Check if both current and previous elements have caption styles (for continuous highlight)
+                const currentHasCaption = captionElementInfo.ids.has(element.id);
+                const prevHasCaption = prevElement
+                  ? captionElementInfo.ids.has(prevElement.element.id)
+                  : false;
+                const separatorHasCaptionStyle =
+                  currentHasCaption &&
+                  prevHasCaption &&
+                  !element.isDeleted &&
+                  !prevElement?.element.isDeleted;
 
-            return (
-              <Fragment key={element.id}>
-                {showClipBreak && (
-                  <ClipBreak clipIndex={clipIndex} color={clipColor} />
-                )}
+                return (
+                  <Fragment key={element.id}>
+                    {showSeparator && (
+                      <WordSeparator
+                        isInSelection={separatorInSelection}
+                        hasBroll={separatorHasBroll}
+                        hasCaptionStyle={separatorHasCaptionStyle}
+                      />
+                    )}
 
-                {showSeparator && (
-                  <WordSeparator
-                    isInSelection={separatorInSelection}
-                    hasBroll={separatorHasBroll}
-                    hasCaptionStyle={separatorHasCaptionStyle}
-                  />
-                )}
+                    <TranscriptWord
+                      element={element}
+                      state={wordState}
+                      isInSelection={isInSelection}
+                      isCursor={cursorElementId === element.id}
+                      hasBroll={brollElementIds.has(element.id)}
+                      isFirstInBroll={brollElementInfo.firstIds.has(element.id)}
+                      isLastInBroll={brollElementInfo.lastIds.has(element.id)}
+                      hasCaptionStyle={captionElementInfo.ids.has(element.id)}
+                      isFirstInCaption={captionElementInfo.firstIds.has(element.id)}
+                      isLastInCaption={captionElementInfo.lastIds.has(element.id)}
+                      onClick={handleWordClick}
+                      onMouseDown={handleWordMouseDown}
+                      onMouseEnter={handleWordMouseEnter}
+                    />
 
-                <TranscriptWord
-                  element={element}
-                  state={wordState}
-                  isInSelection={isInSelection}
-                  isCursor={cursorElementId === element.id}
-                  hasBroll={brollElementIds.has(element.id)}
-                  isFirstInBroll={brollElementInfo.firstIds.has(element.id)}
-                  isLastInBroll={brollElementInfo.lastIds.has(element.id)}
-                  hasCaptionStyle={captionElementInfo.ids.has(element.id)}
-                  isFirstInCaption={captionElementInfo.firstIds.has(element.id)}
-                  isLastInCaption={captionElementInfo.lastIds.has(element.id)}
-                  onClick={handleWordClick}
-                  onMouseDown={handleWordMouseDown}
-                  onMouseEnter={handleWordMouseEnter}
-                />
+                    {annotation && (
+                      <InlineAnnotationChip
+                        annotation={annotation}
+                        onClick={() => onAnnotationClick?.(annotation)}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+            </SceneBlock>
+          );
+        })}
 
-                {annotation && (
-                  <InlineAnnotationChip
-                    annotation={annotation}
-                    onClick={() => onAnnotationClick?.(annotation)}
-                  />
-                )}
-              </Fragment>
-            );
-          },
+        {/* End drop indicator */}
+        {dragState.isDragging && clipGroups.length > 0 && (
+          <div
+            className={cn(
+              "flex items-center gap-2 transition-all duration-100 py-4",
+              dropTargetIndex === clipGroups.length
+                ? "opacity-100"
+                : "opacity-0"
+            )}
+          >
+            <div className="w-2.5 h-2.5 rounded-full bg-primary shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
+            <div className="flex-1 h-0.5 bg-primary rounded-full shadow-[0_0_8px_rgba(var(--primary),0.3)]" />
+          </div>
         )}
 
-        {elementsWithContext.length === 0 && (
+        {/* Drag ghost - follows cursor */}
+        {dragState.isDragging && dragState.dragIndex !== null && (
+          <DragGhost
+            x={dragState.mouseX}
+            y={dragState.mouseY}
+            width={dragState.containerWidth}
+          >
+            <div className="flex gap-3">
+              <div
+                className="w-1 rounded-full shrink-0"
+                style={{ backgroundColor: clipGroups[dragState.dragIndex]?.clipColor }}
+              />
+              <div className="flex-1 min-w-0">
+                <div className="text-xs text-muted-foreground font-medium mb-1 truncate">
+                  {clipGroups[dragState.dragIndex]?.clipName}
+                </div>
+                <div className="text-sm text-foreground/80 line-clamp-2">
+                  {clipGroups[dragState.dragIndex]?.elements
+                    .slice(0, 20)
+                    .map((e) => e.element.text)
+                    .join(" ")}
+                  {(clipGroups[dragState.dragIndex]?.elements.length || 0) > 20 && "..."}
+                </div>
+              </div>
+            </div>
+          </DragGhost>
+        )}
+
+        {clipGroups.length === 0 && (
           <div className="text-muted-foreground text-center py-8">
             No transcript content. Upload a video to get started.
           </div>

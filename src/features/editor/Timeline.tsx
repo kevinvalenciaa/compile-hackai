@@ -87,6 +87,9 @@ export function Timeline() {
   const handleTimelineClick = useCallback((e: React.MouseEvent) => {
     if (!containerRef.current) return
 
+    // Don't handle clicks while scrubbing - playhead is being dragged
+    if (isDragging) return
+
     // Clear selection when clicking on empty area
     if (e.target === e.currentTarget) {
       clearTimelineSelection()
@@ -98,7 +101,7 @@ export function Timeline() {
 
     const timeMs = Math.max(0, (x / zoom) * 1000)
     setPlayheadPosition(Math.min(timeMs, totalDuration))
-  }, [zoom, totalDuration, setPlayheadPosition, clearTimelineSelection])
+  }, [zoom, totalDuration, setPlayheadPosition, clearTimelineSelection, isDragging])
 
   const handlePlayheadDrag = useCallback((e: React.MouseEvent) => {
     if (!isDragging || !containerRef.current) return
@@ -194,7 +197,7 @@ export function Timeline() {
   const dropIndicatorX = getDropIndicatorPosition()
 
   return (
-    <div className="h-full flex flex-col bg-muted/30" tabIndex={0}>
+    <div className="h-full flex flex-col bg-muted/30 select-none" tabIndex={0}>
       <TimelineKeyboardHandler containerRef={containerRef} />
 
       {/* Toolbar */}
@@ -341,6 +344,7 @@ export function Timeline() {
                     width={width}
                     zoom={zoom}
                     isSelected={selectedTimelineClipId === clipData.clip.id}
+                    isScrubbing={isDragging}
                     onSelect={handleClipSelect}
                   />
                 )
