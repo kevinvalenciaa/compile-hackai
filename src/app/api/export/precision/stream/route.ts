@@ -68,6 +68,22 @@ interface ExportRequestBody {
     startMs: number
     endMs: number
   }>
+  /**
+   * Use the first frame of the video as the thumbnail for social media platforms
+   * When enabled:
+   * - Extracts the first frame from the source video
+   * - Prepends it as a brief freeze frame at the start
+   * - Forces a keyframe at position 0 for optimal thumbnail quality
+   * - Ensures Instagram, TikTok, and other platforms show the intended thumbnail
+   */
+  useFirstFrameAsThumbnail?: boolean
+  /**
+   * Duration in milliseconds to hold/freeze the first frame at the start of the video
+   * Only applies when useFirstFrameAsThumbnail is true
+   * Default: 100ms (3 frames at 30fps) - brief enough to not be noticeable during playback
+   * Set to 0 to just force keyframe at frame 0 without any frame hold
+   */
+  firstFrameHoldDurationMs?: number
 }
 
 /**
@@ -235,6 +251,10 @@ export async function POST(request: NextRequest) {
         trimRanges: body.trimRanges,
         // B-roll video overlays
         brollSegments: body.brollSegments,
+        // Social media thumbnail: use first frame as the video thumbnail
+        // This ensures Instagram, TikTok, etc. display the intended thumbnail
+        useFirstFrameAsThumbnail: body.useFirstFrameAsThumbnail,
+        firstFrameHoldDurationMs: body.firstFrameHoldDurationMs,
       }
 
       // Validate options

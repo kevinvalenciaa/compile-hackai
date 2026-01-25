@@ -87,6 +87,23 @@ export interface PrecisionExportClientOptions {
    * Provide lutCubeData from style analysis for best results.
    */
   colorGrading?: ColorGradingExportOptions
+  /**
+   * Use the first frame of the video as the thumbnail for social media platforms.
+   * When enabled:
+   * - Extracts the first frame from the source video
+   * - Prepends it as a brief freeze frame at the start
+   * - Forces a keyframe at position 0 for optimal thumbnail quality
+   * - Ensures Instagram, TikTok, and other platforms show the intended thumbnail
+   * Default: true (enabled by default for social media compatibility)
+   */
+  useFirstFrameAsThumbnail?: boolean
+  /**
+   * Duration in milliseconds to hold/freeze the first frame at the start of the video.
+   * Only applies when useFirstFrameAsThumbnail is true.
+   * Default: 100ms (3 frames at 30fps) - brief enough to not be noticeable during playback.
+   * Set to 0 to just force keyframe at frame 0 without any frame hold.
+   */
+  firstFrameHoldDurationMs?: number
 }
 
 /**
@@ -193,6 +210,10 @@ export async function exportWithPrecisionCaptions(
           enableAnimations: options.enableAnimations,
         },
         colorGrading: colorGradingPayload,
+        // Social media thumbnail: use first frame as the video thumbnail
+        // Enabled by default for Instagram/TikTok compatibility
+        useFirstFrameAsThumbnail: options.useFirstFrameAsThumbnail ?? true,
+        firstFrameHoldDurationMs: options.firstFrameHoldDurationMs,
       }),
     })
 

@@ -64,12 +64,92 @@ export class VideoManager extends Map<string, VideoObject> {
     element.width = width
     element.height = height
 
+    // CRITICAL: Force the browser to actually decode a video frame
+    // The browser may fire 'loadedmetadata' and even 'seeked' without having decoded any frame
+    // We need to use a combination of techniques to ensure a frame is ready:
+    // 1. Seek to a non-zero time (0.1s) to avoid potential black intro frames
+    // 2. Use play() + pause() trick to force frame decode
+    // 3. Wait for readyState to indicate frame data is available
+
+    const initialSeekTime = 0.1 // 100ms offset to avoid black first frames
+    console.log('[VideoManager] Forcing frame decode at', initialSeekTime, 's for:', effect.id)
+
+    // Step 1: Seek to target time
+    element.currentTime = initialSeekTime
+
+    // Step 2: Wait for seek to complete
+    await new Promise<void>((resolve) => {
+      const onSeeked = () => {
+        element.removeEventListener('seeked', onSeeked)
+        resolve()
+      }
+      element.addEventListener('seeked', onSeeked, { once: true })
+      // Fallback timeout
+      setTimeout(resolve, 500)
+    })
+    console.log('[VideoManager] Seek complete, readyState:', element.readyState, 'for:', effect.id)
+
+    // Step 3: Use play/pause trick to force frame decode
+    // This is the key - browsers often don't decode frames until playback starts
+    try {
+      const playPromise = element.play()
+      if (playPromise) {
+        await playPromise
+      }
+      // Immediately pause after starting
+      element.pause()
+      console.log('[VideoManager] Play/pause trick complete for:', effect.id)
+    } catch (e) {
+      // Play might fail due to autoplay restrictions, that's OK
+      console.log('[VideoManager] Play/pause failed (autoplay restriction), trying alternative:', effect.id)
+    }
+
+    // Step 4: Ensure we have frame data (readyState >= HAVE_CURRENT_DATA means current frame is available)
+    if (element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      console.log('[VideoManager] Waiting for frame data, readyState:', element.readyState, 'for:', effect.id)
+      await new Promise<void>((resolve) => {
+        const checkReady = () => {
+          if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            element.removeEventListener('canplay', checkReady)
+            element.removeEventListener('loadeddata', checkReady)
+            element.removeEventListener('playing', checkReady)
+            resolve()
+          }
+        }
+        element.addEventListener('canplay', checkReady, { once: true })
+        element.addEventListener('loadeddata', checkReady, { once: true })
+        element.addEventListener('playing', checkReady, { once: true })
+        // Also poll in case events don't fire
+        const pollInterval = setInterval(() => {
+          if (element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            clearInterval(pollInterval)
+            resolve()
+          }
+        }, 50)
+        // Fallback timeout
+        setTimeout(() => {
+          clearInterval(pollInterval)
+          resolve()
+        }, 2000)
+      })
+    }
+
+    console.log('[VideoManager] Frame data ready, readyState:', element.readyState, 'videoWidth:', element.videoWidth, 'for:', effect.id)
+
     // Create PIXI texture from video
     const texture = PIXI.Texture.from(element)
     const resource = texture.baseTexture.resource as any
     resource.autoPlay = false
     // Enable auto update for video texture during playback
     resource.autoUpdate = true
+
+    // Force the texture to update immediately with the decoded frame
+    // This ensures the texture has actual pixel data, not a black frame
+    if (resource.update) {
+      resource.update()
+      console.log('[VideoManager] Forced texture update:', effect.id)
+    }
+    texture.update()
 
     // Create sprite
     const sprite = new PIXI.Sprite(texture)
@@ -147,7 +227,13 @@ export class VideoManager extends Map<string, VideoObject> {
     const video = this.get(effectId)
     if (!video) return
 
-    video.element.currentTime = timeSeconds
+    // Avoid seeking to exactly 0 as many videos have black/blank frames there
+    // Use a small offset instead
+    const seekTime = timeSeconds < 0.05 ? 0.1 : timeSeconds
+
+    video.element.currentTime = seekTime
+
+    // Wait for seek to complete
     await new Promise<void>((resolve) => {
       const handler = () => {
         video.element.removeEventListener('seeked', handler)
@@ -155,8 +241,28 @@ export class VideoManager extends Map<string, VideoObject> {
       }
       video.element.addEventListener('seeked', handler, { once: true })
       // Fallback timeout
-      setTimeout(resolve, 100)
+      setTimeout(resolve, 300)
     })
+
+    // Ensure frame is decoded - use play/pause if needed
+    if (video.element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      try {
+        const playPromise = video.element.play()
+        if (playPromise) await playPromise
+        video.element.pause()
+      } catch {
+        // Autoplay restrictions - that's OK
+      }
+    }
+
+    // Force texture update after seek to ensure the new frame is displayed
+    // Update both the resource and the texture to ensure WebGL gets the new frame
+    const resource = video.texture.baseTexture.resource as any
+    if (resource.update) {
+      resource.update()
+    }
+    video.texture.update()
+    video.texture.baseTexture.update()
   }
 
   /**
@@ -238,6 +344,24 @@ export class VideoManager extends Map<string, VideoObject> {
     const video = this.get(effectId)
     if (video) {
       video.sprite.texture = video.texture
+    }
+  }
+
+  /**
+   * Force update all video textures
+   * Call this to ensure all textures have their latest decoded frames
+   */
+  forceUpdateAllTextures(): void {
+    for (const [id, video] of this) {
+      // Update the video resource to pull current frame from HTMLVideoElement
+      const resource = video.texture.baseTexture.resource as any
+      if (resource.update) {
+        resource.update()
+      }
+      // Update both texture and baseTexture to ensure WebGL sync
+      video.texture.update()
+      video.texture.baseTexture.update()
+      console.log('[VideoManager] Force updated texture:', id, 'videoWidth:', video.element.videoWidth, 'readyState:', video.element.readyState)
     }
   }
 

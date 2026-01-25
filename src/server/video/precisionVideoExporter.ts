@@ -165,6 +165,22 @@ export interface PrecisionExportOptions {
     /** End time on the timeline (in ms) when b-roll should end */
     endMs: number
   }>
+  /**
+   * Use the first frame of the video as the thumbnail for social media platforms
+   * When enabled:
+   * - Extracts the first frame from the source video
+   * - Prepends it as a brief freeze frame at the start (duration controlled by firstFrameHoldDurationMs)
+   * - Forces a keyframe at position 0 for optimal thumbnail quality
+   * - Ensures Instagram, TikTok, and other platforms show the intended thumbnail
+   */
+  useFirstFrameAsThumbnail?: boolean
+  /**
+   * Duration in milliseconds to hold/freeze the first frame at the start of the video
+   * Only applies when useFirstFrameAsThumbnail is true
+   * Default: 100ms (3 frames at 30fps) - brief enough to not be noticeable during playback
+   * Set to 0 to just force keyframe at frame 0 without any frame hold
+   */
+  firstFrameHoldDurationMs?: number
 }
 
 /**
@@ -840,6 +856,276 @@ async function trimVideoToRanges(
 }
 
 // ============================================================================
+// FIRST FRAME THUMBNAIL EXTRACTION
+// ============================================================================
+
+/**
+ * Extract the first frame from a video and save it as a PNG image
+ *
+ * This is used for the social media thumbnail feature to ensure
+ * the first frame of the exported video is the desired thumbnail.
+ */
+async function extractFirstFrame(
+  sourceVideo: string,
+  tempDir: string,
+  width: number,
+  height: number
+): Promise<string> {
+  const { spawn } = await import('child_process')
+  const firstFramePath = path.join(tempDir, 'first_frame.png')
+
+  console.log(`[PrecisionExport] Extracting first frame from: ${sourceVideo}`)
+
+  await new Promise<void>((resolve, reject) => {
+    const ffmpegArgs = [
+      '-y',
+      '-i', sourceVideo,
+      '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,
+      '-frames:v', '1',
+      '-q:v', '1',  // Highest quality for the thumbnail frame
+      firstFramePath,
+    ]
+
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+    let stderrOutput = ''
+
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) {
+        console.log(`[PrecisionExport] First frame extracted successfully to: ${firstFramePath}`)
+        resolve()
+      } else {
+        console.error(`[FFmpeg] First frame extraction failed:`, stderrOutput.slice(-500))
+        reject(new Error(`FFmpeg first frame extraction failed with code ${code}`))
+      }
+    })
+    ffmpeg.on('error', reject)
+  })
+
+  return firstFramePath
+}
+
+/**
+ * Create a video from a single frame (for first frame hold/thumbnail)
+ *
+ * @param framePath - Path to the frame image
+ * @param outputPath - Path for the output video
+ * @param durationMs - Duration to hold the frame in milliseconds
+ * @param fps - Frame rate of the output video
+ * @param width - Video width
+ * @param height - Video height
+ */
+async function createVideoFromFrame(
+  framePath: string,
+  outputPath: string,
+  durationMs: number,
+  fps: number,
+  width: number,
+  height: number
+): Promise<void> {
+  const { spawn } = await import('child_process')
+  const durationSec = durationMs / 1000
+
+  console.log(`[PrecisionExport] Creating ${durationMs}ms video from first frame`)
+
+  await new Promise<void>((resolve, reject) => {
+    const ffmpegArgs = [
+      '-y',
+      '-loop', '1',
+      '-i', framePath,
+      '-c:v', 'libx264',
+      '-t', durationSec.toFixed(3),
+      '-pix_fmt', 'yuv420p',
+      '-vf', `scale=${width}:${height},fps=${fps}`,
+      '-r', String(fps),
+      // Use high quality for the thumbnail portion
+      '-crf', '18',
+      '-preset', 'fast',
+      // Force keyframe at the very first frame
+      '-force_key_frames', 'expr:eq(n,0)',
+      outputPath,
+    ]
+
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+    let stderrOutput = ''
+
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) {
+        console.log(`[PrecisionExport] First frame video created successfully`)
+        resolve()
+      } else {
+        console.error(`[FFmpeg] First frame video creation failed:`, stderrOutput.slice(-500))
+        reject(new Error(`FFmpeg first frame video creation failed with code ${code}`))
+      }
+    })
+    ffmpeg.on('error', reject)
+  })
+}
+
+/**
+ * Prepend the first frame video to the main video for social media thumbnail
+ *
+ * This ensures:
+ * 1. The first frame of the final video is the desired thumbnail
+ * 2. The frame is held briefly (configurable) so it's visible as thumbnail
+ * 3. The main video plays normally after the hold
+ *
+ * For Instagram/TikTok compatibility, we:
+ * - Force a keyframe at position 0 for crisp thumbnail
+ * - Use high quality encoding for the first frame
+ * - Seamlessly concatenate with the main video
+ */
+async function prependFirstFrameForThumbnail(
+  sourceVideo: string,
+  tempDir: string,
+  holdDurationMs: number,
+  fps: number,
+  width: number,
+  height: number
+): Promise<{
+  outputPath: string
+  adjustTimestamp: (ms: number) => number
+}> {
+  const { spawn } = await import('child_process')
+
+  // Extract the first frame
+  const firstFramePath = await extractFirstFrame(sourceVideo, tempDir, width, height)
+
+  // Create a short video from the first frame
+  const firstFrameVideoPath = path.join(tempDir, 'first_frame_video.mp4')
+  await createVideoFromFrame(firstFramePath, firstFrameVideoPath, holdDurationMs, fps, width, height)
+
+  // Create a silent audio track for the first frame video (to match main video's audio)
+  const firstFrameWithAudioPath = path.join(tempDir, 'first_frame_with_audio.mp4')
+  const durationSec = holdDurationMs / 1000
+
+  await new Promise<void>((resolve, reject) => {
+    const ffmpegArgs = [
+      '-y',
+      '-i', firstFrameVideoPath,
+      '-f', 'lavfi',
+      '-i', `anullsrc=channel_layout=stereo:sample_rate=48000`,
+      '-c:v', 'copy',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-t', durationSec.toFixed(3),
+      '-shortest',
+      firstFrameWithAudioPath,
+    ]
+
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+    let stderrOutput = ''
+
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) resolve()
+      else {
+        console.error(`[FFmpeg] Adding silent audio failed:`, stderrOutput.slice(-500))
+        reject(new Error(`FFmpeg silent audio addition failed with code ${code}`))
+      }
+    })
+    ffmpeg.on('error', reject)
+  })
+
+  // Re-encode the main video to ensure matching codec parameters for concat
+  const mainVideoReencodedPath = path.join(tempDir, 'main_reencoded.mp4')
+  await new Promise<void>((resolve, reject) => {
+    const ffmpegArgs = [
+      '-y',
+      '-i', sourceVideo,
+      '-c:v', 'libx264',
+      '-crf', '18',
+      '-preset', 'fast',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-r', String(fps),
+      '-vf', `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,
+      mainVideoReencodedPath,
+    ]
+
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+    let stderrOutput = ''
+
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) resolve()
+      else {
+        console.error(`[FFmpeg] Main video re-encode failed:`, stderrOutput.slice(-500))
+        reject(new Error(`FFmpeg main video re-encode failed with code ${code}`))
+      }
+    })
+    ffmpeg.on('error', reject)
+  })
+
+  // Concatenate the first frame video with the main video
+  const concatListPath = path.join(tempDir, 'thumbnail_concat.txt')
+  const outputPath = path.join(tempDir, 'video_with_thumbnail.mp4')
+
+  await fs.writeFile(concatListPath, `file '${firstFrameWithAudioPath}'\nfile '${mainVideoReencodedPath}'`)
+
+  await new Promise<void>((resolve, reject) => {
+    const ffmpegArgs = [
+      '-y',
+      '-f', 'concat',
+      '-safe', '0',
+      '-i', concatListPath,
+      '-c', 'copy',
+      // Force keyframe at frame 0 for thumbnail extraction
+      outputPath,
+    ]
+
+    const ffmpeg = spawn('ffmpeg', ffmpegArgs)
+    let stderrOutput = ''
+
+    ffmpeg.stderr?.on('data', (data) => {
+      stderrOutput += data.toString()
+    })
+
+    ffmpeg.on('close', (code) => {
+      if (code === 0) {
+        console.log(`[PrecisionExport] Video with thumbnail prepended successfully`)
+        resolve()
+      } else {
+        console.error(`[FFmpeg] Thumbnail concat failed:`, stderrOutput.slice(-500))
+        reject(new Error(`FFmpeg thumbnail concat failed with code ${code}`))
+      }
+    })
+    ffmpeg.on('error', reject)
+  })
+
+  // Cleanup intermediate files
+  try {
+    await fs.unlink(firstFramePath)
+    await fs.unlink(firstFrameVideoPath)
+    await fs.unlink(firstFrameWithAudioPath)
+    await fs.unlink(mainVideoReencodedPath)
+    await fs.unlink(concatListPath)
+  } catch {
+    // Ignore cleanup errors
+  }
+
+  // Return the output path and a function to adjust timestamps
+  // (captions need to be shifted by the hold duration)
+  return {
+    outputPath,
+    adjustTimestamp: (ms: number) => ms + holdDurationMs,
+  }
+}
+
+// ============================================================================
 // MAIN EXPORT FUNCTION
 // ============================================================================
 
@@ -848,9 +1134,10 @@ async function trimVideoToRanges(
  *
  * This is the main export function that:
  * 1. Optionally trims video to remove deleted sections
- * 2. Renders caption frames using headless browser (98%+ accurate)
- * 3. Composites them onto the source video using FFmpeg
- * 4. Returns the final video file
+ * 2. Optionally prepends first frame for social media thumbnail
+ * 3. Renders caption frames using headless browser (98%+ accurate)
+ * 4. Composites them onto the source video using FFmpeg
+ * 5. Returns the final video file
  */
 export async function exportVideoPrecision(
   options: PrecisionExportOptions,
@@ -1073,7 +1360,61 @@ export async function exportVideoPrecision(
       fps = options.fps || videoInfo.fps
     }
     fps = fps || 30
-    
+
+    // ========================================================================
+    // FIRST FRAME THUMBNAIL PROCESSING (for Instagram/TikTok compatibility)
+    // ========================================================================
+    //
+    // When useFirstFrameAsThumbnail is enabled, we:
+    // 1. Extract the first frame of the video
+    // 2. Create a brief video from that frame (frozen for firstFrameHoldDurationMs)
+    // 3. Prepend it to the main video
+    // 4. Adjust all caption timestamps by the hold duration
+    //
+    // This ensures the first frame of the exported video IS the thumbnail that
+    // Instagram/TikTok will display, providing a professional look.
+    // ========================================================================
+
+    let thumbnailTimestampOffset = 0  // Amount to offset caption timestamps
+
+    if (options.useFirstFrameAsThumbnail) {
+      const holdDurationMs = options.firstFrameHoldDurationMs ?? 100  // Default: 100ms (3 frames at 30fps)
+
+      if (holdDurationMs > 0) {
+        onProgress?.({
+          stage: 'preparing',
+          progress: 0.06,
+          message: 'Preparing social media thumbnail...',
+        })
+
+        console.log(`[PrecisionExport] Prepending first frame as thumbnail (hold: ${holdDurationMs}ms)`)
+
+        try {
+          const thumbnailResult = await prependFirstFrameForThumbnail(
+            effectiveSourceVideo,
+            tempDir,
+            holdDurationMs,
+            fps,
+            width,
+            height
+          )
+
+          effectiveSourceVideo = thumbnailResult.outputPath
+          thumbnailTimestampOffset = holdDurationMs
+
+          console.log(`[PrecisionExport] First frame thumbnail prepended, new source: ${effectiveSourceVideo}`)
+          console.log(`[PrecisionExport] Caption timestamps will be offset by ${thumbnailTimestampOffset}ms`)
+        } catch (thumbnailError) {
+          console.error(`[PrecisionExport] Failed to prepend first frame thumbnail:`, thumbnailError)
+          // Continue without thumbnail - don't fail the entire export
+          console.warn(`[PrecisionExport] Continuing export without first frame thumbnail`)
+        }
+      } else {
+        // holdDurationMs is 0, just log that we'll force keyframe at position 0
+        console.log(`[PrecisionExport] First frame thumbnail mode enabled with 0ms hold - will force keyframe at frame 0`)
+      }
+    }
+
     // Create temp directories
     await fs.mkdir(captionFramesDir, { recursive: true })
     
@@ -1125,6 +1466,25 @@ export async function exportVideoPrecision(
 
       console.log(`[PrecisionExport] Remapped ${precisionSegments.length} caption segments to trimmed timeline`)
       console.log(`[PrecisionExport] Caption segments AFTER remapping:`,
+        precisionSegments.slice(0, 3).map(s => ({ startMs: s.startMs, endMs: s.endMs, text: s.text?.slice(0, 30) })))
+    }
+
+    // Apply thumbnail timestamp offset (if first frame was prepended)
+    // This shifts all captions forward to account for the frozen first frame
+    if (thumbnailTimestampOffset > 0) {
+      console.log(`[PrecisionExport] Offsetting caption timestamps by ${thumbnailTimestampOffset}ms for first frame thumbnail`)
+      precisionSegments = precisionSegments.map(segment => ({
+        ...segment,
+        startMs: segment.startMs + thumbnailTimestampOffset,
+        endMs: segment.endMs + thumbnailTimestampOffset,
+        words: segment.words?.map(word => ({
+          ...word,
+          startMs: word.startMs + thumbnailTimestampOffset,
+          endMs: word.endMs + thumbnailTimestampOffset,
+        })),
+      }))
+
+      console.log(`[PrecisionExport] Caption segments AFTER thumbnail offset:`,
         precisionSegments.slice(0, 3).map(s => ({ startMs: s.startMs, endMs: s.endMs, text: s.text?.slice(0, 30) })))
     }
 
@@ -1514,7 +1874,16 @@ export async function exportVideoPrecision(
         ffmpegArgs.push('-b:v', '0')
         break
     }
-    
+
+    // Force keyframe at frame 0 for social media thumbnail compatibility
+    // This ensures Instagram, TikTok, and other platforms can extract a high-quality
+    // thumbnail from the very first frame of the video
+    if (options.useFirstFrameAsThumbnail) {
+      // Force I-frame at position 0 for optimal thumbnail extraction
+      ffmpegArgs.push('-force_key_frames', 'expr:eq(n,0)')
+      console.log(`[PrecisionExport] Forcing keyframe at frame 0 for social media thumbnail`)
+    }
+
     // Audio settings - map mixed audio if we have music
     if (audioOutputMap !== '0:a?') {
       ffmpegArgs.push('-map', '0:v', '-map', audioOutputMap)

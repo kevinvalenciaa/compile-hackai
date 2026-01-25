@@ -179,6 +179,10 @@ export class Compositor {
         }
       }
     }
+
+    // Force update all video textures to ensure they have decoded frames
+    // This is critical for displaying the first frame instead of black
+    this.videoManager.forceUpdateAllTextures()
   }
 
   /**
@@ -232,6 +236,70 @@ export class Compositor {
   }
 
   /**
+   * Initial composition that waits for all video seeks to complete
+   * Call this after loadEffects for the first render to ensure no black frames
+   */
+  async composeEffectsAsync(effects: AnyEffect[], timecode: number): Promise<void> {
+    if (!this.initialized) return
+
+    this.timecode = timecode
+
+    // Get effects that should be visible at this timecode
+    const visibleEffects = this.getEffectsAtTimecode(effects, timecode)
+    console.log('[Compositor] Async compose at', timecode, 'ms, visible:', visibleEffects.length, 'effects')
+
+    // Determine what to add and remove
+    const currentIds = new Set(this.currentlyPlayedEffects.keys())
+    const newIds = new Set(visibleEffects.map((e) => e.id))
+
+    // Effects to remove
+    for (const id of currentIds) {
+      if (!newIds.has(id)) {
+        this.removeEffectFromCanvas(id)
+      }
+    }
+
+    // Effects to add - await all seeks for initial render
+    const addPromises: Promise<void>[] = []
+    for (const effect of visibleEffects) {
+      if (!currentIds.has(effect.id)) {
+        const zIndex = this.trackCount - effect.track
+
+        if (effect.kind === 'video') {
+          this.videoManager.addToStage(effect.id, zIndex)
+          const currentTime = this.getEffectCurrentTime(effect)
+          // Await seek for initial render to ensure texture is updated
+          addPromises.push(this.videoManager.seek(effect.id, currentTime))
+        } else if (effect.kind === 'image') {
+          this.imageManager.addToStage(effect.id, zIndex)
+        }
+      }
+    }
+
+    // Wait for all seeks to complete
+    await Promise.all(addPromises)
+
+    // Force update all video textures to ensure they have the seeked frames
+    this.videoManager.forceUpdateAllTextures()
+
+    // Update currently played effects
+    this.currentlyPlayedEffects.clear()
+    for (const effect of visibleEffects) {
+      this.currentlyPlayedEffects.set(effect.id, effect)
+    }
+
+    // Update effect positions/properties
+    this.updateEffects(visibleEffects)
+
+    // Sort children by z-index
+    this.app.stage.sortChildren()
+
+    // Render
+    this.app.render()
+    console.log('[Compositor] Async compose complete, rendered first frame')
+  }
+
+  /**
    * Get effects that should be visible at a specific timecode
    */
   private getEffectsAtTimecode(effects: AnyEffect[], timecode: number): AnyEffect[] {
@@ -251,7 +319,10 @@ export class Compositor {
     if (effect.kind === 'video') {
       this.videoManager.addToStage(effect.id, zIndex)
       // Seek to correct time
+      // Note: seek() now handles time 0 by using 0.1s offset and updates texture
       const currentTime = this.getEffectCurrentTime(effect)
+      // Don't await - for render loop performance
+      // The texture was already pre-loaded with a frame during addVideoEffect()
       this.videoManager.seek(effect.id, currentTime)
     } else if (effect.kind === 'image') {
       this.imageManager.addToStage(effect.id, zIndex)

@@ -73,6 +73,22 @@ interface ExportRequestBody {
    * URLs must be absolute for server-side fetching.
    */
   musicSegments?: MusicSegmentForExport[]
+  /**
+   * Use the first frame of the video as the thumbnail for social media platforms
+   * When enabled:
+   * - Extracts the first frame from the source video
+   * - Prepends it as a brief freeze frame at the start
+   * - Forces a keyframe at position 0 for optimal thumbnail quality
+   * - Ensures Instagram, TikTok, and other platforms show the intended thumbnail
+   */
+  useFirstFrameAsThumbnail?: boolean
+  /**
+   * Duration in milliseconds to hold/freeze the first frame at the start of the video
+   * Only applies when useFirstFrameAsThumbnail is true
+   * Default: 100ms (3 frames at 30fps) - brief enough to not be noticeable during playback
+   * Set to 0 to just force keyframe at frame 0 without any frame hold
+   */
+  firstFrameHoldDurationMs?: number
 }
 
 export async function POST(request: NextRequest) {
@@ -143,6 +159,10 @@ export async function POST(request: NextRequest) {
       enableAnimations: body.options?.enableAnimations ?? false,
       colorGrading,
       musicSegments: body.musicSegments,
+      // Social media thumbnail: use first frame as the video thumbnail
+      // This ensures Instagram, TikTok, etc. display the intended thumbnail
+      useFirstFrameAsThumbnail: body.useFirstFrameAsThumbnail,
+      firstFrameHoldDurationMs: body.firstFrameHoldDurationMs,
     }
 
     if (body.musicSegments && body.musicSegments.length > 0) {
@@ -265,6 +285,21 @@ export async function GET() {
       'Supports all ExtendedCaptionStyle properties including precision data',
       'Word-by-word highlighting with sub-millisecond timing',
       'Skin tone preservation during color grading',
+      'First frame thumbnail mode for Instagram/TikTok compatibility',
     ],
+    socialMediaThumbnail: {
+      description: 'Use first frame as video thumbnail for Instagram, TikTok, etc.',
+      options: {
+        useFirstFrameAsThumbnail: 'Enable first frame thumbnail mode',
+        firstFrameHoldDurationMs: 'Duration to hold first frame (default: 100ms)',
+      },
+      behavior: [
+        'Extracts the first frame from the source video',
+        'Creates a brief freeze frame at the start of the video',
+        'Forces a keyframe (I-frame) at position 0 for optimal thumbnail quality',
+        'Shifts all caption timestamps to account for the frozen frame',
+        'Social platforms will show the first frame as the video thumbnail',
+      ],
+    },
   })
 }

@@ -807,15 +807,19 @@ export function PixiPreview({ width = 1920, height = 1080 }: PixiPreviewProps) {
       >
         {hasClips ? (
           <>
-            {/* PIXI Canvas Container - fill parent, PIXI handles internal resolution */}
+            {/* PIXI Canvas Container - HIDDEN until loading complete to prevent black frame flash */}
             <div
               ref={pixiContainerRef}
               className="absolute inset-0"
+              style={{
+                opacity: isLoading ? 0 : 1,
+                transition: 'opacity 0.15s ease-in-out'
+              }}
             />
 
-            {/* Loading indicator */}
+            {/* Loading indicator - fully opaque to hide the black canvas underneath */}
             {isLoading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/50 pointer-events-none">
+              <div className="absolute inset-0 flex items-center justify-center bg-black pointer-events-none">
                 <Loader2 className="h-8 w-8 animate-spin text-white" />
               </div>
             )}

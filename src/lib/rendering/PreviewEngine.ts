@@ -107,8 +107,9 @@ export class PreviewEngine {
     // Load new effects
     await this.compositor.loadEffects(this.effects)
 
-    // Recompose at current timecode
-    this.compositor.composeEffects(this.effects, this.compositor.timecode)
+    // Use async compose for initial render to ensure video frames are decoded
+    // This prevents black screen on first frame
+    await this.compositor.composeEffectsAsync(this.effects, this.compositor.timecode)
   }
 
   /**

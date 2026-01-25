@@ -1,8 +1,7 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useEditorStore } from '@/shared/stores/editorStore'
-import { IS_MOCK_MODE } from '@/config/data'
 import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import {
@@ -13,17 +12,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/shared/components/ui/dialog'
-import { Label } from '@/shared/components/ui/label'
 import { Progress } from '@/shared/components/ui/progress'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/shared/components/ui/select'
-import { Download, Loader2, Check, AlertCircle, Sparkles, Zap } from 'lucide-react'
-import type { ExportOptions } from '@/shared/types'
+import { Download, Check, AlertCircle, Sparkles } from 'lucide-react'
 
 // Extended progress type with ETA
 interface ExportProgressWithEta {
@@ -38,10 +28,13 @@ import type { ExtendedCaptionStyle } from '@/shared/types/style'
 // TYPES
 // =============================================================================
 
-type ExportMode = 'fast' | 'precision'
-
-interface ExtendedExportOptions extends ExportOptions {
-  exportMode: ExportMode
+// Fixed export settings - only precision mode with standard quality at 1080p works reliably
+const FIXED_EXPORT_OPTIONS = {
+  quality: 'standard' as const,
+  resolution: '1080p' as const,
+  format: 'mp4' as const,
+  includeCaptions: true,
+  exportMode: 'precision' as const,
 }
 
 interface PrecisionExportSegment {
@@ -111,45 +104,21 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     clips,
     segments,
     elements,
-    captionStyle,
     globalCaptionStyle,
-    captionsEnabled,
     getEffectiveTimeRanges
   } = useEditorStore()
 
   // ---------------------------------------------------------------------------
-  // Determine if precision export should be recommended
-  // ---------------------------------------------------------------------------
-  const hasPrecisionStyles = useMemo(() => {
-    const settings = project?.settings as {
-      captionStyle?: ExtendedCaptionStyle
-      colorGrading?: { enabled: boolean }
-    } | null
-
-    const hasAppliedStyle = settings?.captionStyle?.precision !== undefined
-    const hasColorGrading = settings?.colorGrading?.enabled === true
-    const hasCustomPosition = globalCaptionStyle?.customOffsetX !== undefined ||
-                              globalCaptionStyle?.customOffsetY !== undefined
-    const hasPrecisionData = globalCaptionStyle?.precision !== undefined
-
-    return hasAppliedStyle || hasColorGrading || hasCustomPosition || hasPrecisionData
-  }, [project?.settings, globalCaptionStyle])
-
-  // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
-  const [options, setOptions] = useState<ExtendedExportOptions>({
-    quality: 'standard',
-    resolution: '1080p',
-    format: 'mp4',
-    includeCaptions: true,
-    exportMode: hasPrecisionStyles ? 'precision' : 'fast',
-  })
-
   const [isExporting, setIsExporting] = useState(false)
   const [progress, setProgress] = useState<ExportProgressWithEta | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
+  const hasStartedRef = useRef(false)
+
+  // Use fixed options - precision mode, standard quality, 1080p
+  const options = FIXED_EXPORT_OPTIONS
 
   // ---------------------------------------------------------------------------
   // Helper: Build caption segments with word timing for precision export
@@ -419,7 +388,10 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
       }
 
       // Build request
-      const exportRequest: PrecisionExportRequest = {
+      const exportRequest: PrecisionExportRequest & {
+        useFirstFrameAsThumbnail?: boolean
+        firstFrameHoldDurationMs?: number
+      } = {
         sourceVideoUrl,
         outputFilename: `${project.name.replace(/[^a-z0-9]/gi, '_')}.mp4`,
         style: effectiveCaptionStyle,
@@ -458,6 +430,13 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
             startMs: s.start_ms,
             endMs: s.end_ms,
           })),
+        // Social media thumbnail: use first frame as the video thumbnail
+        // This ensures Instagram, TikTok, etc. display the intended thumbnail
+        // Enabled by default for social media compatibility
+        useFirstFrameAsThumbnail: true,
+        // Hold the first frame for 100ms (3 frames at 30fps)
+        // Brief enough to not be noticeable during playback
+        firstFrameHoldDurationMs: 100,
       }
 
       // Use streaming endpoint for real-time progress
@@ -568,147 +547,19 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
   }
 
   // ---------------------------------------------------------------------------
-  // Fast Export (client-side FFmpeg WASM) with ETA tracking
+  // Auto-start export when modal opens
   // ---------------------------------------------------------------------------
-  const handleFastExport = async () => {
-    if (!project || clips.length === 0) return
-
-    setIsExporting(true)
-    setError(null)
-    setProgress({ stage: 'preparing', progress: 0, message: 'Starting export...', eta: null })
-
-    // Track timing for ETA
-    const startTime = Date.now()
-    let lastProgress = 0
-
-    const updateProgressWithEta = (progressData: { stage: string; progress: number; message: string }) => {
-      const elapsed = Date.now() - startTime
-      let eta: number | null = null
-
-      if (progressData.progress > 5 && progressData.progress > lastProgress) {
-        const remainingProgress = 100 - progressData.progress
-        const timePerProgress = elapsed / progressData.progress
-        eta = Math.round((timePerProgress * remainingProgress) / 1000)
-      }
-
-      lastProgress = progressData.progress
-
-      setProgress({
-        stage: progressData.stage as ExportProgressWithEta['stage'],
-        progress: progressData.progress,
-        message: progressData.message,
-        eta,
-      })
+  useEffect(() => {
+    if (open && !hasStartedRef.current && !isExporting && !downloadUrl && !error && clips.length > 0) {
+      hasStartedRef.current = true
+      handlePrecisionExport()
     }
-
-    try {
-      // Mock mode
-      if (IS_MOCK_MODE) {
-        const stages = [
-          { stage: 'preparing', progress: 20, message: 'Preparing clips...' },
-          { stage: 'processing', progress: 40, message: 'Processing video...' },
-          { stage: 'processing', progress: 60, message: 'Adding captions...' },
-          { stage: 'processing', progress: 80, message: 'Encoding...' },
-          { stage: 'finalizing', progress: 100, message: 'Export complete!' },
-        ]
-
-        for (const stage of stages) {
-          await new Promise(resolve => setTimeout(resolve, 800))
-          updateProgressWithEta(stage)
-        }
-
-        const mockContent = `Mock export of "${project.name}"\n\nThis is a simulated export.`
-        const blob = new Blob([mockContent], { type: 'text/plain' })
-        const url = URL.createObjectURL(blob)
-        setDownloadUrl(url)
-        setIsExporting(false)
-        return
-      }
-
-      // Real mode - FFmpeg WASM
-      const { exportVideo } = await import('@/server/video/ffmpeg')
-      const supabase = createClient()
-
-      const effectiveRanges = getEffectiveTimeRanges()
-
-      const rangesByClip = new Map<string, Array<{ startMs: number; endMs: number }>>()
-      for (const range of effectiveRanges) {
-        const existing = rangesByClip.get(range.clipId) || []
-        existing.push({ startMs: range.startMs, endMs: range.endMs })
-        rangesByClip.set(range.clipId, existing)
-      }
-
-      let segmentIndex = 0
-      const clipData: Array<{ url: string; startMs: number; endMs: number; filename: string }> = []
-
-      for (const c of clips) {
-        const ranges = rangesByClip.get(c.clip.id) || []
-        if (ranges.length === 0) continue
-
-        let url = c.localUrl
-        if (!url) {
-          const { data, error } = await supabase.storage
-            .from('videos')
-            .createSignedUrl(c.clip.file_path, 3600)
-
-          if (error) {
-            const { data: publicData } = supabase.storage
-              .from('videos')
-              .getPublicUrl(c.clip.file_path)
-            url = publicData.publicUrl
-          } else {
-            url = data.signedUrl
-          }
-        }
-
-        for (const range of ranges) {
-          clipData.push({
-            url,
-            startMs: range.startMs,
-            endMs: range.endMs,
-            filename: `segment_${segmentIndex}.mp4`,
-          })
-          segmentIndex++
-        }
-      }
-
-      const blob = await exportVideo(
-        clipData,
-        segments,
-        options,
-        captionStyle,
-        updateProgressWithEta
-      )
-
-      const url = URL.createObjectURL(blob)
-      setDownloadUrl(url)
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (supabase as any)
-        .from('projects')
-        .update({ status: 'exported', updated_at: new Date().toISOString() })
-        .eq('id', project.id)
-
-      setProgress({ stage: 'finalizing', progress: 100, message: 'Export complete!', eta: null })
-    } catch (err) {
-      console.error('Export failed:', err)
-      setError(err instanceof Error ? err.message : 'Export failed')
-      setProgress(null)
-    } finally {
-      setIsExporting(false)
+    // Reset the ref when modal closes
+    if (!open) {
+      hasStartedRef.current = false
     }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Main export handler
-  // ---------------------------------------------------------------------------
-  const handleExport = async () => {
-    if (options.exportMode === 'precision') {
-      await handlePrecisionExport()
-    } else {
-      await handleFastExport()
-    }
-  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, clips.length])
 
   // ---------------------------------------------------------------------------
   // Download handler
@@ -744,130 +595,29 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Export Video</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-primary" />
+            Export Video
+          </DialogTitle>
           <DialogDescription>
-            Configure your export settings and download your video
+            Exporting in 1080p with precision rendering
           </DialogDescription>
         </DialogHeader>
 
-        {!isExporting && !downloadUrl && !error && (
-          <div className="space-y-4 py-4">
-            {/* Export Mode Selection */}
-            <div className="space-y-2">
-              <Label>Export Mode</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setOptions({ ...options, exportMode: 'fast' })}
-                  className={`flex flex-col items-center p-3 rounded-lg border-2 transition-all ${
-                    options.exportMode === 'fast'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <Zap className={`h-5 w-5 mb-1 ${options.exportMode === 'fast' ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className="text-sm font-medium">Fast</span>
-                  <span className="text-xs text-muted-foreground">Quick export</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOptions({ ...options, exportMode: 'precision' })}
-                  className={`flex flex-col items-center p-3 rounded-lg border-2 transition-all ${
-                    options.exportMode === 'precision'
-                      ? 'border-primary bg-primary/5'
-                      : 'border-border hover:border-primary/50'
-                  }`}
-                >
-                  <Sparkles className={`h-5 w-5 mb-1 ${options.exportMode === 'precision' ? 'text-primary' : 'text-muted-foreground'}`} />
-                  <span className="text-sm font-medium">Precision</span>
-                  <span className="text-xs text-muted-foreground">Best quality</span>
-                </button>
-              </div>
-              {options.exportMode === 'precision' && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  Server-side rendering with all styling effects preserved.
-                </p>
-              )}
-              {hasPrecisionStyles && options.exportMode === 'fast' && (
-                <p className="text-xs text-amber-600 mt-1">
-                  You have applied styles. Consider using Precision mode for best results.
-                </p>
-              )}
-            </div>
-
-            {/* Quality Selection */}
-            <div className="space-y-2">
-              <Label>Quality</Label>
-              <Select
-                value={options.quality}
-                onValueChange={(value) =>
-                  setOptions({ ...options, quality: value as ExportOptions['quality'] })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">Draft (fast, lower quality)</SelectItem>
-                  <SelectItem value="standard">Standard (balanced)</SelectItem>
-                  <SelectItem value="high">High (slower, best quality)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Resolution Selection */}
-            <div className="space-y-2">
-              <Label>Resolution</Label>
-              <Select
-                value={options.resolution}
-                onValueChange={(value) =>
-                  setOptions({ ...options, resolution: value as ExportOptions['resolution'] })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="720p">720p (1280x720)</SelectItem>
-                  <SelectItem value="1080p">1080p (1920x1080)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Captions Toggle */}
-            <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
-                id="captions"
-                checked={options.includeCaptions}
-                onChange={(e) =>
-                  setOptions({ ...options, includeCaptions: e.target.checked })
-                }
-                className="rounded border-gray-300"
-              />
-              <Label htmlFor="captions" className="cursor-pointer">
-                Include captions
-              </Label>
-            </div>
-          </div>
-        )}
-
-        {/* Progress State */}
-        {isExporting && progress && (
+        {/* Progress State - shown while exporting or initially */}
+        {(isExporting || (!downloadUrl && !error)) && (
           <div className="py-8 space-y-4">
             <div className="flex items-center justify-center">
-              {options.exportMode === 'precision' ? (
-                <Sparkles className="h-8 w-8 animate-pulse text-primary" />
-              ) : (
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-              )}
+              <Sparkles className="h-8 w-8 animate-pulse text-primary" />
             </div>
             <div className="text-center">
-              <p className="text-sm font-medium">{progress.message}</p>
-              <Progress value={progress.progress} className="mt-2" />
+              <p className="text-sm font-medium">
+                {progress?.message || 'Starting export...'}
+              </p>
+              <Progress value={progress?.progress || 0} className="mt-2" />
               <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
-                <span>{progress.progress}%</span>
-                {progress.eta !== null && progress.eta !== undefined && progress.eta > 0 && (
+                <span>{progress?.progress || 0}%</span>
+                {progress?.eta !== null && progress?.eta !== undefined && progress.eta > 0 && (
                   <span>{formatEta(progress.eta)}</span>
                 )}
               </div>
@@ -884,9 +634,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
               </div>
             </div>
             <div className="text-center">
-              <p className="text-sm font-medium">
-                {options.exportMode === 'precision' ? 'Precision export complete!' : 'Export complete!'}
-              </p>
+              <p className="text-sm font-medium">Export complete!</p>
               <p className="text-xs text-muted-foreground mt-1">
                 Your video is ready to download
               </p>
@@ -911,20 +659,10 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
 
         {/* Footer Actions */}
         <DialogFooter>
-          {!isExporting && !downloadUrl && !error && (
-            <>
-              <Button variant="outline" onClick={handleClose}>
-                Cancel
-              </Button>
-              <Button onClick={handleExport} disabled={clips.length === 0}>
-                {options.exportMode === 'precision' ? (
-                  <Sparkles className="h-4 w-4 mr-2" />
-                ) : (
-                  <Download className="h-4 w-4 mr-2" />
-                )}
-                Export
-              </Button>
-            </>
+          {isExporting && (
+            <Button variant="outline" onClick={handleClose}>
+              Cancel
+            </Button>
           )}
 
           {downloadUrl && (
@@ -944,7 +682,7 @@ export function ExportModal({ open, onOpenChange }: ExportModalProps) {
               <Button variant="outline" onClick={handleClose}>
                 Close
               </Button>
-              <Button onClick={handleExport}>Try Again</Button>
+              <Button onClick={handlePrecisionExport}>Try Again</Button>
             </>
           )}
         </DialogFooter>
