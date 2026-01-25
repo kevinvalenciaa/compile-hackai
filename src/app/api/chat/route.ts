@@ -1,5 +1,8 @@
 import { NextRequest } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
+import { VIDEO_EDITING_TOOLS, ORCHESTRATOR_SYSTEM_PROMPT } from '@/server/ai/tools'
+import { formatContextForClaude } from '@/server/ai/videoContextBuilder'
+import type { VideoContext } from '@/shared/types/ai'
 
 // Lazy-load Anthropic client
 let anthropic: Anthropic | null = null
@@ -19,16 +22,21 @@ interface ChatRequestBody {
   prompt: string
   projectId: string
   selectedText?: string
+  // Legacy context format (for backward compatibility)
   context?: {
     projectName?: string
     totalDuration?: number
     clipCount?: number
     transcriptContext?: string
   }
+  // New: Full video context for tool use
+  videoContext?: VideoContext
+  // New: Enable orchestrator mode with tool use
+  useOrchestrator?: boolean
 }
 
-// Build contextual system prompt
-function buildSystemPrompt(
+// Build legacy system prompt (for backward compatibility)
+function buildLegacySystemPrompt(
   context?: ChatRequestBody['context'],
   selectedText?: string
 ): string {
@@ -75,7 +83,7 @@ When the user asks for B-roll, captions, transitions, or thumbnails, include the
   return systemPrompt
 }
 
-// Check if prompt contains agent command and extract it
+// Check if prompt contains legacy agent command and extract it
 function extractAgentCommand(prompt: string): { agentType: string; query: string } | null {
   const agentMatch = prompt.match(/@(caption|broll|thumbnail|transition)(?:\s+(.+))?$/i)
   if (agentMatch) {
@@ -90,7 +98,7 @@ function extractAgentCommand(prompt: string): { agentType: string; query: string
 export async function POST(request: NextRequest) {
   try {
     const body: ChatRequestBody = await request.json()
-    const { prompt, projectId, selectedText, context } = body
+    const { prompt, projectId, selectedText, context, videoContext, useOrchestrator } = body
 
     if (!prompt?.trim()) {
       return new Response(
@@ -106,10 +114,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if this is a direct agent command
+    // Check if this is a direct agent command (legacy support)
     const agentCommand = extractAgentCommand(prompt)
     if (agentCommand) {
-      // Return agent command for client to handle
       return new Response(
         JSON.stringify({
           type: 'agent_command',
@@ -120,66 +127,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Initialize Anthropic client
     const client = getAnthropic()
-    const systemPrompt = buildSystemPrompt(context, selectedText)
 
-    // Create streaming response
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream({
-      async start(controller) {
-        try {
-          const response = await client.messages.stream({
-            model: 'claude-sonnet-4-20250514',
-            max_tokens: 1024,
-            system: systemPrompt,
-            messages: [
-              {
-                role: 'user',
-                content: prompt,
-              },
-            ],
-          })
+    // Use orchestrator mode with tool use if video context is provided
+    if (useOrchestrator && videoContext) {
+      return handleOrchestratorRequest(client, prompt, videoContext)
+    }
 
-          for await (const event of response) {
-            if (
-              event.type === 'content_block_delta' &&
-              event.delta.type === 'text_delta'
-            ) {
-              const data = JSON.stringify({
-                type: 'content',
-                text: event.delta.text,
-              })
-              controller.enqueue(encoder.encode(`data: ${data}\n\n`))
-            }
-          }
-
-          // Send completion event
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ type: 'done' })}\n\n`)
-          )
-          controller.close()
-        } catch (error) {
-          console.error('Streaming error:', error)
-          const errorMessage =
-            error instanceof Error ? error.message : 'Streaming failed'
-          controller.enqueue(
-            encoder.encode(
-              `data: ${JSON.stringify({ type: 'error', error: errorMessage })}\n\n`
-            )
-          )
-          controller.close()
-        }
-      },
-    })
-
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      },
-    })
+    // Legacy mode: streaming text response
+    return handleLegacyRequest(client, prompt, context, selectedText)
   } catch (error) {
     console.error('Chat API error:', error)
     return new Response(
@@ -189,4 +145,148 @@ export async function POST(request: NextRequest) {
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     )
   }
+}
+
+/**
+ * Handle orchestrator request with tool use
+ */
+async function handleOrchestratorRequest(
+  client: Anthropic,
+  prompt: string,
+  videoContext: VideoContext
+): Promise<Response> {
+  try {
+    // Build the full system prompt with video context
+    const contextString = formatContextForClaude(videoContext)
+    const fullSystemPrompt = `${ORCHESTRATOR_SYSTEM_PROMPT}\n\n${contextString}`
+
+    // Call Claude with tool use
+    const response = await client.messages.create({
+      model: 'claude-sonnet-4-20250514',
+      max_tokens: 4096,
+      system: fullSystemPrompt,
+      tools: VIDEO_EDITING_TOOLS,
+      messages: [
+        {
+          role: 'user',
+          content: prompt,
+        },
+      ],
+    })
+
+    // Check for tool use in the response
+    let toolCall = null
+    let textContent = ''
+
+    for (const block of response.content) {
+      if (block.type === 'tool_use') {
+        toolCall = {
+          toolName: block.name,
+          toolInput: block.input as Record<string, unknown>,
+          toolUseId: block.id,
+        }
+      } else if (block.type === 'text') {
+        textContent += block.text
+      }
+    }
+
+    // If there's a tool call, return it
+    if (toolCall) {
+      return new Response(
+        JSON.stringify({
+          type: 'tool_call',
+          ...toolCall,
+          explanation: textContent || undefined,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    }
+
+    // Otherwise return the text response
+    return new Response(
+      JSON.stringify({
+        type: 'text',
+        content: textContent,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  } catch (error) {
+    console.error('Orchestrator request error:', error)
+    return new Response(
+      JSON.stringify({
+        type: 'error',
+        error: error instanceof Error ? error.message : 'Orchestrator request failed',
+      }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+}
+
+/**
+ * Handle legacy streaming text request
+ */
+async function handleLegacyRequest(
+  client: Anthropic,
+  prompt: string,
+  context?: ChatRequestBody['context'],
+  selectedText?: string
+): Promise<Response> {
+  const systemPrompt = buildLegacySystemPrompt(context, selectedText)
+
+  // Create streaming response
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        const response = await client.messages.stream({
+          model: 'claude-sonnet-4-20250514',
+          max_tokens: 1024,
+          system: systemPrompt,
+          messages: [
+            {
+              role: 'user',
+              content: prompt,
+            },
+          ],
+        })
+
+        for await (const event of response) {
+          if (
+            event.type === 'content_block_delta' &&
+            event.delta.type === 'text_delta'
+          ) {
+            const data = JSON.stringify({
+              type: 'content',
+              text: event.delta.text,
+            })
+            controller.enqueue(encoder.encode(`data: ${data}\n\n`))
+          }
+        }
+
+        // Send completion event
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ type: 'done' })}\n\n`)
+        )
+        controller.close()
+      } catch (error) {
+        console.error('Streaming error:', error)
+        const errorMessage =
+          error instanceof Error ? error.message : 'Streaming failed'
+        controller.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({ type: 'error', error: errorMessage })}\n\n`
+          )
+        )
+        controller.close()
+      }
+    },
+  })
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    },
+  })
 }

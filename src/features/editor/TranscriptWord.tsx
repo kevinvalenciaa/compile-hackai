@@ -261,32 +261,10 @@ export const TranscriptWord = memo(function TranscriptWord({
 }, arePropsEqual);
 
 // Separator between words (space)
-// Spaces are NOT highlighted during selection - only individual words are
-// This creates a cleaner "chip" selection appearance
-export const WordSeparator = memo(function WordSeparator({
-  isInSelection,
-  hasBroll = false,
-  hasCaptionStyle = false,
-}: {
-  isInSelection: boolean;
-  hasBroll?: boolean;
-  hasCaptionStyle?: boolean;
-}) {
-  return (
-    <span
-      className={cn(
-        "select-none",
-        // Only B-roll segments highlight spaces (continuous visual block)
-        hasBroll && "bg-blue-500/30",
-        hasBroll && isInSelection && "bg-blue-500/40",
-
-        // Caption underline extends through spaces for continuity
-        hasCaptionStyle && "border-b-2 border-green-500/80 pb-[1px]",
-      )}
-    >
-      {" "}
-    </span>
-  );
+// Spaces are purely visual separators - no highlighting, no selection styling
+// This keeps word-level selection clean and uncluttered
+export const WordSeparator = memo(function WordSeparator() {
+  return <span className="select-none">{" "}</span>;
 });
 
 // Line break between clips (kept for compatibility, but SceneBlock is preferred)
