@@ -1607,6 +1607,21 @@ export async function exportVideoPrecision(
       options.wordHighlighting ?? true
     )
 
+    // CRITICAL FIX: Inject sourceVideoHeight and sourceVideoWidth into ALL segment styles
+    // This ensures the caption renderer uses the correct dimensions for positioning calculations.
+    // Without this, the renderer falls back to 720p which causes captions to appear outside
+    // the frame on 1080p videos (the font size and position calculations are relative to source height).
+    // This fix is essential for production where styles may not include these values.
+    console.log(`[PrecisionExport] Injecting video dimensions into segment styles: ${width}x${height}`)
+    precisionSegments = precisionSegments.map(segment => ({
+      ...segment,
+      style: {
+        ...segment.style,
+        sourceVideoWidth: segment.style.sourceVideoWidth || width,
+        sourceVideoHeight: segment.style.sourceVideoHeight || height,
+      },
+    }))
+
     console.log(`[PrecisionExport] Caption segments BEFORE remapping:`,
       precisionSegments.slice(0, 3).map(s => ({ startMs: s.startMs, endMs: s.endMs, text: s.text?.slice(0, 30) })))
 
@@ -1847,64 +1862,11 @@ export async function exportVideoPrecision(
     const encodeStartTime = Date.now()
     
     // ========================================================================
-    // COLOR GRADING SETUP - 98%+ ACCURACY
+    // COLOR GRADING - COMPLETELY DISABLED
     // ========================================================================
-    
-    let colorGradingApplied = false
-    let colorGradingMethod: 'lut3d' | 'eq_filter' | 'none' = 'none'
-    let lutPath: string | undefined
-    let lutSize: number | undefined
-    const colorGradingFilters: string[] = []
-    
-    if (options.colorGrading?.enabled) {
-      onProgress?.({
-        stage: 'encoding',
-        progress: 0.62,
-        message: 'Preparing color grading...',
-      })
-
-      // Priority 1: Use 3D LUT for 98%+ accuracy
-      if (options.colorGrading.lutCubeData) {
-        try {
-          lutPath = await writeLutFile(
-            options.colorGrading.lutCubeData,
-            tempDir,
-            options.colorGrading.intensity ?? 1.0
-          )
-          colorGradingFilters.push(`lut3d='${lutPath}'`)
-          colorGradingApplied = true
-          colorGradingMethod = 'lut3d'
-          lutSize = options.colorGrading.lutSize || 17
-          console.log(`[PrecisionExport] Using 3D LUT color grading (${lutSize}³ points)`)
-        } catch (lutError) {
-          console.error('[PrecisionExport] Failed to write LUT file, falling back to eq filter:', lutError)
-        }
-      }
-
-      // Priority 2: Fall back to eq filter for basic adjustments
-      if (!colorGradingApplied) {
-        const eqFilter = generateEqFilter(options.colorGrading)
-        if (eqFilter) {
-          colorGradingFilters.push(eqFilter)
-          colorGradingApplied = true
-          colorGradingMethod = 'eq_filter'
-          console.log('[PrecisionExport] Using eq filter for color grading (fallback mode)')
-        }
-
-        // Add temperature filter if specified
-        if (options.colorGrading.temperature && options.colorGrading.temperature !== 0) {
-          const tempFilter = generateTemperatureFilter(
-            options.colorGrading.temperature,
-            options.colorGrading.intensity ?? 1.0
-          )
-          if (tempFilter) {
-            colorGradingFilters.push(tempFilter)
-            colorGradingApplied = true
-            colorGradingMethod = 'eq_filter'
-          }
-        }
-      }
-    }
+    // Color grading is PERMANENTLY DISABLED. No color adjustments will ever be applied.
+    // The video will export with its original colors exactly as they are.
+    console.log(`[PrecisionExport] Color grading is PERMANENTLY DISABLED - no color adjustments will be applied`)
     
     // ========================================================================
     // B-ROLL SETUP
@@ -2045,17 +2007,11 @@ export async function exportVideoPrecision(
     // - Inputs 2 to 2+N-1: B-roll videos (N = number of b-roll segments)
     // - Inputs 2+N onwards: Music files
 
-    let filterComplex: string
     const filterParts: string[] = []
 
-    // Step 1: Apply color grading to source video if needed
-    let baseVideoLabel = '[0:v]'
-    if (colorGradingFilters.length > 0) {
-      const colorGradeChain = colorGradingFilters.join(',')
-      filterParts.push(`[0:v]${colorGradeChain}[graded]`)
-      baseVideoLabel = '[graded]'
-      console.log(`[PrecisionExport] Filter chain: color grading (${colorGradingMethod})`)
-    }
+    // Step 1: NO color grading - use source video directly
+    // Color grading is PERMANENTLY DISABLED - video exports with original colors
+    const baseVideoLabel = '[0:v]'
 
     // Step 2: Overlay B-roll videos on top of base video
     // B-roll inputs start at index 2 (after source video and caption frames)
@@ -2068,17 +2024,9 @@ export async function exportVideoPrecision(
         const timing = brollTimings[i]
         const outputLabel = `[broll_out_${i}]`
 
-        // Scale b-roll to match video dimensions, apply color grading if enabled, then overlay with time enable
+        // Scale b-roll to match video dimensions (NO color grading applied)
         // The b-roll should cover the full frame and only show during its time range
-        let brollFilter = `[${brollInputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`
-
-        // Apply same color grading to b-roll if enabled
-        if (colorGradingFilters.length > 0) {
-          const colorGradeChain = colorGradingFilters.join(',')
-          brollFilter += `,${colorGradeChain}`
-        }
-
-        brollFilter += `[broll_${i}]`
+        const brollFilter = `[${brollInputIndex}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}[broll_${i}]`
         filterParts.push(brollFilter)
 
         // Overlay with time-based enable expression
@@ -2096,7 +2044,7 @@ export async function exportVideoPrecision(
     filterParts.push(`[1:v]format=rgba[captions]`)
     filterParts.push(`${currentVideoLabel}[captions]overlay=0:0:format=auto:eof_action=pass`)
 
-    filterComplex = filterParts.join(';')
+    const filterComplex = filterParts.join(';')
     console.log(`[PrecisionExport] Final filter complex has ${filterParts.length} parts`)
 
     // ========================================================================
@@ -2334,9 +2282,9 @@ export async function exportVideoPrecision(
         encodeTimeMs,
         totalTimeMs,
         fileSizeBytes,
-        colorGradingApplied,
-        colorGradingMethod,
-        lutSize,
+        colorGradingApplied: false,  // Color grading is permanently disabled
+        colorGradingMethod: 'none' as const,
+        lutSize: undefined,
       },
     }
   } catch (error) {
