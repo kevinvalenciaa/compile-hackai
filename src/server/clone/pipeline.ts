@@ -565,22 +565,34 @@ export async function cloneVideoStyleFromBlob(
   } = pipelineConfig
 
   // =========================================================================
-  // Stage 1: Extract frames from video blob
+  // Stage 1: Extract frames from video blob (0% - 15%)
   // =========================================================================
   onProgress?.({
     stage: 'extracting_frames',
-    progress: 0.1,
-    message: 'Extracting frames from uploaded video...',
+    progress: 0.02,
+    message: 'Preparing video for analysis...',
   })
 
   let frames: ExtractedFrame[]
   try {
+    onProgress?.({
+      stage: 'extracting_frames',
+      progress: 0.05,
+      message: 'Extracting frames from uploaded video...',
+    })
+
     // OPTIMIZED: Reduced frame count from 40 to 15 for faster extraction
     frames = await extractFramesFromBlobServer(videoBlob, 30000, {
       frameCount: 15,
       maxWidth: 1920,
       maxHeight: 1080,
       quality: 2,
+    })
+
+    onProgress?.({
+      stage: 'extracting_frames',
+      progress: 0.12,
+      message: `Extracted ${frames.length} frames...`,
     })
   } catch (error) {
     throw new Error(`Failed to extract frames: ${error instanceof Error ? error.message : String(error)}`)
@@ -593,15 +605,22 @@ export async function cloneVideoStyleFromBlob(
   console.log(`[ClonePipeline] Extracted ${frames.length} frames from blob`)
 
   // =========================================================================
-  // Stage 2: Filter frames with captions
+  // Stage 2: Filter frames with captions (15% - 25%)
   // =========================================================================
   onProgress?.({
     stage: 'extracting_frames',
-    progress: 0.2,
-    message: 'Filtering frames with captions...',
+    progress: 0.15,
+    message: 'Detecting caption text in frames...',
   })
 
   const framesWithText = await filterFramesWithText(frames, validationFrameCount * 2)
+
+  onProgress?.({
+    stage: 'extracting_frames',
+    progress: 0.22,
+    message: `Found ${framesWithText.length} frames with captions...`,
+  })
+
   console.log(`[ClonePipeline] Found ${framesWithText.length} frames with captions`)
 
   if (framesWithText.length === 0) {
@@ -609,12 +628,12 @@ export async function cloneVideoStyleFromBlob(
   }
 
   // =========================================================================
-  // Stage 3: Analyze video style from blob
+  // Stage 3: Analyze video style from blob (25% - 50%)
   // =========================================================================
   onProgress?.({
     stage: 'analyzing_style',
-    progress: 0.3,
-    message: 'Analyzing caption style...',
+    progress: 0.25,
+    message: 'Starting style analysis...',
   })
 
   const analysisResult = await analyzeVideoStyleFromBlob(
@@ -623,9 +642,11 @@ export async function cloneVideoStyleFromBlob(
     userId,
     undefined,
     (progress) => {
+      // Scale analyzer progress (0-100) to pipeline progress (0.25-0.50)
+      const scaledProgress = 0.25 + (progress.progress / 100) * 0.25
       onProgress?.({
         stage: 'analyzing_style',
-        progress: 0.3 + progress.progress * 0.002,
+        progress: scaledProgress,
         message: progress.message,
       })
     }
@@ -641,32 +662,39 @@ export async function cloneVideoStyleFromBlob(
   console.log(`[ClonePipeline] Initial style extracted: ${styleProfile.caption_style.fontFamily}`)
 
   // =========================================================================
-  // Stage 4: Enhance colors with K-means (optional)
+  // Stage 4: Enhance colors with K-means (50% - 60%)
   // =========================================================================
   if (useKMeansColors) {
     onProgress?.({
       stage: 'extracting_colors',
-      progress: 0.5,
-      message: 'Enhancing color extraction with K-means...',
+      progress: 0.52,
+      message: 'Analyzing color palette with K-means...',
     })
 
     captionStyle = await enhanceStyleWithKMeansColors(captionStyle, framesWithText)
+
+    onProgress?.({
+      stage: 'extracting_colors',
+      progress: 0.58,
+      message: 'Color extraction complete...',
+    })
   }
 
   // =========================================================================
-  // Stage 5: Render test frames and validate
+  // Stage 5: Render test frames and validate (60% - 75%)
   // =========================================================================
   onProgress?.({
     stage: 'rendering_test',
-    progress: 0.6,
-    message: 'Rendering test frames for validation...',
+    progress: 0.60,
+    message: 'Preparing test frames for validation...',
   })
 
   const validationFrames = framesWithText.slice(0, validationFrameCount)
 
   // Prepare reference frames for tuning
   const referenceFramesForTuning: ReferenceFrame[] = []
-  for (const frame of validationFrames) {
+  for (let i = 0; i < validationFrames.length; i++) {
+    const frame = validationFrames[i]
     const boundingBox = getCaptionBoundingBox(frame, captionStyle)
     const text = await extractCaptionText(frame)
     const frameWidth = 1080
@@ -679,9 +707,24 @@ export async function cloneVideoStyleFromBlob(
       width: frameWidth,
       height: frameHeight,
     })
+
+    // Report progress per frame
+    const frameProgress = 0.60 + ((i + 1) / validationFrames.length) * 0.05
+    onProgress?.({
+      stage: 'rendering_test',
+      progress: frameProgress,
+      message: `Preparing frame ${i + 1} of ${validationFrames.length}...`,
+    })
   }
 
+  onProgress?.({
+    stage: 'rendering_test',
+    progress: 0.67,
+    message: 'Rendering and comparing test frames...',
+  })
+
   // OPTIMIZED: Parallelize rendering and validation
+  let completedValidations = 0
   const validationPromises = referenceFramesForTuning.map(async (ref) => {
     const segment: PrecisionCaptionSegment = {
       text: ref.text,
@@ -701,10 +744,21 @@ export async function cloneVideoStyleFromBlob(
       const renderedBuffer = await renderPrecisionFrame(segment, rendererConfig, 0)
       const renderedBase64 = `data:image/png;base64,${renderedBuffer.toString('base64')}`
 
-      return await compareFrames(ref.imageBase64, renderedBase64, {
+      const result = await compareFrames(ref.imageBase64, renderedBase64, {
         ssimThreshold: targetSSIM,
         regionOfInterest: ref.boundingBox,
       })
+
+      // Update progress as each validation completes
+      completedValidations++
+      const validationProgress = 0.67 + (completedValidations / referenceFramesForTuning.length) * 0.08
+      onProgress?.({
+        stage: 'rendering_test',
+        progress: validationProgress,
+        message: `Validated ${completedValidations} of ${referenceFramesForTuning.length} frames...`,
+      })
+
+      return result
     } catch (error) {
       console.warn(`[ClonePipeline] Failed to render/compare frame:`, error)
       return null
@@ -722,16 +776,23 @@ export async function cloneVideoStyleFromBlob(
 
   console.log(`[ClonePipeline] Initial validation: avg SSIM = ${avgSSIM.toFixed(4)}`)
 
+  onProgress?.({
+    stage: 'rendering_test',
+    progress: 0.75,
+    message: `Initial SSIM: ${(avgSSIM * 100).toFixed(1)}%`,
+    currentSSIM: avgSSIM,
+  })
+
   // =========================================================================
-  // Stage 6: Auto-tuning (if enabled and needed)
+  // Stage 6: Auto-tuning (75% - 88%)
   // =========================================================================
   let tuningResult = undefined
 
   if (enableAutoTuning && avgSSIM < targetSSIM && referenceFramesForTuning.length > 0) {
     onProgress?.({
       stage: 'tuning',
-      progress: 0.7,
-      message: 'Auto-tuning style parameters...',
+      progress: 0.76,
+      message: 'Starting auto-tuning...',
       currentSSIM: avgSSIM,
     })
 
@@ -744,23 +805,40 @@ export async function cloneVideoStyleFromBlob(
       captionStyle = tuningResult.finalStyle
       avgSSIM = tuningResult.finalScore.ssim
 
+      onProgress?.({
+        stage: 'tuning',
+        progress: 0.88,
+        message: `Tuning complete after ${tuningResult.iterations} iterations`,
+        currentSSIM: avgSSIM,
+      })
+
       console.log(`[ClonePipeline] Auto-tuning complete: SSIM = ${avgSSIM.toFixed(4)} after ${tuningResult.iterations} iterations`)
     } catch (error) {
       console.warn('[ClonePipeline] Auto-tuning failed:', error)
     }
+  } else {
+    // Skip tuning stage - jump to validation
+    onProgress?.({
+      stage: 'tuning',
+      progress: 0.88,
+      message: 'Skipping auto-tuning (not needed)...',
+      currentSSIM: avgSSIM,
+    })
   }
 
   // =========================================================================
-  // Stage 7: Final validation
+  // Stage 7: Final validation (88% - 95%)
   // =========================================================================
   onProgress?.({
     stage: 'validating',
-    progress: 0.9,
+    progress: 0.89,
     message: 'Running final validation...',
+    currentSSIM: avgSSIM,
   })
 
   // OPTIMIZED: Skip re-validation if auto-tuning didn't run (style unchanged)
   // OPTIMIZED: Parallelize final validation
+  let completedFinalValidations = 0
   const finalValidationPromises = referenceFramesForTuning.map(async (ref) => {
     const segment: PrecisionCaptionSegment = {
       text: ref.text,
@@ -780,11 +858,23 @@ export async function cloneVideoStyleFromBlob(
       const renderedBuffer = await renderPrecisionFrame(segment, rendererConfig, 0)
       const renderedBase64 = `data:image/png;base64,${renderedBuffer.toString('base64')}`
 
-      return await compareFrames(ref.imageBase64, renderedBase64, {
+      const result = await compareFrames(ref.imageBase64, renderedBase64, {
         ssimThreshold: targetSSIM,
         regionOfInterest: ref.boundingBox,
         generateDiffImage: false,
       })
+
+      // Update progress as each validation completes
+      completedFinalValidations++
+      const validationProgress = 0.89 + (completedFinalValidations / referenceFramesForTuning.length) * 0.05
+      onProgress?.({
+        stage: 'validating',
+        progress: validationProgress,
+        message: `Final validation ${completedFinalValidations} of ${referenceFramesForTuning.length}...`,
+        currentSSIM: avgSSIM,
+      })
+
+      return result
     } catch (error) {
       console.warn(`[ClonePipeline] Final validation render failed:`, error)
       return null
@@ -800,13 +890,21 @@ export async function cloneVideoStyleFromBlob(
       ? finalValidationResults.reduce((sum, r) => sum + r.ssim, 0) / finalValidationResults.length
       : avgSSIM
 
+  onProgress?.({
+    stage: 'validating',
+    progress: 0.94,
+    message: `Final SSIM: ${(finalAvgSSIM * 100).toFixed(1)}%`,
+    currentSSIM: finalAvgSSIM,
+  })
+
   // =========================================================================
-  // Stage 8: Build final result
+  // Stage 8: Build final result (95% - 100%)
   // =========================================================================
   onProgress?.({
     stage: 'finalizing',
-    progress: 0.95,
+    progress: 0.96,
     message: 'Building final style profile...',
+    currentSSIM: finalAvgSSIM,
   })
 
   styleProfile = {

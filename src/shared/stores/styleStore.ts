@@ -427,7 +427,8 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       formData.append('enableAutoTuning', cloneEnableAutoTuning.toString())
       formData.append('quick', cloneQuickMode.toString())
 
-      const response = await fetch('/api/style/clone/upload', {
+      // Use streaming API for real-time progress updates
+      const response = await fetch('/api/style/clone/upload/stream', {
         method: 'POST',
         body: formData,
       })
@@ -437,28 +438,83 @@ export const useStyleStore = create<StyleState>((set, get) => ({
         throw new Error(errorData.error || 'Failed to clone video style')
       }
 
-      const data = await response.json()
+      // Process SSE stream
+      const reader = response.body?.getReader()
+      if (!reader) {
+        throw new Error('Failed to get response reader')
+      }
 
-      if (data.success && data.profile) {
-        const validationReport = data.validationReport as CloneValidationReport
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let resultProfile: StyleProfile | null = null
+      let resultValidationReport: CloneValidationReport | null = null
 
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+
+        // Parse SSE events from buffer
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || '' // Keep incomplete line in buffer
+
+        let eventType = ''
+        let eventData = ''
+
+        for (const line of lines) {
+          if (line.startsWith('event: ')) {
+            eventType = line.slice(7).trim()
+          } else if (line.startsWith('data: ')) {
+            eventData = line.slice(6)
+          } else if (line === '' && eventType && eventData) {
+            // End of event, process it
+            try {
+              const data = JSON.parse(eventData)
+
+              if (eventType === 'progress') {
+                set({
+                  analysisProgress: {
+                    stage: data.stage,
+                    progress: data.progress,
+                    message: data.message,
+                  },
+                })
+              } else if (eventType === 'complete') {
+                resultProfile = data.profile
+                resultValidationReport = data.validationReport
+              } else if (eventType === 'error') {
+                throw new Error(data.error || 'Clone failed')
+              }
+            } catch (parseError) {
+              console.warn('[StyleStore] Failed to parse SSE event:', parseError)
+            }
+
+            // Reset for next event
+            eventType = ''
+            eventData = ''
+          }
+        }
+      }
+
+      if (resultProfile && resultValidationReport) {
         set((state) => ({
           isAnalyzing: false,
           analysisProgress: {
             stage: 'complete',
             progress: 100,
-            message: `Clone complete! SSIM: ${(validationReport.averageSSIM * 100).toFixed(1)}%`,
+            message: `Clone complete! SSIM: ${(resultValidationReport!.averageSSIM * 100).toFixed(1)}%`,
           },
-          profiles: [data.profile, ...state.profiles],
-          selectedProfileId: data.profile.id,
+          profiles: [resultProfile!, ...state.profiles],
+          selectedProfileId: resultProfile!.id,
           activeTab: 'preview',
-          lastCloneValidationReport: validationReport,
+          lastCloneValidationReport: resultValidationReport,
           analysisFile: null,
         }))
 
-        return data.profile
+        return resultProfile
       } else {
-        throw new Error(data.error || 'Clone failed')
+        throw new Error('Clone completed but no profile was returned')
       }
     } catch (error) {
       set({
@@ -575,6 +631,7 @@ export const useStyleStore = create<StyleState>((set, get) => ({
 // Helper to get analysis stage description
 export function getAnalysisStageLabel(stage: string): string {
   const labels: Record<string, string> = {
+    // General stages
     uploading: 'Preparing video...',
     extracting_frames: 'Extracting frames...',
     analyzing_captions: 'Analyzing captions...',
@@ -583,6 +640,14 @@ export function getAnalysisStageLabel(stage: string): string {
     generating_masks: 'Generating masks...',
     complete: 'Complete!',
     error: 'Analysis failed',
+    // Clone-specific stages
+    initializing: 'Initializing...',
+    analyzing_style: 'Analyzing style...',
+    extracting_colors: 'Extracting colors...',
+    rendering_test: 'Rendering test frames...',
+    validating: 'Validating accuracy...',
+    tuning: 'Auto-tuning style...',
+    finalizing: 'Finalizing...',
   }
   return labels[stage] || stage
 }
