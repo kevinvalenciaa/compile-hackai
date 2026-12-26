@@ -26,8 +26,17 @@ import {
 import { toast } from "sonner"
 import { buildVideoContext, formatTime } from "@/server/ai/videoContextBuilder"
 import { resolveToolCall } from "@/server/ai/intentResolver"
+import {
+  describeAgentResult,
+  describeCancelled,
+  describeFailure,
+  describeNotRun,
+  describeProposal,
+  describeResult,
+  type EditSnapshot,
+} from "@/server/ai/actionMessages"
 import type { VideoContext, ActionPlan, DeleteContentInput } from "@/shared/types/ai"
-import type { EditorElement } from "@/shared/types"
+import type { AgentType, EditorElement } from "@/shared/types"
 
 const AGENT_CHIPS = [
   { id: "broll", label: "B-roll", icon: Image, command: "@broll" },
@@ -41,6 +50,18 @@ const QUICK_ACTIONS = [
   { label: "Delete filler words", prompt: "Delete all the um's and uh's" },
   { label: "Add transitions", prompt: "Add a fade transition between all clips" },
 ]
+
+function describeServiceError({ status, statusText }: Response): string {
+  return `The AI service returned an error (${[status, statusText].filter(Boolean).join(" ")}).`
+}
+
+/**
+ * Read the edit as it is right now, not as of the last render
+ */
+function takeEditSnapshot(): EditSnapshot {
+  const { elements, clips, clipTransitions, getEditedDuration } = useEditorStore.getState()
+  return { elements, clips, clipTransitions, editedDurationMs: getEditedDuration() }
+}
 
 /**
  * Resolve phrase text to actual element IDs by searching through word elements
@@ -291,6 +312,7 @@ export function AIChatPanel() {
   const executeAction = useCallback(
     async (plan: ActionPlan) => {
       updatePendingActionStatus("executing")
+      const before = takeEditSnapshot()
 
       try {
         // Execute based on action type
@@ -367,16 +389,15 @@ export function AIChatPanel() {
 
         // Update message with result
         updateLastMessage({
-          content: `${plan.previewDescription}\n\n*Action completed successfully.*`,
+          content: describeResult(plan, before, takeEditSnapshot()),
           status: "complete",
         })
 
-        toast.success("Action completed")
         setPendingAction(null)
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : "Action failed"
         updateLastMessage({
-          content: `Error: ${errorMessage}`,
+          content: describeFailure(plan, before, errorMessage),
           status: "error",
         })
         toast.error(errorMessage)
@@ -406,9 +427,11 @@ export function AIChatPanel() {
 
   // Handle action rejection
   const handleRejectAction = useCallback(() => {
+    if (!pendingAction) return
+    updateLastMessage({ content: describeCancelled(pendingAction.plan, takeEditSnapshot()) })
     rejectPendingAction()
     toast.info("Action cancelled")
-  }, [rejectPendingAction])
+  }, [pendingAction, updateLastMessage, rejectPendingAction])
 
   // Handle legacy agent commands
   const handleAgentCommand = useCallback(
@@ -442,6 +465,9 @@ export function AIChatPanel() {
         }
 
         const data = await response.json()
+        if (!data.success) {
+          throw new Error(data.error || "The command failed")
+        }
 
         // Handle B-roll gallery action
         if (data.action === "open_gallery" && data.insertPosition) {
@@ -450,22 +476,19 @@ export function AIChatPanel() {
             startMs: data.insertPosition.startMs,
             endMs: data.insertPosition.endMs,
           })
-          updateLastMessage({
-            content: `Opening B-roll gallery for "${data.searchQuery}"...`,
-            status: "complete",
-          })
-          toast.success("Opening B-roll gallery")
-        } else {
-          updateLastMessage({
-            content: `${agentType.charAt(0).toUpperCase() + agentType.slice(1)} agent completed: ${data.message || "Action executed successfully"}`,
-            status: "complete",
-          })
-          toast.success(`${agentType} agent completed`)
         }
+        updateLastMessage({
+          content: describeAgentResult(
+            agentType as AgentType,
+            data.searchQuery || query,
+            Boolean(currentSelection)
+          ),
+          status: "complete",
+        })
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : "Agent execution failed"
         updateLastMessage({
-          content: `Error: ${errorMessage}`,
+          content: `I couldn't do that, so your edit is unchanged. ${errorMessage}`,
           status: "error",
         })
         toast.error(errorMessage)
@@ -519,7 +542,7 @@ export function AIChatPanel() {
           })
 
           if (!response.ok) {
-            throw new Error(`Chat request failed: ${response.statusText}`)
+            throw new Error(describeServiceError(response))
           }
 
           const data = await response.json()
@@ -545,13 +568,6 @@ export function AIChatPanel() {
               return
             }
 
-            // Show the action explanation
-            const explanation = data.explanation || plan.previewDescription
-            updateLastMessage({
-              content: explanation,
-              status: "streaming",
-            })
-
             // Check if we have actionable steps
             if (plan.steps.length > 0 && plan.affectedElementIds.length > 0) {
               setPendingAction({
@@ -561,13 +577,18 @@ export function AIChatPanel() {
               })
 
               // Auto-execute if no confirmation needed
-              if (!plan.requiresConfirmation) {
+              if (plan.requiresConfirmation) {
+                updateLastMessage({
+                  content: describeProposal(plan, takeEditSnapshot()),
+                  status: "complete",
+                })
+              } else {
                 await executeAction(plan)
               }
             } else {
               // No elements found or nothing to do
               updateLastMessage({
-                content: plan.previewDescription,
+                content: describeNotRun(plan),
                 status: "complete",
               })
             }
@@ -594,7 +615,7 @@ export function AIChatPanel() {
       } catch (err) {
         if ((err as Error).name === "AbortError") {
           updateLastMessage({
-            content: streamContent || "Request cancelled",
+            content: streamContent || "I stopped before making any changes.",
             status: "complete",
           })
         } else {
@@ -602,7 +623,7 @@ export function AIChatPanel() {
             err instanceof Error ? err.message : "Something went wrong"
           setError(errorMessage)
           updateLastMessage({
-            content: `Error: ${errorMessage}`,
+            content: `I couldn't make that edit, so nothing changed. ${errorMessage}`,
             status: "error",
           })
         }
@@ -663,7 +684,7 @@ export function AIChatPanel() {
     })
 
     if (!response.ok) {
-      throw new Error(`Chat request failed: ${response.statusText}`)
+      throw new Error(describeServiceError(response))
     }
 
     const contentType = response.headers.get("content-type")
