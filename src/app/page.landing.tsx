@@ -3,6 +3,7 @@ import { HeroLottie } from './HeroLottie'
 import { AnimatedHero } from './AnimatedHero'
 import { AnimatedImage } from './AnimatedImage'
 import Image from 'next/image'
+import Link from 'next/link'
 
 export default async function HomePage() {
   return (
@@ -11,7 +12,7 @@ export default async function HomePage() {
       <header className="fixed top-0 left-0 right-0 z-50 bg-[#0f0f0f]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between px-6">
           {/* Logo */}
-          <a href="/" className="flex items-center gap-2">
+          <Link href="/" className="flex items-center gap-2">
             <Image
               src="/compile-logo-white.svg"
               alt="compile"
@@ -22,7 +23,7 @@ export default async function HomePage() {
             <span className="text-[18px] font-semibold tracking-[-0.02em] text-white">
               compile<span className="text-white/30">.</span>
             </span>
-          </a>
+          </Link>
 
           {/* Auth Buttons */}
           <AuthButtons />

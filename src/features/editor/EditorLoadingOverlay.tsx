@@ -4,6 +4,9 @@ import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/shared/lib/utils'
 
+// Matches the overlay's duration-300 class
+const FADE_OUT_MS = 300
+
 interface EditorLoadingOverlayProps {
   isReady: boolean
   minDisplayMs?: number
@@ -19,6 +22,9 @@ export function EditorLoadingOverlay({
   const [hasMetMinTime, setHasMetMinTime] = useState(false)
   const [isExiting, setIsExiting] = useState(false)
 
+  // Once the fade starts it always finishes, even if isReady changes back
+  if (isReady && hasMetMinTime && !isExiting) setIsExiting(true)
+
   // Track minimum display time
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -29,26 +35,16 @@ export function EditorLoadingOverlay({
 
   // Fallback: force exit after max display time
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (!isExiting) {
-        setIsExiting(true)
-        setTimeout(() => setShowOverlay(false), 300)
-      }
-    }, maxDisplayMs)
+    const timer = setTimeout(() => setIsExiting(true), maxDisplayMs)
     return () => clearTimeout(timer)
-  }, [maxDisplayMs, isExiting])
+  }, [maxDisplayMs])
 
-  // Handle transition when ready and min time met
+  // Remove the overlay once it has faded out
   useEffect(() => {
-    if (isReady && hasMetMinTime && !isExiting) {
-      setIsExiting(true)
-      // Allow fade-out animation to complete
-      const timer = setTimeout(() => {
-        setShowOverlay(false)
-      }, 300)
-      return () => clearTimeout(timer)
-    }
-  }, [isReady, hasMetMinTime, isExiting])
+    if (!isExiting) return
+    const timer = setTimeout(() => setShowOverlay(false), FADE_OUT_MS)
+    return () => clearTimeout(timer)
+  }, [isExiting])
 
   if (!showOverlay) return null
 

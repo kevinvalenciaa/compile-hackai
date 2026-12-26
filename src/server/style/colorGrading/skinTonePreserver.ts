@@ -256,12 +256,12 @@ function mergeRanges(ranges: SkinToneRange[]): SkinToneRange[] {
   if (ranges.length <= 1) return ranges
 
   // Find overall min/max
-  let hueMin = Math.min(...ranges.map(r => r.hue.min))
-  let hueMax = Math.max(...ranges.map(r => r.hue.max))
-  let satMin = Math.min(...ranges.map(r => r.saturation.min))
-  let satMax = Math.max(...ranges.map(r => r.saturation.max))
-  let lumMin = Math.min(...ranges.map(r => r.luminance.min))
-  let lumMax = Math.max(...ranges.map(r => r.luminance.max))
+  const hueMin = Math.min(...ranges.map(r => r.hue.min))
+  const hueMax = Math.max(...ranges.map(r => r.hue.max))
+  const satMin = Math.min(...ranges.map(r => r.saturation.min))
+  const satMax = Math.max(...ranges.map(r => r.saturation.max))
+  const lumMin = Math.min(...ranges.map(r => r.luminance.min))
+  const lumMax = Math.max(...ranges.map(r => r.luminance.max))
 
   return [
     {

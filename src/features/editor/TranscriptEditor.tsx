@@ -4,6 +4,7 @@ import {
   useCallback,
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
   useMemo,
   useDeferredValue,
@@ -23,6 +24,18 @@ import { InlineAnnotationChip } from "./InlineAnnotationChip";
 import { cn } from "@/shared/lib/utils";
 import { Image as ImageIcon } from "lucide-react";
 import type { EditorElement, InlineAnnotation, Segment } from "@/shared/types";
+
+// Line widths, in percent, of the placeholder paragraphs shown while loading
+const SKELETON_PARAGRAPHS = [
+  [92, 78, 55],
+  [81, 66],
+  [88, 84, 44],
+  [77, 72],
+  [94, 63, 61],
+  [84, 88],
+  [79, 70, 48],
+  [90, 75],
+];
 
 // Selection state for multi-word selection
 interface SelectionState {
@@ -168,9 +181,11 @@ export const TranscriptEditor = forwardRef<
   // CRITICAL: Refs to track current values for stable callbacks
   // This fixes stale closure issues with memoized TranscriptWord components
   const selectionRef = useRef(selection);
-  selectionRef.current = selection;
   const cursorElementIdRef = useRef(cursorElementId);
-  cursorElementIdRef.current = cursorElementId;
+  useLayoutEffect(() => {
+    selectionRef.current = selection;
+    cursorElementIdRef.current = cursorElementId;
+  }, [selection, cursorElementId]);
 
   // Additional refs for other callback data
   const selectedElementIdsRef = useRef(new Set<string>());
@@ -691,8 +706,10 @@ export const TranscriptEditor = forwardRef<
     [
       selectedElementIds,
       cursorElementId,
+      elements,
       elementsWithContext,
       markElementsDeleted,
+      restoreElements,
       pushEditAction,
       undo,
       redo,
@@ -934,22 +951,15 @@ export const TranscriptEditor = forwardRef<
             <div className="flex-1 h-px bg-muted/20" />
           </div>
           {/* Paragraph skeleton lines */}
-          {[...Array(8)].map((_, i) => (
+          {SKELETON_PARAGRAPHS.map((lineWidths, i) => (
             <div key={i} className="mb-4">
-              <div
-                className="h-5 bg-muted/20 rounded mb-2"
-                style={{ width: `${75 + Math.random() * 20}%` }}
-              />
-              <div
-                className="h-5 bg-muted/20 rounded mb-2"
-                style={{ width: `${60 + Math.random() * 30}%` }}
-              />
-              {i % 2 === 0 && (
+              {lineWidths.map((width, line) => (
                 <div
-                  className="h-5 bg-muted/20 rounded"
-                  style={{ width: `${40 + Math.random() * 30}%` }}
+                  key={line}
+                  className="h-5 bg-muted/20 rounded mb-2"
+                  style={{ width: `${width}%` }}
                 />
-              )}
+              ))}
             </div>
           ))}
         </div>

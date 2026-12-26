@@ -1,19 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-
 export function HeroLottie() {
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-
   return (
-    <div
-      className="absolute inset-0 overflow-hidden pointer-events-none transition-opacity duration-1000"
-      style={{ opacity: mounted ? 1 : 0 }}
-    >
+    <div className="absolute inset-0 overflow-hidden pointer-events-none animate-in fade-in-0 duration-1000 ease-in-out">
       {/* Static gradient orbs with CSS animations - much more performant */}
       <div
         className="absolute -top-[200px] -right-[200px] w-[800px] h-[800px] rounded-full animate-float-slow"

@@ -423,10 +423,9 @@ export function convertToPrecisionSegments(
     strokeWidth: fallbackStyle.strokeWidth,
     highlightColor: fallbackStyle.highlightColor,
     animation: fallbackStyle.animation,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     precision: fallbackStyle.precision ? {
-      font: (fallbackStyle.precision as any).font,
-      position: (fallbackStyle.precision as any).position,
+      font: fallbackStyle.precision.font,
+      positionPercent: fallbackStyle.precision.positionPercent,
     } : undefined,
   }, null, 2))
 

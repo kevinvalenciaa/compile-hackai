@@ -1,6 +1,5 @@
 'use client'
 
-import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/shared/components/ui/button'
 import {
@@ -12,17 +11,14 @@ import {
 } from '@/shared/components/ui/dropdown-menu'
 import { Avatar, AvatarFallback } from '@/shared/components/ui/avatar'
 import { useAuthContext } from '@/providers/AuthProvider'
+import { useIsHydrated } from '@/shared/hooks/useIsHydrated'
 import { STUDIO_URL } from '@/config/links'
 import { Loader2, LogOut, User, LayoutDashboard } from 'lucide-react'
 
 export function AuthButtons() {
   const { user, isLoading, isAuthenticated, signOut } = useAuthContext()
   const router = useRouter()
-  const [isMounted, setIsMounted] = useState(false)
-
-  useEffect(() => {
-    setIsMounted(true)
-  }, [])
+  const isHydrated = useIsHydrated()
 
   if (isLoading) {
     return (
@@ -49,7 +45,7 @@ export function AuthButtons() {
         >
           Dashboard
         </button>
-        {isMounted ? (
+        {isHydrated ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative h-9 w-9 rounded-full border border-white/[0.08] bg-white/[0.02] p-0 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]">

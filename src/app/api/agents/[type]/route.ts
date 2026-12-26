@@ -38,7 +38,7 @@ export async function POST(
 
     // Mock mode - return mock results
     if (IS_MOCK_MODE) {
-      let result: any
+      let result: object
 
       switch (type) {
         case 'caption':

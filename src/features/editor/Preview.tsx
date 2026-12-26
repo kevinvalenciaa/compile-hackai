@@ -6,6 +6,8 @@ import { IS_MOCK_MODE } from '@/config/data'
 import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import { Slider } from '@/shared/components/ui/slider'
+import { useElementHeight } from '@/shared/hooks/useElementHeight'
+import { useHasChanged } from '@/shared/hooks/useHasChanged'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
 import type { ExtendedCaptionStyle, CaptionAnimationType, TitleOverlayStyle, TitleTextLayer } from '@/shared/types/style'
 import type { CaptionStyle, ClipTransition } from '@/shared/types'
@@ -255,6 +257,9 @@ function useFontLoader(
   }, [captionStyle, titleOverlay])
 }
 
+// Used until the preview has been laid out
+const FALLBACK_CONTAINER_HEIGHT = 360
+
 // Caption Overlay Component with extended styling support
 interface CaptionOverlayProps {
   captionPhrase: {
@@ -278,11 +283,12 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const defaultPaddingX = 20
   const defaultPaddingY = 12
 
+  const containerHeight = useElementHeight(containerRef, FALLBACK_CONTAINER_HEIGHT)
+
   // TRUE PRECISION MODE: Scale font size based on container dimensions
   // Uses TRUE precision measurements when available for 1:1 accuracy
   // Clamps to reasonable bounds to prevent text overflow
-  const getScaledFontSize = useCallback(() => {
-    const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
+  const getScaledFontSize = () => {
     const sourceHeight = activeStyle.sourceVideoHeight ||
       activeStyle.precision?.sourceFrame?.height || 720
 
@@ -314,12 +320,13 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
 
     // Clamp font size to reasonable bounds
     return Math.max(minFontSize, Math.min(maxFontSize, fontSize))
-  }, [activeStyle.fontSize, activeStyle.fontSizePercent, activeStyle.sourceVideoHeight, activeStyle.precision?.font?.heightPixels, activeStyle.precision?.font?.sizePercent, activeStyle.precision?.sourceFrame?.height, containerRef])
+  }
 
   // Interaction state
   const [isHovered, setIsHovered] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
-  const [isResizing, setIsResizing] = useState(false)
+  const [resizeHandle, setResizeHandle] = useState<string | null>(null)
+  const isResizing = resizeHandle !== null
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
   const [currentFontSize, setCurrentFontSize] = useState(activeStyle.fontSize)
   const [currentPaddingX, setCurrentPaddingX] = useState(activeStyle.paddingX ?? defaultPaddingX)
@@ -329,7 +336,6 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const initialOffset = useRef({ x: 0, y: 0 })
   const initialFontSize = useRef(activeStyle.fontSize)
   const initialPadding = useRef({ x: defaultPaddingX, y: defaultPaddingY })
-  const resizeHandle = useRef<string | null>(null)
 
   // IMPROVED: Use scaled font size based on container
   const scaledFontSize = getScaledFontSize()
@@ -340,14 +346,15 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
   const [measureKey, setMeasureKey] = useState(0)
 
   // Sync values with style changes
-  useEffect(() => {
+  const hasNewSize = useHasChanged([scaledFontSize, activeStyle.paddingX, activeStyle.paddingY])
+  if (hasNewSize) {
     setCurrentFontSize(scaledFontSize)
     setCurrentPaddingX(activeStyle.paddingX ?? defaultPaddingX)
     setCurrentPaddingY(activeStyle.paddingY ?? defaultPaddingY)
     // Reset scale and trigger re-measure when font size changes
     setTextScale(1)
-    setMeasureKey(k => k + 1)
-  }, [scaledFontSize, activeStyle.paddingX, activeStyle.paddingY])
+    setMeasureKey(measureKey + 1)
+  }
 
   // Auto-fit: measure text and apply CSS scale transform to fit within container bounds
   // Uses useLayoutEffect to measure before paint, preventing flash of oversized text
@@ -534,8 +541,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
     dragStartPos.current = { x: e.clientX, y: e.clientY }
     initialFontSize.current = currentFontSize
     initialPadding.current = { x: currentPaddingX, y: currentPaddingY }
-    resizeHandle.current = handle
-    setIsResizing(true)
+    setResizeHandle(handle)
   }, [currentFontSize, currentPaddingX, currentPaddingY])
 
   // Get cursor for resize handle
@@ -565,7 +571,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
       } else if (isResizing) {
         const deltaX = e.clientX - dragStartPos.current.x
         const deltaY = e.clientY - dragStartPos.current.y
-        const handle = resizeHandle.current
+        const handle = resizeHandle
 
         // Corner handles: scale font size
         if (handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se') {
@@ -602,8 +608,8 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
         }
       }
       if (isResizing) {
-        setIsResizing(false)
-        const handle = resizeHandle.current
+        setResizeHandle(null)
+        const handle = resizeHandle
         const isCorner = handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se'
         const fontSizeChanged = currentFontSize !== activeStyle.fontSize
         const paddingChanged = currentPaddingX !== (activeStyle.paddingX ?? defaultPaddingX) ||
@@ -625,7 +631,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
       window.removeEventListener('mousemove', handleMouseMove)
       window.removeEventListener('mouseup', handleMouseUp)
     }
-  }, [isDragging, isResizing, containerRef, onPositionChange, onSizeChange, dragOffset, currentFontSize, currentPaddingX, currentPaddingY, activeStyle.fontSize, activeStyle.paddingX, activeStyle.paddingY])
+  }, [isDragging, isResizing, resizeHandle, containerRef, onPositionChange, onSizeChange, dragOffset, currentFontSize, currentPaddingX, currentPaddingY, activeStyle.fontSize, activeStyle.paddingX, activeStyle.paddingY])
 
   const isInteracting = isDragging || isResizing
   const showControls = isHovered || isInteracting
@@ -642,7 +648,6 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
     // Add stroke effect using text-shadow technique (for broader browser support)
     if (strokeColor && strokeWidth > 0) {
       // Scale stroke width based on container vs source ratio for 1:1 appearance
-      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
       const sourceHeight = style.sourceVideoHeight || 720
       const scaleFactor = containerHeight / sourceHeight
       const scaledStroke = strokeWidth * scaleFactor
@@ -665,7 +670,6 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
     const precisionShadow = style.precision?.shadow
     if (precisionShadow) {
       // Scale shadow values based on container vs source ratio
-      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
       const sourceHeight = style.sourceVideoHeight || 720
       const scaleFactor = containerHeight / sourceHeight
       
@@ -674,7 +678,6 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
       )
     } else if (style.shadow) {
       // Use legacy shadow data
-      const containerHeight = containerRef.current?.getBoundingClientRect().height || 360
       const sourceHeight = style.sourceVideoHeight || 720
       const scaleFactor = containerHeight / sourceHeight
       
@@ -712,7 +715,7 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
       className="absolute flex justify-center"
       style={{
         ...positionStyle,
-        cursor: isDragging ? 'grabbing' : isResizing ? getResizeCursor(resizeHandle.current || '') : 'move',
+        cursor: isDragging ? 'grabbing' : isResizing ? getResizeCursor(resizeHandle) : 'move',
         userSelect: 'none',
         zIndex: isInteracting ? 100 : 50,
         // Force single line display
@@ -814,9 +817,9 @@ function CaptionOverlay({ captionPhrase, defaultStyle, globalStyle, getAnimation
         <div
           className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-blue-500 text-white text-xs rounded whitespace-nowrap"
         >
-          {resizeHandle.current === 'n' || resizeHandle.current === 's'
+          {resizeHandle === 'n' || resizeHandle === 's'
             ? `H: ${currentPaddingY}px`
-            : resizeHandle.current === 'e' || resizeHandle.current === 'w'
+            : resizeHandle === 'e' || resizeHandle === 'w'
             ? `W: ${currentPaddingX}px`
             : `${currentFontSize}px`}
         </div>

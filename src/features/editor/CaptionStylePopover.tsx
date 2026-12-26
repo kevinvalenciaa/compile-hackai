@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
@@ -34,6 +34,7 @@ import {
   Type,
   X,
 } from "lucide-react";
+import { useHasChanged } from "@/shared/hooks/useHasChanged";
 import type { ExtendedCaptionStyle, CaptionAnimationType } from "@/shared/types/style";
 import type { CaptionPreset } from "@/shared/types";
 import {
@@ -56,10 +57,9 @@ function ColorPicker({
   label?: string;
 }) {
   const [inputValue, setInputValue] = useState(value || "#ffffff");
+  const hasNewValue = useHasChanged([value]);
 
-  useEffect(() => {
-    setInputValue(value || "#ffffff");
-  }, [value]);
+  if (hasNewValue) setInputValue(value || "#ffffff");
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
@@ -214,16 +214,16 @@ export function CaptionStylePopover({
   const [newPresetName, setNewPresetName] = useState("");
   const [showSavePreset, setShowSavePreset] = useState(false);
 
-  // Reset state when popover opens
-  useEffect(() => {
-    if (open) {
-      setStyle(initialStyle || DEFAULT_CAPTION_STYLE);
-      setSelectedPreset(initialPresetName);
-      setActiveTab("presets");
-      setShowAdvanced(false);
-      setShowSavePreset(false);
-    }
-  }, [open, initialStyle, initialPresetName]);
+  // Start over when the popover opens, or when its starting style changes while open
+  const hasNewStart = useHasChanged([open, initialStyle, initialPresetName]);
+
+  if (open && hasNewStart) {
+    setStyle(initialStyle || DEFAULT_CAPTION_STYLE);
+    setSelectedPreset(initialPresetName);
+    setActiveTab("presets");
+    setShowAdvanced(false);
+    setShowSavePreset(false);
+  }
 
   // Update a single style property
   const updateStyle = useCallback(
