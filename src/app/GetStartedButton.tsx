@@ -7,7 +7,7 @@ import { motion } from 'framer-motion'
 
 const MotionLink = motion.create(Link)
 
-export function GetStartedButton() {
+export function GetStartedButton({ label = 'Start editing' }: { label?: string }) {
   const { isAuthenticated } = useAuthContext()
 
   return (
@@ -26,7 +26,7 @@ export function GetStartedButton() {
         transition={{ duration: 0.6, ease: 'easeInOut' }}
       />
 
-      <span className="relative z-10">{isAuthenticated ? 'Go to Dashboard' : 'Start editing'}</span>
+      <span className="relative z-10">{isAuthenticated ? 'Go to Dashboard' : label}</span>
       <motion.svg
         width="14"
         height="14"
