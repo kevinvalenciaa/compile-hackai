@@ -94,11 +94,18 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-key
 
+      # Without Supabase variables, only the landing page is built (see next.config.ts)
+      - name: Build landing page only
+        run: npm run build
+
   security:
     name: Security Audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The secret scan needs the commits it compares
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -113,10 +120,8 @@ jobs:
         run: npm audit --audit-level=high
         continue-on-error: true
 
+      # With no base or head set, this scans the commits in the push or pull request
       - name: Check for secrets
         uses: trufflesecurity/trufflehog@main
         with:
-          path: ./
-          base: ${{ github.event.repository.default_branch }}
-          head: HEAD
           extra_args: --only-verified
