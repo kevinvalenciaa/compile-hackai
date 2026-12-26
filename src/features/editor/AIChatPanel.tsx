@@ -35,7 +35,7 @@ import {
   type EditSnapshot,
 } from "@/server/ai/actionMessages"
 import type { VideoContext, ActionPlan, DeleteContentInput } from "@/shared/types/ai"
-import type { AgentType, EditorElement } from "@/shared/types"
+import type { AgentType, EditorElement, TransitionType } from "@/shared/types"
 
 const AGENT_CHIPS = [
   { id: "broll", label: "B-roll", icon: Image, command: "@broll" },
@@ -337,7 +337,7 @@ export function AIChatPanel() {
               const durationMs = (step.params.durationMs as number) || 500
               if (fromClipId) {
                 setClipTransition(fromClipId, {
-                  type: transitionType as any,
+                  type: transitionType as TransitionType,
                   duration: durationMs,
                 })
               }
@@ -836,7 +836,7 @@ export function AIChatPanel() {
             <Sparkles className="h-12 w-12 mb-4 opacity-20" />
             <p className="text-sm font-medium mb-2">Ask AI to help edit your video</p>
             <p className="text-xs max-w-[240px] mb-4">
-              Try natural language commands like "remove the silences" or "add a fade transition"
+              Try natural language commands like &quot;remove the silences&quot; or &quot;add a fade transition&quot;
             </p>
 
             {/* Quick actions */}
@@ -924,9 +924,9 @@ export function AIChatPanel() {
           <div className="text-[10px] text-muted-foreground bg-muted/50 rounded-md px-2 py-1.5 border border-border/50">
             <span className="font-medium text-foreground/70">Selected:</span>{" "}
             <span className="text-foreground/90">
-              "{currentSelection.text.length > 50
+              &quot;{currentSelection.text.length > 50
                 ? currentSelection.text.slice(0, 50) + "..."
-                : currentSelection.text}"
+                : currentSelection.text}&quot;
             </span>
             <span className="ml-2 text-muted-foreground">
               ({formatTime(currentSelection.startMs)} - {formatTime(currentSelection.endMs)})

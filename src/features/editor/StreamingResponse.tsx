@@ -36,15 +36,8 @@ export function StreamingResponse({
   const [hasShownThinking, setHasShownThinking] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)
 
-  // Track when thinking state first appears for smooth transition
-  useEffect(() => {
-    if (isStreaming && !content) {
-      setHasShownThinking(true)
-    }
-    if (!isStreaming && !content) {
-      setHasShownThinking(false)
-    }
-  }, [isStreaming, content])
+  // Remember whether "thinking" came before the content, for a smooth transition
+  if (!content && hasShownThinking !== isStreaming) setHasShownThinking(isStreaming)
 
   // Content is directly used without intermediate state
   const displayedContent = content

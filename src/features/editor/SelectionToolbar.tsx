@@ -9,6 +9,7 @@ import {
   useCallback,
 } from "react";
 import { cn } from "@/shared/lib/utils";
+import { useHasChanged } from "@/shared/hooks/useHasChanged";
 import { Button } from "@/shared/components/ui/button";
 import {
   Tooltip,
@@ -179,22 +180,35 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     }
   }, []);
 
-  useEffect(() => {
-    if (!openIntent) return;
+  const isSelectionEmpty = selectedElementIds.length === 0;
+  const hasNewIntent = useHasChanged([openIntent]);
+  const hasSelectionChanged = useHasChanged([isSelectionEmpty]);
+  const hasNewBrollRequest = useHasChanged([pendingBrollRequest]);
+
+  if (hasNewIntent) {
     if (openIntent === "broll") openBroll();
     if (openIntent === "caption") openCaption();
     if (openIntent === "ai") openAI();
-    onOpenIntentHandled?.();
-  }, [openIntent, openBroll, openCaption, openAI, onOpenIntentHandled]);
+  }
 
-  useEffect(() => {
-    if (selectedElementIds.length > 0) return;
+  if (hasSelectionChanged && isSelectionEmpty) {
     setIsBrollOpen(false);
     setIsCaptionOpen(false);
     setIsAIOpen(false);
     setIsTransitionOpen(false);
     setBrollQueryOverride(null);
-  }, [selectedElementIds.length]);
+  }
+
+  // The AI asked for the B-roll gallery with its own search
+  if (hasNewBrollRequest && pendingBrollRequest) openBroll(pendingBrollRequest.query);
+
+  useEffect(() => {
+    if (openIntent) onOpenIntentHandled?.();
+  }, [openIntent, onOpenIntentHandled]);
+
+  useEffect(() => {
+    if (pendingBrollRequest) onPendingBrollHandled?.();
+  }, [pendingBrollRequest, onPendingBrollHandled]);
 
   // Handle transition selection from picker
   const handleTransitionSelect = useCallback(
@@ -209,14 +223,6 @@ export const SelectionToolbar = memo(function SelectionToolbar({
     onRemoveTransition?.();
     setIsTransitionOpen(false);
   }, [onRemoveTransition]);
-
-  // Handle pending B-roll request from AI agent
-  useEffect(() => {
-    if (!pendingBrollRequest) return;
-    // Open the B-roll gallery with the query from the AI
-    openBroll(pendingBrollRequest.query);
-    onPendingBrollHandled?.();
-  }, [pendingBrollRequest, openBroll, onPendingBrollHandled]);
 
   // Calculate position based on selection using useLayoutEffect for DOM measurements
   useLayoutEffect(() => {

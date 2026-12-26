@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProjectListItem } from "@/shared/types";
 import { createClient } from "@/database/client";
+import { useIsHydrated } from "@/shared/hooks/useIsHydrated";
 import { Card, CardContent } from "@/shared/components/ui/card";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -25,11 +26,7 @@ interface ProjectCardProps {
 export function ProjectCard({ project, onClick }: ProjectCardProps) {
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isHydrated = useIsHydrated();
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -59,7 +56,7 @@ export function ProjectCard({ project, onClick }: ProjectCardProps) {
       onClick={onClick}
     >
       <div className="absolute top-3 right-3 z-20 rounded-md bg-background/70 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-        {isMounted ? (
+        {isHydrated ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
               <Button
