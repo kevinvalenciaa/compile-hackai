@@ -108,13 +108,13 @@ export function AuthButtons() {
     <div className="flex items-center gap-1">
       <a
         href={STUDIO_URL}
-        className="cursor-default outline-offset-0 text-center rounded-xl px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
+        className="tap-target cursor-default outline-offset-0 whitespace-nowrap text-center rounded-xl px-4 max-[359px]:px-1 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
       >
         Log in
       </a>
       <a
         href={STUDIO_URL}
-        className="cursor-default outline-offset-0 text-center rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/90 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]"
+        className="tap-target cursor-default outline-offset-0 whitespace-nowrap text-center rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/90 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]"
       >
         Get started
       </a>

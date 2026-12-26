@@ -11,7 +11,7 @@ export function AnimatedHero() {
   return (
     <div className="max-w-[800px]">
       {/* Headline with word-by-word reveal - GPU optimized */}
-      <h1 className="text-[2.5rem] md:text-[3.25rem] lg:text-[3.75rem] font-bold tracking-[-0.035em] text-white leading-[1.1]">
+      <h1 className="text-[2.5rem] md:text-[3.25rem] lg:text-[3.75rem] font-bold tracking-[-0.035em] text-white leading-[1.1] max-lg:text-balance">
         {words.map((word, index) => (
           <motion.span
             key={index}
@@ -42,9 +42,8 @@ export function AnimatedHero() {
           ease: [0.22, 1, 0.36, 1],
         }}
       >
-        AI-native editing for creators who move fast.
-        <br />
-        Scripts, cuts, and exports streamlined.
+        <span className="block text-balance">AI-native editing for creators who move fast.</span>
+        <span className="block text-balance">Scripts, cuts, and exports streamlined.</span>
       </motion.p>
 
       {/* CTA Buttons */}
@@ -62,7 +61,7 @@ export function AnimatedHero() {
         <GetStartedButton />
         <motion.a
           href={STUDIO_URL}
-          className="group inline-flex items-center gap-1.5 text-[14px] text-white/50 transition-colors duration-300 hover:text-white"
+          className="tap-target group inline-flex items-center gap-1.5 text-[14px] text-white/50 transition-colors duration-300 hover:text-white"
           whileHover={{ x: 3 }}
           transition={{ duration: 0.2 }}
         >
