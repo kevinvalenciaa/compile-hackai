@@ -51,6 +51,11 @@ const NEEDS_CONVERSION = [
   "h265",
 ];
 
+// Raw clips usually open with dead air, so the preview frame comes from just past the middle
+const THUMBNAIL_POSITION = 0.6;
+// Browser recordings can report an infinite duration, which can't be seeked to
+const THUMBNAIL_FALLBACK_SECONDS = 1;
+
 /**
  * Check if a file needs conversion for browser playback
  */
@@ -117,6 +122,12 @@ function sanitizeFilename(filename: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
+function getThumbnailTime(durationSeconds: number): number {
+  return Number.isFinite(durationSeconds)
+    ? durationSeconds * THUMBNAIL_POSITION
+    : THUMBNAIL_FALLBACK_SECONDS;
+}
+
 /**
  * Generate a thumbnail from a video file using a hidden video element and canvas
  */
@@ -134,9 +145,7 @@ async function generateThumbnail(file: File): Promise<string> {
 
     // Wait for data to load
     video.onloadeddata = () => {
-      // Seek to 1s or 25% of duration, whichever is smaller, to avoid black frames at start
-      // BUT ensure we don"t seek past duration
-      video.currentTime = Math.min(1, video.duration * 0.25 || 0);
+      video.currentTime = getThumbnailTime(video.duration);
     };
 
     video.onseeked = () => {

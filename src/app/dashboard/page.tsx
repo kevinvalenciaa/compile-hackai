@@ -2,10 +2,10 @@ import { ProjectGrid } from "@/features/dashboard/ProjectGrid";
 import { NewProjectDialog } from "@/features/dashboard/NewProjectDialog";
 import { MOCK_PROJECTS, IS_MOCK_MODE } from "@/config/data";
 import { createClient } from "@/database/server";
-import type { Project } from "@/shared/types";
+import type { Project, ProjectListItem } from "@/shared/types";
 
 export default async function DashboardPage() {
-  let projects: Project[] = [];
+  let projects: ProjectListItem[] = [];
 
   if (IS_MOCK_MODE) {
     // Use mock data
@@ -20,12 +20,18 @@ export default async function DashboardPage() {
     if (user) {
       const { data, error } = await supabase
         .from('projects')
-        .select('*')
+        .select('*, clips(id)')
         .eq('user_id', user.id)
-        .order('updated_at', { ascending: false });
+        .order('updated_at', { ascending: false })
+        // Embed only the first clip that has a saved preview frame
+        .neq('clips.thumbnail_url', '')
+        .order('order_index', { referencedTable: 'clips' })
+        .limit(1, { referencedTable: 'clips' });
       
       if (!error && data) {
-        projects = data as Project[];
+        projects = (data as (Project & { clips: { id: string }[] })[]).map(
+          ({ clips, ...project }) => ({ ...project, previewClipId: clips[0]?.id })
+        );
       }
     }
   }

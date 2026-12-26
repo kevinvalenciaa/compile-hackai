@@ -22,6 +22,12 @@ export interface Project {
   updated_at: string
 }
 
+/** A project as listed on the dashboard */
+export interface ProjectListItem extends Project {
+  /** Clip whose preview frame represents the project */
+  previewClipId?: string
+}
+
 export type ProjectStatus = 'draft' | 'processing' | 'ready' | 'exported'
 
 export interface ProjectSettings {
