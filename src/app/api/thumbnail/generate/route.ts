@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
     // If projectId is provided, fetch project data
     let transcriptText = transcript
     let projectVideoUrl = videoUrl
-    let projectFrame = frameBase64
+    const projectFrame = frameBase64
 
     if (projectId) {
       console.log(`[Thumbnail API] Loading project ${projectId}...`)

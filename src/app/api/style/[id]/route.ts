@@ -67,7 +67,7 @@ export async function GET(
     }
 
     // Check ownership or public access
-    if ((profile as any).user_id !== user.id && !(profile as any).is_public) {
+    if (profile.user_id !== user.id && !profile.is_public) {
       return NextResponse.json(
         { error: 'Access denied' },
         { status: 403 }
@@ -136,7 +136,7 @@ export async function PUT(
       .eq('id', id)
       .single()
 
-    if (!existing || (existing as any).user_id !== user.id) {
+    if (!existing || existing.user_id !== user.id) {
       return NextResponse.json(
         { error: 'Access denied' },
         { status: 403 }
@@ -233,7 +233,7 @@ export async function DELETE(
       .eq('id', id)
       .single()
 
-    if (!existing || (existing as any).user_id !== user.id) {
+    if (!existing || existing.user_id !== user.id) {
       return NextResponse.json(
         { error: 'Access denied' },
         { status: 403 }

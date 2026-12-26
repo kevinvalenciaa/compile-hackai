@@ -241,7 +241,7 @@ export function MusicPanel() {
           {/* Error State */}
           {error && (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-              <p className="text-xs text-muted-foreground">Couldn't load sounds</p>
+              <p className="text-xs text-muted-foreground">Couldn&apos;t load sounds</p>
               <Button
                 variant="ghost"
                 size="sm"

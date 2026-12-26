@@ -46,9 +46,8 @@ function extractJsonFromResponse(text: string): { fontFamily?: string; confidenc
   }
 
   // Method 2: Remove markdown code blocks
-  let cleaned = text
-  if (cleaned.includes('```')) {
-    const jsonMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/)
+  if (text.includes('```')) {
+    const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/)
     if (jsonMatch) {
       try {
         return JSON.parse(jsonMatch[1].trim())

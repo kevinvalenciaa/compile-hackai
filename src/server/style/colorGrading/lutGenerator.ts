@@ -122,7 +122,7 @@ function getColorShift(
   const avgLuminance = (colorCast.avgColor.r + colorCast.avgColor.g + colorCast.avgColor.b) / 3
 
   // Calculate deviation from neutral gray - this is the actual color cast direction
-  let rDeviation = colorCast.avgColor.r - avgLuminance
+  const rDeviation = colorCast.avgColor.r - avgLuminance
   let gDeviation = colorCast.avgColor.g - avgLuminance
   let bDeviation = colorCast.avgColor.b - avgLuminance
 

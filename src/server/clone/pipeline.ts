@@ -65,7 +65,7 @@ function getCaptionBoundingBox(
   const captionWidth = frameWidth * 0.8
   const captionHeight = style.fontSize * 2
 
-  let x = (frameWidth - captionWidth) / 2
+  const x = (frameWidth - captionWidth) / 2
   let y: number
 
   switch (style.position) {

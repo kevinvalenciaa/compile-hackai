@@ -176,11 +176,11 @@ function runKMeans(
   }
 
   // Initialize centroids
-  let centroids = useKMeansPlusPlus
+  const centroids = useKMeansPlusPlus
     ? kMeansPlusPlusInit(pixels, k)
     : randomInit(pixels, k)
 
-  let assignments = new Int32Array(n)
+  const assignments = new Int32Array(n)
   let prevCentroids: RGB[] = []
 
   // Iterate until convergence or max iterations

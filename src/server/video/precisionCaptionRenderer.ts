@@ -936,7 +936,7 @@ export async function renderPrecisionCaptionsToFiles(
     let framesWithContent = 0
 
     // Pre-create transparent PNG buffer for frames without captions (much faster than rendering each)
-    const sharp = require('sharp')
+    const { default: sharp } = await import('sharp')
     const transparentPngBuffer = await sharp({
       create: {
         width: config.width,
