@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import type { Project } from "@/shared/types";
+import type { ProjectListItem } from "@/shared/types";
 import { createClient } from "@/database/client";
 import { Card, CardContent } from "@/shared/components/ui/card";
 import { Button } from "@/shared/components/ui/button";
@@ -12,12 +12,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
-import { MoreVertical, Trash2, Edit, Film } from "lucide-react";
+import { MoreVertical, Trash2, Edit } from "lucide-react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
+import { ProjectPreview } from "./ProjectPreview";
 
 interface ProjectCardProps {
-  project: Project;
+  project: ProjectListItem;
   onClick: () => void;
 }
 
@@ -54,10 +55,10 @@ export function ProjectCard({ project, onClick }: ProjectCardProps) {
 
   return (
     <Card
-      className="group relative overflow-hidden rounded-xl border border-border/40 bg-card/50 transition-all duration-300 hover:border-border hover:bg-card hover:shadow-sm"
+      className="group relative gap-0 overflow-hidden rounded-xl py-0 border border-border/40 bg-card/50 transition-all duration-300 hover:border-border hover:bg-card hover:shadow-sm"
       onClick={onClick}
     >
-      <div className="absolute top-3 right-3 z-20 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+      <div className="absolute top-3 right-3 z-20 rounded-md bg-background/70 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
         {isMounted ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
@@ -95,12 +96,10 @@ export function ProjectCard({ project, onClick }: ProjectCardProps) {
         )}
       </div>
 
+      <ProjectPreview clipId={project.previewClipId} />
+
       <CardContent className="p-6">
         <div className="flex flex-col gap-4">
-          <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-            <Film className="h-5 w-5 opacity-80" />
-          </div>
-
           <div className="space-y-1">
             <h3 className="font-medium text-foreground tracking-tight truncate pr-8">
               {project.name}

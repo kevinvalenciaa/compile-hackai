@@ -1,12 +1,12 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import type { Project } from '@/shared/types'
+import type { ProjectListItem } from '@/shared/types'
 import { ProjectCard } from './ProjectCard'
 import { Film } from 'lucide-react'
 
 interface ProjectGridProps {
-  projects: Project[]
+  projects: ProjectListItem[]
 }
 
 export function ProjectGrid({ projects }: ProjectGridProps) {
