@@ -1,25 +1,19 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { useAuthContext } from '@/providers/AuthProvider'
+import { STUDIO_URL } from '@/config/links'
 import { motion } from 'framer-motion'
 
-export function GetStartedButton() {
-  const { isAuthenticated, openModal } = useAuthContext()
-  const router = useRouter()
+const MotionLink = motion.create(Link)
 
-  const handleClick = () => {
-    if (isAuthenticated) {
-      router.push('/dashboard')
-    } else {
-      openModal('signup')
-    }
-  }
+export function GetStartedButton() {
+  const { isAuthenticated } = useAuthContext()
 
   return (
-    <motion.button
-      onClick={handleClick}
-      className="group relative inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-[14px] font-medium text-[#0a0a0b] overflow-hidden"
+    <MotionLink
+      href={isAuthenticated ? '/dashboard' : STUDIO_URL}
+      className="group relative cursor-default outline-offset-0 text-center inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-[14px] font-medium text-[#0a0a0b] overflow-hidden"
       whileHover={{ scale: 1.03 }}
       whileTap={{ scale: 0.97 }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
@@ -49,6 +43,6 @@ export function GetStartedButton() {
       >
         <path d="M5 12h14M12 5l7 7-7 7" />
       </motion.svg>
-    </motion.button>
+    </MotionLink>
   )
 }

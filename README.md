@@ -54,7 +54,7 @@ You need Node.js 20.9 or later, [FFmpeg](https://ffmpeg.org/download.html) on yo
 
 3. Create `.env.local` with the variables below.
 
-4. Start the app and open http://localhost:3000:
+4. Start the app and create an account at http://localhost:3000/signup:
 
    ```bash
    npm run dev

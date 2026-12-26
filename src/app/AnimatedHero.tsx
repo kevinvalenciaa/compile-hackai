@@ -1,6 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
+import { STUDIO_URL } from '@/config/links'
 import { GetStartedButton } from './GetStartedButton'
 
 export function AnimatedHero() {
@@ -60,7 +61,7 @@ export function AnimatedHero() {
       >
         <GetStartedButton />
         <motion.a
-          href="#features"
+          href={STUDIO_URL}
           className="group inline-flex items-center gap-1.5 text-[14px] text-white/50 transition-colors duration-300 hover:text-white"
           whileHover={{ x: 3 }}
           transition={{ duration: 0.2 }}
