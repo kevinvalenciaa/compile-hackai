@@ -259,7 +259,9 @@ function categorizeSilencePosition(relativeStartMs: number, clipDurationMs: numb
 }
 
 /**
- * Detect filler words in the transcript
+ * Detect filler words in the transcript.
+ * Each element is one word, so phrases such as "kind of" never match: cutting them
+ * would also break sentences like "a kind of tool".
  */
 function detectFillerWords(
   elements: EditorElement[],
@@ -270,13 +272,12 @@ function detectFillerWords(
   const wordElements = elements.filter((el) => el.type === 'word')
 
   for (const element of wordElements) {
-    const lowerText = element.text.toLowerCase().trim()
+    const word = normalizeWord(element.text)
 
-    // Check if it's a filler word
-    if (FILLER_WORDS.some((fw) => lowerText === fw || lowerText.includes(fw))) {
+    if (FILLER_WORDS.some((filler) => filler === word)) {
       fillerWordInfos.push({
         elementId: element.id,
-        word: element.text,
+        word,
         startMs: element.start_ms,
         endMs: element.end_ms,
         clipId: element.clipId,
@@ -287,6 +288,11 @@ function detectFillerWords(
   }
 
   return fillerWordInfos
+}
+
+/** Lower-cases a transcript word and drops the punctuation around it: "Um," becomes "um" */
+function normalizeWord(text: string): string {
+  return text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 }
 
 /**
