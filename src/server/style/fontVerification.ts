@@ -152,25 +152,6 @@ async function getBrowser(): Promise<Browser> {
   return browserInstance
 }
 
-/**
- * Reset browser launch state (useful for retrying after Chrome installation)
- */
-export function resetBrowserState(): void {
-  browserLaunchFailed = false
-  browserLaunchError = null
-  if (browserInstance) {
-    browserInstance.close().catch(() => {})
-    browserInstance = null
-  }
-}
-
-export async function closeFontVerificationBrowser(): Promise<void> {
-  if (browserInstance) {
-    await browserInstance.close()
-    browserInstance = null
-  }
-}
-
 // ============================================================================
 // PIXEL COMPARISON UTILITIES
 // ============================================================================

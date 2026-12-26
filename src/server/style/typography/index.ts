@@ -10,9 +10,9 @@
 export * from './fontIdentifier'
 export * from './animationExtractor'
 
-import { identifyFont, identifyFontWithConsensus, type FontIdentificationResult, getGoogleFontsUrl } from './fontIdentifier'
+import { identifyFont, identifyFontWithConsensus, type FontIdentificationResult } from './fontIdentifier'
 import { extractAnimationKeyframes, analyzeWordTiming, type DetectedAnimation } from './animationExtractor'
-import type { ExtendedCaptionStyle, CaptionAnimationType } from '@/shared/types/style'
+import type { ExtendedCaptionStyle } from '@/shared/types/style'
 
 /**
  * Complete typography analysis result
@@ -139,43 +139,5 @@ function createDefaultAnimation(): DetectedAnimation {
     cssAnimation: '',
     confidence: 0.5,
     description: 'Default pop animation',
-  }
-}
-
-/**
- * Get CSS animation string for use in components
- */
-export function getAnimationCSS(animation: DetectedAnimation): string {
-  const name = `caption-${animation.type}`
-  const duration = animation.duration
-  const easing = animation.easing
-
-  return `${name} ${duration}ms ${easing}`
-}
-
-/**
- * Enhance an existing caption style with typography analysis
- */
-export async function enhanceCaptionStyle(
-  baseStyle: Partial<ExtendedCaptionStyle>,
-  frames: Array<{ imageBase64: string; timestampMs: number }>
-): Promise<ExtendedCaptionStyle> {
-  // Analyze typography
-  const analysis = await analyzeTypography(frames, {
-    initialFontGuess: baseStyle.fontFamily,
-    includeAnimation: !baseStyle.animation || baseStyle.animation === 'none',
-    includeWordTiming: true,
-  })
-
-  // Merge with base style, keeping user overrides
-  return {
-    ...analysis.captionStyle,
-    ...baseStyle,
-    // Always update font if we got a better match
-    fontFamily: analysis.font.primaryMatch.confidence > 0.7
-      ? analysis.font.primaryMatch.family
-      : baseStyle.fontFamily || analysis.captionStyle.fontFamily,
-    // Only update animation if not set
-    animation: baseStyle.animation || analysis.animation.type,
   }
 }

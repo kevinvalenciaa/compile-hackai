@@ -266,25 +266,3 @@ export const TranscriptWord = memo(function TranscriptWord({
 export const WordSeparator = memo(function WordSeparator() {
   return <span className="select-none">{" "}</span>;
 });
-
-// Line break between clips (kept for compatibility, but SceneBlock is preferred)
-export const ClipBreak = memo(function ClipBreak({
-  clipIndex,
-  color,
-}: {
-  clipIndex: number;
-  color: string;
-}) {
-  return (
-    <div className="flex items-center gap-2 my-8 first:mt-0">
-      <div
-        className="w-1 h-4 rounded-full shrink-0"
-        style={{ backgroundColor: color }}
-      />
-      <span className="text-xs text-muted-foreground font-medium">
-        Scene {clipIndex + 1}
-      </span>
-      <div className="flex-1 h-px bg-border/50" />
-    </div>
-  );
-});

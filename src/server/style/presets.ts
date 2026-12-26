@@ -5,7 +5,6 @@
  * These are hand-crafted presets that can be applied instantly.
  */
 
-import { nanoid } from 'nanoid'
 import type { StyleProfile } from '@/shared/types/style'
 
 /**
@@ -122,13 +121,6 @@ export function getPreset(name: string): StyleProfile | null {
 }
 
 /**
- * Get all available preset names
- */
-export function getPresetNames(): string[] {
-  return Object.keys(STYLE_PRESETS)
-}
-
-/**
  * Get all presets as array
  */
 export function getAllPresets(): StyleProfile[] {
@@ -140,72 +132,4 @@ export function getAllPresets(): StyleProfile[] {
  */
 export function isPresetName(name: string): boolean {
   return getPreset(name) !== null
-}
-
-/**
- * Create a custom profile based on a preset with modifications
- */
-export function createFromPreset(
-  presetName: string,
-  userId: string,
-  customizations?: Partial<StyleProfile>
-): StyleProfile | null {
-  const preset = getPreset(presetName)
-
-  if (!preset) return null
-
-  return {
-    ...preset,
-    ...customizations,
-    id: nanoid(),
-    user_id: userId,
-    name: customizations?.name || `${preset.name} (Custom)`,
-    is_public: false,
-    use_count: 0,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  }
-}
-
-/**
- * Get preset description for UI display
- */
-export function getPresetDescription(name: string): string | null {
-  const preset = getPreset(name)
-  return preset?.description || null
-}
-
-/**
- * Get preset caption preview text
- * Returns a sample of how captions would look
- */
-export function getPresetCaptionPreview(name: string): {
-  text: string
-  style: React.CSSProperties
-} | null {
-  const preset = getPreset(name)
-
-  if (!preset) return null
-
-  const { caption_style } = preset
-
-  return {
-    text: 'PREVIEW TEXT',
-    style: {
-      fontFamily: caption_style.fontFamily,
-      fontSize: `${Math.min(caption_style.fontSize, 32)}px`,
-      fontWeight: typeof caption_style.fontWeight === 'number'
-        ? caption_style.fontWeight
-        : 700,
-      color: caption_style.color,
-      textTransform: caption_style.textTransform,
-      letterSpacing: `${caption_style.letterSpacing}px`,
-      textShadow: caption_style.shadow
-        ? `${caption_style.shadow.offsetX}px ${caption_style.shadow.offsetY}px ${caption_style.shadow.blur}px ${caption_style.shadow.color}`
-        : undefined,
-      WebkitTextStroke: caption_style.strokeWidth > 0
-        ? `${caption_style.strokeWidth}px ${caption_style.strokeColor}`
-        : undefined,
-    },
-  }
 }

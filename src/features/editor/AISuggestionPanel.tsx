@@ -14,7 +14,7 @@ import {
   Loader2,
   ChevronRight,
 } from "lucide-react";
-import type { InlineAnnotation, AISuggestionData, EditorElement } from "@/shared/types";
+import type { InlineAnnotation, EditorElement } from "@/shared/types";
 
 interface Suggestion {
   id: string;

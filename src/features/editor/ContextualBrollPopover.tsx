@@ -12,9 +12,6 @@ import {
   Search,
   RefreshCw,
   Loader2,
-  Film,
-  AlertCircle,
-  Check,
 } from "lucide-react";
 import {
   Popover,

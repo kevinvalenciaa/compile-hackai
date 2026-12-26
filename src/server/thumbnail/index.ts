@@ -7,8 +7,6 @@
 export {
   generateThumbnail,
   generateThumbnailFromVideo,
-  generateTitleFromTranscript,
   type ThumbnailConfig,
   type ThumbnailStyle,
-  type ThumbnailResult,
 } from './thumbnailGenerator'

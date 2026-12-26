@@ -17,7 +17,6 @@ import {
   StopCircle,
   Zap,
   Clock,
-  CheckCircle2,
   XCircle,
   Undo2,
   Play,

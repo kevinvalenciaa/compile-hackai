@@ -24,12 +24,10 @@
  * - Stroke: Exact width and color
  */
 
-import puppeteer, { Browser, Page } from 'puppeteer'
+import puppeteer, { Browser } from 'puppeteer'
 import type {
   ExtendedCaptionStyle,
-  TextShadow,
   CaptionAnimationType,
-  TextDecorationType
 } from '@/shared/types/style'
 
 // ============================================================================
@@ -135,17 +133,6 @@ export interface PrecisionCaptionSegment {
 }
 
 /**
- * Rendered frame output
- */
-export interface RenderedFrame {
-  timestampMs: number
-  pngBuffer: Buffer
-  width: number
-  height: number
-  hasContent: boolean  // Whether this frame has visible caption
-}
-
-/**
  * Renderer configuration
  */
 export interface PrecisionRendererConfig {
@@ -233,19 +220,6 @@ async function getBrowser(): Promise<Browser> {
 }
 
 /**
- * Reset browser state (useful after Chrome installation)
- */
-export function resetPrecisionRendererBrowser(): void {
-  browserLaunchFailed = false
-  browserLaunchError = null
-  if (browserInstance) {
-    browserInstance.close().catch(() => {})
-    browserInstance = null
-  }
-  browserRefCount = 0
-}
-
-/**
  * Release browser reference (closes when no refs remain)
  */
 async function releaseBrowser(): Promise<void> {
@@ -275,24 +249,6 @@ export async function forceCloseBrowser(): Promise<void> {
 
 // Type helper for precision sub-properties
 type PrecisionData = NonNullable<ExtendedCaptionStyle['precision']>
-
-/**
- * Generate CSS box-shadow from TextShadow with precision data
- */
-function generateShadowCSS(
-  shadow: TextShadow | null,
-  precisionShadow?: PrecisionData['shadow']
-): string {
-  // Priority: precision shadow > legacy shadow
-  if (precisionShadow) {
-    const { offsetXPixels, offsetYPixels, blurRadiusPixels, spreadPixels, color } = precisionShadow
-    const spread = spreadPixels || 0
-    return `${offsetXPixels}px ${offsetYPixels}px ${blurRadiusPixels}px ${spread}px ${color}`
-  }
-  
-  if (!shadow) return 'none'
-  return `${shadow.offsetX}px ${shadow.offsetY}px ${shadow.blur}px ${shadow.color}`
-}
 
 /**
  * Generate stroke text-shadow using 8-directional technique (matches preview exactly)
@@ -330,27 +286,6 @@ function generateStrokeTextShadow(
     `${sw}px ${-sw}px 0 ${color}`,
     `${-sw}px ${-sw}px 0 ${color}`,
   ]
-}
-
-/**
- * Estimate text width based on font size and character count
- * Uses average character width ratio for common fonts
- */
-function estimateTextWidth(text: string, fontSize: number, fontFamily: string): number {
-  // Average character width ratios for different font types
-  // Most sans-serif fonts: ~0.5-0.6 of font size per character
-  // Most serif fonts: ~0.45-0.55 of font size per character
-  // Condensed fonts: ~0.4 of font size per character
-  const condensedFonts = ['bebas', 'oswald', 'anton', 'impact', 'narrow', 'condensed']
-  const isCondensed = condensedFonts.some(f => fontFamily.toLowerCase().includes(f))
-  const charWidthRatio = isCondensed ? 0.45 : 0.55
-
-  // Account for spaces being narrower
-  const spaceCount = (text.match(/ /g) || []).length
-  const nonSpaceCount = text.length - spaceCount
-  const effectiveWidth = (nonSpaceCount * charWidthRatio + spaceCount * 0.25) * fontSize
-
-  return effectiveWidth
 }
 
 /**
@@ -670,7 +605,7 @@ function generatePrecisionHTML(
     }
 
     // If playhead is past all words but still in segment, show the last word
-    // MATCH PREVIEW: lines 693-698 in PixiPreview.tsx
+    // MATCH PREVIEW: same as Preview.tsx
     if (highlightedWordIndex === -1 && words.length > 0) {
       const lastWord = words[words.length - 1]
       if (timestampMs >= lastWord.startMs && timestampMs < segment.endMs) {
@@ -684,7 +619,6 @@ function generatePrecisionHTML(
   // Preview shows: currentIndex - 2 to currentIndex + 2 (5 words max)
   let captionContent: string
   if (hasWordTiming && highlightedWordIndex !== -1) {
-    // MATCH PREVIEW: Use sliding window like PixiPreview.tsx lines 702-706
     const CONTEXT_WORDS = 2
     const startIdx = Math.max(0, highlightedWordIndex - CONTEXT_WORDS)
     const endIdx = Math.min(words.length - 1, highlightedWordIndex + CONTEXT_WORDS)
@@ -912,127 +846,6 @@ export async function renderPrecisionFrame(
 }
 
 /**
- * Render all caption frames for video export with FULL precision
- * 
- * This is the main export function that generates PNG frames for every
- * frame of the video where captions are visible.
- */
-export async function renderPrecisionCaptionFrames(
-  segments: PrecisionCaptionSegment[],
-  config: PrecisionRendererConfig,
-  onProgress?: RenderProgressCallback
-): Promise<RenderedFrame[]> {
-  const frames: RenderedFrame[] = []
-  const frameIntervalMs = 1000 / config.fps
-  
-  if (segments.length === 0) {
-    return frames
-  }
-  
-  // Find total duration
-  const maxEndMs = Math.max(...segments.map(s => s.endMs))
-  const totalFrames = Math.ceil(maxEndMs / frameIntervalMs)
-  
-  onProgress?.(0, 'initializing', 'Starting precision caption renderer...')
-  
-  const browser = await getBrowser()
-  const page = await browser.newPage()
-  
-  try {
-    await page.setViewport({
-      width: config.width,
-      height: config.height,
-      deviceScaleFactor: config.deviceScaleFactor || 1,
-    })
-    
-    onProgress?.(0.05, 'initializing', 'Preloading fonts...')
-    
-    // Preload all fonts - MUST match Preview.tsx format exactly
-    const uniqueFonts = [...new Set(segments.map(s => s.style.fontFamily))]
-    for (const font of uniqueFonts) {
-      const fontURL = buildGoogleFontURL(font)
-      try {
-        await page.addStyleTag({ url: fontURL })
-      } catch (e) {
-        console.warn(`[PrecisionRenderer] Failed to preload font: ${font}`, e)
-      }
-    }
-    
-    await page.evaluate(async () => {
-      await document.fonts.ready
-    })
-    
-    onProgress?.(0.1, 'rendering', 'Rendering caption frames...')
-    
-    let lastHTML = ''
-    let renderedCount = 0
-    
-    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex++) {
-      const timestampMs = frameIndex * frameIntervalMs
-      
-      // Find caption active at this timestamp
-      const activeSegment = segments.find(
-        s => timestampMs >= s.startMs && timestampMs < s.endMs
-      )
-      
-      if (activeSegment) {
-        const html = generatePrecisionHTML(activeSegment, config, timestampMs)
-        
-        // Only re-render if content changed (significant optimization)
-        if (html !== lastHTML) {
-          await page.setContent(html, { waitUntil: 'domcontentloaded' })
-          await page.evaluate(async () => {
-            await document.fonts.ready
-          })
-          lastHTML = html
-        }
-        
-        const pngBuffer = await page.screenshot({
-          type: 'png',
-          omitBackground: true,
-          encoding: 'binary',
-        })
-        
-        frames.push({
-          timestampMs,
-          pngBuffer: pngBuffer as Buffer,
-          width: config.width,
-          height: config.height,
-          hasContent: true,
-        })
-        
-        renderedCount++
-      } else {
-        // No caption at this timestamp
-        frames.push({
-          timestampMs,
-          pngBuffer: Buffer.alloc(0),
-          width: config.width,
-          height: config.height,
-          hasContent: false,
-        })
-      }
-      
-      // Report progress
-      const progress = 0.1 + (0.85 * (frameIndex + 1) / totalFrames)
-      onProgress?.(
-        progress,
-        'rendering',
-        'Rendering captions...'
-      )
-    }
-    
-    onProgress?.(0.95, 'finalizing', 'Finalizing rendered frames...')
-    
-    return frames
-  } finally {
-    await page.close()
-    await releaseBrowser()
-    onProgress?.(1, 'finalizing', 'Caption rendering complete')
-  }
-}
-
-/**
  * Render caption frames to files on disk for FFmpeg processing
  * 
  * This function writes PNG frames to a directory that FFmpeg can read
@@ -1219,148 +1032,4 @@ export async function renderPrecisionCaptionsToFiles(
     await releaseBrowser()
     onProgress?.(1, 'finalizing', `Rendered ${metadata.framesWithContent} caption frames`)
   }
-}
-
-// ============================================================================
-// FFMPEG INTEGRATION
-// ============================================================================
-
-/**
- * Generate FFmpeg filter complex for overlaying rendered caption frames
- * 
- * This generates the filter_complex string needed to overlay the
- * rendered PNG frames onto the source video.
- */
-export function generateFFmpegOverlayFilter(
-  captionFramesDir: string,
-  fps: number,
-  metadataFile?: string
-): string {
-  // Pattern for image sequence input
-  const inputPattern = `${captionFramesDir}/caption_%06d.png`
-  
-  // Complex filter that:
-  // 1. Creates an image sequence input from the PNG files
-  // 2. Sets the framerate to match the video
-  // 3. Overlays on the main video with alpha blending
-  return `movie=${inputPattern}:loop=0,fps=${fps},format=rgba[captions];[0:v][captions]overlay=0:0:format=auto:shortest=1`
-}
-
-/**
- * Generate complete FFmpeg command for video export with precision captions
- */
-export function generateFFmpegExportCommand(
-  inputVideo: string,
-  captionFramesDir: string,
-  outputVideo: string,
-  fps: number,
-  options?: {
-    codec?: 'h264' | 'h265' | 'vp9'
-    quality?: number  // CRF value (lower = better, default 23)
-    preset?: 'ultrafast' | 'fast' | 'medium' | 'slow' | 'veryslow'
-  }
-): string[] {
-  const codec = options?.codec || 'h264'
-  const crf = options?.quality || 23
-  const preset = options?.preset || 'medium'
-  
-  const overlayFilter = generateFFmpegOverlayFilter(captionFramesDir, fps)
-  
-  const codecArgs: string[] = []
-  switch (codec) {
-    case 'h264':
-      codecArgs.push('-c:v', 'libx264', '-preset', preset, '-crf', String(crf))
-      break
-    case 'h265':
-      codecArgs.push('-c:v', 'libx265', '-preset', preset, '-crf', String(crf))
-      break
-    case 'vp9':
-      codecArgs.push('-c:v', 'libvpx-vp9', '-crf', String(crf), '-b:v', '0')
-      break
-  }
-  
-  return [
-    '-i', inputVideo,
-    '-filter_complex', overlayFilter,
-    ...codecArgs,
-    '-c:a', 'copy',  // Copy audio without re-encoding
-    '-y',  // Overwrite output
-    outputVideo,
-  ]
-}
-
-/**
- * Create a transparent PNG frame (for frames without captions)
- */
-export async function createTransparentFrame(width: number, height: number): Promise<Buffer> {
-  const browser = await getBrowser()
-  const page = await browser.newPage()
-  
-  try {
-    await page.setViewport({ width, height, deviceScaleFactor: 1 })
-    await page.setContent(`
-      <!DOCTYPE html>
-      <html><body style="background: transparent;"></body></html>
-    `)
-    
-    const pngBuffer = await page.screenshot({
-      type: 'png',
-      omitBackground: true,
-      encoding: 'binary',
-    })
-    
-    return pngBuffer as Buffer
-  } finally {
-    await page.close()
-    await releaseBrowser()
-  }
-}
-
-// ============================================================================
-// PREVIEW GENERATION
-// ============================================================================
-
-/**
- * Generate a preview image of the caption style
- */
-export async function renderStylePreview(
-  text: string,
-  style: ExtendedCaptionStyle,
-  width: number,
-  height: number,
-  options?: {
-    highlightWord?: number
-    words?: CaptionWord[]
-  }
-): Promise<Buffer> {
-  const segment: PrecisionCaptionSegment = {
-    text,
-    startMs: 0,
-    endMs: 1000,
-    style,
-    words: options?.words,
-  }
-  
-  const config: PrecisionRendererConfig = {
-    width,
-    height,
-    fps: 1,
-    qualityMode: 'quality',
-  }
-  
-  return renderPrecisionFrame(segment, config, options?.highlightWord !== undefined ? 500 : 0)
-}
-
-// ============================================================================
-// EXPORTS
-// ============================================================================
-
-export {
-  getBrowser,
-  releaseBrowser,
-  generatePrecisionHTML,
-  calculateFontSize,
-  calculatePosition,
-  generateShadowCSS,
-  generateStrokeTextShadow,
 }

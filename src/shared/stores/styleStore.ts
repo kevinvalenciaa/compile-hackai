@@ -6,7 +6,6 @@ import type {
   ExtendedCaptionStyle,
   ColorGradingProfile,
   TitleOverlayStyle,
-  DEFAULT_APPLICATION_OPTIONS,
 } from '@/shared/types/style'
 
 type PanelTab = 'library' | 'analyze' | 'preview'
@@ -46,7 +45,6 @@ interface StyleState {
   analysisFile: File | null
 
   // Clone mode state
-  isCloneMode: boolean
   cloneTargetAccuracy: number
   cloneEnableAutoTuning: boolean
   cloneQuickMode: boolean
@@ -64,16 +62,8 @@ interface StyleState {
   selectProfile: (id: string | null) => void
   hoverProfile: (id: string | null) => void
   getSelectedProfile: () => StyleProfile | null
-  setAnalysisVideoUrl: (url: string) => void
   setAnalysisFile: (file: File | null) => void
-  analyzeVideo: (videoUrl: string, name: string) => Promise<StyleProfile | null>
-  analyzeVideoFile: (file: File, name: string) => Promise<StyleProfile | null>
   // Clone mode actions
-  setCloneMode: (enabled: boolean) => void
-  setCloneTargetAccuracy: (accuracy: number) => void
-  setCloneEnableAutoTuning: (enabled: boolean) => void
-  setCloneQuickMode: (enabled: boolean) => void
-  cloneVideoStyle: (videoUrl: string, name: string) => Promise<StyleProfile | null>
   cloneVideoFile: (file: File, name: string) => Promise<StyleProfile | null>
   applyProfile: (profileId: string, projectId: string) => Promise<{
     success: boolean
@@ -85,12 +75,7 @@ interface StyleState {
     }
     segmentsCreated?: number
   } | false>
-  setApplicationOption: <K extends keyof StyleApplicationOptions>(
-    key: K,
-    value: StyleApplicationOptions[K]
-  ) => void
   deleteProfile: (id: string) => Promise<boolean>
-  reset: () => void
 }
 
 const defaultApplicationOptions: StyleApplicationOptions = {
@@ -116,7 +101,6 @@ export const useStyleStore = create<StyleState>((set, get) => ({
   analysisVideoUrl: '',
   analysisFile: null,
   // Clone mode initial state
-  isCloneMode: true,
   cloneTargetAccuracy: 0.98,
   cloneEnableAutoTuning: true,
   cloneQuickMode: false,
@@ -196,215 +180,11 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     return allProfiles.find((p) => p.id === selectedProfileId) || null
   },
 
-  setAnalysisVideoUrl: (url) => {
-    set({ analysisVideoUrl: url, analysisFile: null })
-  },
-
   setAnalysisFile: (file) => {
     set({ analysisFile: file, analysisVideoUrl: '' })
   },
 
-  analyzeVideo: async (videoUrl, name) => {
-    set({
-      isAnalyzing: true,
-      analysisProgress: {
-        stage: 'uploading',
-        progress: 0,
-        message: 'Starting analysis...',
-      },
-      error: null,
-    })
-
-    try {
-      const response = await fetch('/api/style/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ videoUrl, name }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to analyze video')
-      }
-
-      const data = await response.json()
-
-      if (data.success && data.profile) {
-        set((state) => ({
-          isAnalyzing: false,
-          analysisProgress: {
-            stage: 'complete',
-            progress: 100,
-            message: 'Style profile created!',
-          },
-          profiles: [data.profile, ...state.profiles],
-          selectedProfileId: data.profile.id,
-          activeTab: 'preview',
-        }))
-
-        return data.profile
-      } else {
-        throw new Error(data.error || 'Analysis failed')
-      }
-    } catch (error) {
-      set({
-        isAnalyzing: false,
-        analysisProgress: {
-          stage: 'error',
-          progress: 0,
-          message: error instanceof Error ? error.message : 'Analysis failed',
-        },
-        error: error instanceof Error ? error.message : 'Failed to analyze video',
-      })
-      return null
-    }
-  },
-
-  analyzeVideoFile: async (file, name) => {
-    set({
-      isAnalyzing: true,
-      analysisProgress: {
-        stage: 'uploading',
-        progress: 0,
-        message: 'Uploading video...',
-      },
-      error: null,
-    })
-
-    try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('name', name)
-
-      const response = await fetch('/api/style/analyze/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to analyze video')
-      }
-
-      const data = await response.json()
-
-      if (data.success && data.profile) {
-        set((state) => ({
-          isAnalyzing: false,
-          analysisProgress: {
-            stage: 'complete',
-            progress: 100,
-            message: 'Style profile created!',
-          },
-          profiles: [data.profile, ...state.profiles],
-          selectedProfileId: data.profile.id,
-          activeTab: 'preview',
-          analysisFile: null,
-        }))
-
-        return data.profile
-      } else {
-        throw new Error(data.error || 'Analysis failed')
-      }
-    } catch (error) {
-      set({
-        isAnalyzing: false,
-        analysisProgress: {
-          stage: 'error',
-          progress: 0,
-          message: error instanceof Error ? error.message : 'Analysis failed',
-        },
-        error: error instanceof Error ? error.message : 'Failed to analyze video',
-      })
-      return null
-    }
-  },
-
   // Clone mode actions
-  setCloneMode: (enabled) => {
-    set({ isCloneMode: enabled })
-  },
-
-  setCloneTargetAccuracy: (accuracy) => {
-    set({ cloneTargetAccuracy: Math.max(0.9, Math.min(1.0, accuracy)) })
-  },
-
-  setCloneEnableAutoTuning: (enabled) => {
-    set({ cloneEnableAutoTuning: enabled })
-  },
-
-  setCloneQuickMode: (enabled) => {
-    set({ cloneQuickMode: enabled })
-  },
-
-  cloneVideoStyle: async (videoUrl, name) => {
-    const { cloneTargetAccuracy, cloneEnableAutoTuning, cloneQuickMode } = get()
-
-    set({
-      isAnalyzing: true,
-      analysisProgress: {
-        stage: 'uploading',
-        progress: 0,
-        message: 'Starting pixel-perfect clone...',
-      },
-      error: null,
-      lastCloneValidationReport: null,
-    })
-
-    try {
-      const response = await fetch('/api/style/clone', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          videoUrl,
-          name,
-          targetAccuracy: cloneTargetAccuracy,
-          enableAutoTuning: cloneEnableAutoTuning,
-          quick: cloneQuickMode,
-        }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to clone video style')
-      }
-
-      const data = await response.json()
-
-      if (data.success && data.profile) {
-        const validationReport = data.validationReport as CloneValidationReport
-
-        set((state) => ({
-          isAnalyzing: false,
-          analysisProgress: {
-            stage: 'complete',
-            progress: 100,
-            message: `Clone complete! SSIM: ${(validationReport.averageSSIM * 100).toFixed(1)}%`,
-          },
-          profiles: [data.profile, ...state.profiles],
-          selectedProfileId: data.profile.id,
-          activeTab: 'preview',
-          lastCloneValidationReport: validationReport,
-        }))
-
-        return data.profile
-      } else {
-        throw new Error(data.error || 'Clone failed')
-      }
-    } catch (error) {
-      set({
-        isAnalyzing: false,
-        analysisProgress: {
-          stage: 'error',
-          progress: 0,
-          message: error instanceof Error ? error.message : 'Clone failed',
-        },
-        error: error instanceof Error ? error.message : 'Failed to clone video style',
-      })
-      return null
-    }
-  },
-
   cloneVideoFile: async (file, name) => {
     const { cloneTargetAccuracy, cloneEnableAutoTuning, cloneQuickMode } = get()
 
@@ -566,15 +346,6 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     }
   },
 
-  setApplicationOption: (key, value) => {
-    set((state) => ({
-      applicationOptions: {
-        ...state.applicationOptions,
-        [key]: value,
-      },
-    }))
-  },
-
   deleteProfile: async (id) => {
     set({ error: null })
 
@@ -601,30 +372,6 @@ export const useStyleStore = create<StyleState>((set, get) => ({
       })
       return false
     }
-  },
-
-  reset: () => {
-    set({
-      isPanelOpen: false,
-      activeTab: 'library',
-      profiles: [],
-      presets: [],
-      selectedProfileId: null,
-      hoveredProfileId: null,
-      isLoading: false,
-      error: null,
-      isAnalyzing: false,
-      analysisProgress: null,
-      analysisVideoUrl: '',
-      analysisFile: null,
-      isCloneMode: true,
-      cloneTargetAccuracy: 0.98,
-      cloneEnableAutoTuning: true,
-      cloneQuickMode: false,
-      lastCloneValidationReport: null,
-      isApplying: false,
-      applicationOptions: defaultApplicationOptions,
-    })
   },
 }))
 

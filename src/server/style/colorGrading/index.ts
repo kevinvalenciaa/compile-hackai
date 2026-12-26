@@ -18,9 +18,7 @@ import type {
   ColorGradingProfile,
   EnhancedColorGradingProfile,
   FrameHistogram,
-  ToneCurve,
   ZoneAnalysis,
-  SkinToneRange,
 } from '@/shared/types/style'
 
 // Re-export utilities
@@ -45,13 +43,11 @@ import {
 
 import {
   extractAllToneCurves,
-  aggregateToneCurves,
   analyzeCurveCharacteristics,
   createIdentityCurve,
 } from './toneCurveExtractor'
 
 import {
-  generateCubeLUT,
   generateCubeLUTBase64,
   type LUTGeneratorOptions,
 } from './lutGenerator'

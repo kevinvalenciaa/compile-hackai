@@ -329,11 +329,6 @@ export const TEXT_TRANSFORM_OPTIONS = [
   { value: 'lowercase', label: 'lowercase' },
 ]
 
-// Helper to get preset by ID
-export function getPresetById(id: string, customPresets: CaptionPreset[] = []): CaptionPreset | undefined {
-  return SYSTEM_CAPTION_PRESETS.find(p => p.id === id) || customPresets.find(p => p.id === id)
-}
-
 // Helper to get preset by name
 export function getPresetByName(name: string, customPresets: CaptionPreset[] = []): CaptionPreset | undefined {
   const lowerName = name.toLowerCase()

@@ -379,17 +379,3 @@ export type ToolName =
   | 'undo_redo'
   | 'ask_clarification'
   | 'move_playhead'
-
-export const TOOL_NAMES: ToolName[] = [
-  'delete_content',
-  'restore_content',
-  'trim_clip',
-  'split_clip',
-  'add_broll',
-  'add_caption_style',
-  'add_transition',
-  'reorder_clips',
-  'undo_redo',
-  'ask_clarification',
-  'move_playhead',
-]

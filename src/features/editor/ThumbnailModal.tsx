@@ -2,8 +2,6 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { useEditorStore } from '@/shared/stores/editorStore'
-import { IS_MOCK_MODE } from '@/config/data'
-import { createClient } from '@/database/client'
 import { Button } from '@/shared/components/ui/button'
 import {
   Dialog,

@@ -3,7 +3,7 @@
  * Types for the natural language video editing system
  */
 
-import type { Segment, EditAction, TransitionType } from './index'
+import type { EditAction, TransitionType } from './index'
 
 // ============================================================================
 // Video Context Types
@@ -142,15 +142,6 @@ export interface TrimClipInput {
   amountSeconds: number
 }
 
-export interface SplitClipInput {
-  clipReference: string
-  splitAt: {
-    timeMs?: number
-    phrase?: string
-    position?: 'before' | 'after' // relative to phrase
-  }
-}
-
 export interface AddBrollInput {
   searchQuery: string
   startPhrase?: string // Insert after this phrase
@@ -176,21 +167,6 @@ export interface AddTransitionInput {
   durationMs?: number
 }
 
-export interface ReorderClipsInput {
-  clipReference: string
-  newPosition: string // "first", "last", "after clip 2", etc.
-}
-
-export interface UndoRedoInput {
-  action: 'undo' | 'redo'
-  count?: number
-}
-
-export interface AskClarificationInput {
-  question: string
-  options?: string[]
-}
-
 export interface MovePlayheadInput {
   position: {
     timeMs?: number
@@ -198,20 +174,6 @@ export interface MovePlayheadInput {
     relative?: 'start' | 'end' | string // e.g., "current + 5s"
   }
 }
-
-// Union of all tool inputs
-export type ToolInput =
-  | { tool: 'delete_content'; input: DeleteContentInput }
-  | { tool: 'restore_content'; input: RestoreContentInput }
-  | { tool: 'trim_clip'; input: TrimClipInput }
-  | { tool: 'split_clip'; input: SplitClipInput }
-  | { tool: 'add_broll'; input: AddBrollInput }
-  | { tool: 'add_caption_style'; input: AddCaptionStyleInput }
-  | { tool: 'add_transition'; input: AddTransitionInput }
-  | { tool: 'reorder_clips'; input: ReorderClipsInput }
-  | { tool: 'undo_redo'; input: UndoRedoInput }
-  | { tool: 'ask_clarification'; input: AskClarificationInput }
-  | { tool: 'move_playhead'; input: MovePlayheadInput }
 
 // ============================================================================
 // Action Types (resolved intents ready for execution)
@@ -267,34 +229,6 @@ export interface ActionResult {
 }
 
 // ============================================================================
-// API Response Types
-// ============================================================================
-
-export interface ChatResponse {
-  type: 'text' | 'tool_call' | 'clarification' | 'error'
-  // For text responses
-  content?: string
-  // For tool calls
-  toolName?: string
-  toolInput?: Record<string, unknown>
-  toolUseId?: string
-  explanation?: string
-  // For clarification
-  question?: string
-  options?: string[]
-  // For errors
-  error?: string
-}
-
-export interface ToolCallResponse {
-  type: 'tool_call'
-  toolName: string
-  toolInput: Record<string, unknown>
-  toolUseId: string
-  explanation?: string
-}
-
-// ============================================================================
 // UI State Types
 // ============================================================================
 
@@ -331,11 +265,6 @@ export const FILLER_WORDS = [
   'kind of',
   'sort of',
 ] as const
-
-export type FillerWord = (typeof FILLER_WORDS)[number]
-
-// Silence detection threshold in milliseconds
-export const SILENCE_THRESHOLD_MS = 300
 
 // Position thresholds for categorizing silence
 export const BEGINNING_THRESHOLD = 0.1 // First 10% of clip

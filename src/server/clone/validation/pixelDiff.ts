@@ -13,7 +13,6 @@ const sharp = require('sharp')
 import type {
   PixelComparisonResult,
   ComparisonOptions,
-  RGB,
   LAB,
 } from '../types'
 import { DEFAULT_COMPARISON_OPTIONS } from '../types'
@@ -541,33 +540,3 @@ async function generateDiffImage(
 
   return `data:image/png;base64,${diffBuffer.toString('base64')}`
 }
-
-/**
- * Quick SSIM check - faster but less accurate
- * Useful for initial screening before full comparison
- */
-export async function quickSSIMCheck(
-  referenceImageBase64: string,
-  renderedImageBase64: string
-): Promise<number> {
-  const result = await compareFrames(referenceImageBase64, renderedImageBase64, {
-    generateDiffImage: false,
-  })
-  return result.ssim
-}
-
-/**
- * Calculate average Delta E between two images
- */
-export async function calculateAverageDeltaE(
-  referenceImageBase64: string,
-  renderedImageBase64: string
-): Promise<number> {
-  const result = await compareFrames(referenceImageBase64, renderedImageBase64, {
-    generateDiffImage: false,
-  })
-  return result.colorDeltaE
-}
-
-// Re-export default options
-export { DEFAULT_COMPARISON_OPTIONS } from '../types'

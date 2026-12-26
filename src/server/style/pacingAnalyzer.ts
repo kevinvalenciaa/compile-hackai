@@ -218,23 +218,6 @@ export async function analyzePacing(
 }
 
 /**
- * Classify pacing style based on metrics
- */
-export function classifyPacingStyle(profile: PacingProfile): string {
-  const { cutsPerMinute, averageCutLengthMs } = profile
-
-  if (cutsPerMinute >= 40 || averageCutLengthMs <= 1500) {
-    return 'high-energy'  // Fast paced, TikTok-style
-  } else if (cutsPerMinute >= 20 || averageCutLengthMs <= 3000) {
-    return 'dynamic'      // Medium-fast, YouTube-style
-  } else if (cutsPerMinute >= 10 || averageCutLengthMs <= 6000) {
-    return 'moderate'     // Standard documentary style
-  } else {
-    return 'slow'         // Cinematic, contemplative
-  }
-}
-
-/**
  * Estimate optimal frame extraction count for cut detection
  * More frames = better detection but slower processing
  *
@@ -254,30 +237,4 @@ export function estimateFrameCountForCutDetection(
   const frameCount = Math.max(10, Math.min(100, Math.ceil(estimatedCuts * 2)))
 
   return frameCount
-}
-
-/**
- * Analyze pacing with adaptive frame extraction
- * Extracts more frames if needed for accurate cut detection
- */
-export async function analyzePacingAdaptive(
-  extractFramesFn: (count: number) => Promise<ExtractedFrame[]>,
-  videoDurationMs: number
-): Promise<PacingProfile> {
-  // Start with a moderate number of frames
-  let frameCount = estimateFrameCountForCutDetection(videoDurationMs, 30)
-  let frames = await extractFramesFn(frameCount)
-
-  // First pass analysis
-  let profile = await analyzePacing(frames, videoDurationMs)
-
-  // If we detected many cuts, the video might be fast-paced
-  // Extract more frames for better accuracy
-  if (profile.cutsPerMinute > 40 && frameCount < 60) {
-    frameCount = Math.min(100, frameCount * 2)
-    frames = await extractFramesFn(frameCount)
-    profile = await analyzePacing(frames, videoDurationMs)
-  }
-
-  return profile
 }

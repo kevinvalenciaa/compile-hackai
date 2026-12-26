@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -8,13 +8,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/shared/components/ui/popover";
-import type { ExtendedCaptionStyle } from "@/shared/types/style";
 import type { CaptionPreset } from "@/shared/types";
 import {
   SYSTEM_CAPTION_PRESETS,
-  DEFAULT_CAPTION_STYLE,
 } from "./captionPresets";
-import { Check, Settings2, Palette } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { createCaptionSegment } from "@/shared/stores/brollStore";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { toast } from "sonner";

@@ -30,10 +30,9 @@ import { spawn } from 'child_process'
 import path from 'path'
 import fs from 'fs/promises'
 import os from 'os'
-import type { ExtendedCaptionStyle, EnhancedColorGradingProfile, ColorGradingProfile } from '@/shared/types/style'
+import type { ExtendedCaptionStyle, EnhancedColorGradingProfile } from '@/shared/types/style'
 import {
   renderPrecisionCaptionsToFiles,
-  generateFFmpegExportCommand,
   forceCloseBrowser,
   type PrecisionCaptionSegment,
   type PrecisionRendererConfig,
@@ -2311,32 +2310,6 @@ export async function exportVideoPrecision(
 // ============================================================================
 // UTILITY FUNCTIONS
 // ============================================================================
-
-/**
- * Estimate export time based on video duration and settings
- */
-export function estimateExportTime(
-  durationMs: number,
-  fps: number,
-  preset: string = 'medium'
-): number {
-  const totalFrames = Math.ceil(durationMs / (1000 / fps))
-  
-  // Rough estimates based on typical performance
-  const renderTimePerFrame = 50  // ms per frame for headless rendering
-  const encodeMultiplier = {
-    ultrafast: 0.5,
-    fast: 1,
-    medium: 2,
-    slow: 4,
-    veryslow: 8,
-  }[preset] || 2
-  
-  const renderTime = totalFrames * renderTimePerFrame
-  const encodeTime = durationMs * encodeMultiplier
-  
-  return Math.ceil((renderTime + encodeTime) / 1000)  // seconds
-}
 
 /**
  * Validate export options

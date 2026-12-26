@@ -1,15 +1,6 @@
 import type { ExtendedCaptionStyle } from './style'
 
 // Database types
-export interface Profile {
-  id: string
-  email: string | null
-  full_name: string | null
-  avatar_url: string | null
-  created_at: string
-  updated_at: string
-}
-
 export interface Project {
   id: string
   user_id: string
@@ -203,19 +194,7 @@ export const TRANSITION_PRESETS: TransitionInfo[] = [
   { type: 'swipeUp', label: 'Swipe Up', description: 'Slide up', category: 'creative', defaultDuration: 400 },
 ]
 
-export interface AgentLog {
-  id: string
-  project_id: string
-  agent_type: AgentType
-  input: Record<string, unknown>
-  output: Record<string, unknown> | null
-  status: AgentStatus
-  created_at: string
-}
-
 export type AgentType = 'caption' | 'broll' | 'thumbnail' | 'transition' | 'style'
-
-export type AgentStatus = 'pending' | 'processing' | 'completed' | 'failed'
 
 // Editor types
 export interface EditorWord {
@@ -250,55 +229,6 @@ export interface EffectiveTimeRange {
   clipId: string
   startMs: number
   endMs: number
-}
-
-export interface EditorClip {
-  clip: Clip
-  transcript: Transcript | null
-  words: EditorWord[]
-  color: string
-}
-
-export interface TimeRange {
-  start_ms: number
-  end_ms: number
-}
-
-export interface AgentCommand {
-  type: AgentType
-  params: Record<string, string>
-  selection?: TimeRange
-  text?: string
-}
-
-// Export types
-export interface ExportOptions {
-  quality: 'draft' | 'standard' | 'high'
-  resolution: '720p' | '1080p'
-  format: 'mp4' | 'webm'
-  includeCaptions: boolean
-  captionStyle?: CaptionStyle
-}
-
-export interface ExportProgress {
-  stage: 'preparing' | 'processing' | 'encoding' | 'finalizing'
-  progress: number // 0-100
-  message: string
-}
-
-// API response types
-export interface ApiResponse<T> {
-  data?: T
-  error?: string
-}
-
-export interface UploadResponse {
-  clip: Clip
-  transcriptionJobId: string
-}
-
-export interface TranscriptionResponse {
-  transcript: Transcript
 }
 
 // Inline Annotation types (for transcript-driven editing)

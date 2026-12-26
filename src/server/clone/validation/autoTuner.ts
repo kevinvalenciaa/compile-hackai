@@ -493,22 +493,3 @@ export async function autoTuneStyle(
     durationMs: Date.now() - startTime,
   }
 }
-
-/**
- * Quick tune - only adjusts the most impactful parameters
- * Faster but may not achieve optimal results
- */
-export async function quickTuneStyle(
-  referenceFrame: ReferenceFrame,
-  initialStyle: ExtendedCaptionStyle,
-  targetSSIM: number = 0.95
-): Promise<TuningResult> {
-  return autoTuneStyle([referenceFrame], initialStyle, {
-    targetSSIM,
-    maxIterations: 5,
-    tunableParameters: ['fontSize', 'positionX', 'positionY'],
-  })
-}
-
-// Re-export types
-export { DEFAULT_TUNING_CONFIG } from '../types'

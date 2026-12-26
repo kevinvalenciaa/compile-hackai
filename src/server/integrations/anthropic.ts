@@ -189,16 +189,3 @@ export async function createMessageWithRetry(
 
   return requestQueue as Promise<Anthropic.Message>
 }
-
-/**
- * Get the singleton Anthropic client for direct access
- * Note: Prefer using createMessageWithRetry for automatic retry handling
- */
-export function getAnthropicClient(): Anthropic {
-  return getClient()
-}
-
-/**
- * Re-export the Anthropic type for convenience
- */
-export type { Anthropic }

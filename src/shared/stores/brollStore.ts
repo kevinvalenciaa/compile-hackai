@@ -34,7 +34,6 @@ export interface InsertPosition {
 
 interface BrollState {
   // Panel state
-  isPanelOpen: boolean
   searchQuery: string
 
   // Videos
@@ -46,73 +45,20 @@ interface BrollState {
   page: number
   hasMore: boolean
 
-  // Selection
-  selectedVideoId: number | null
-  hoveredVideoId: number | null
-
-  // Insert context
-  insertPosition: InsertPosition | null
-
   // Actions
-  openPanel: (query: string, insertPosition: InsertPosition) => void
-  closePanel: () => void
-  setSearchQuery: (query: string) => void
   fetchVideos: (query?: string, reset?: boolean) => Promise<void>
-  loadMore: () => Promise<void>
-  selectVideo: (id: number | null) => void
-  hoverVideo: (id: number | null) => void
-  getSelectedVideo: () => BrollVideo | null
-  reset: () => void
 }
 
 export const useBrollStore = create<BrollState>((set, get) => ({
   // Initial state
-  isPanelOpen: false,
   searchQuery: '',
   videos: [],
   isLoading: false,
   error: null,
   page: 1,
   hasMore: true,
-  selectedVideoId: null,
-  hoveredVideoId: null,
-  insertPosition: null,
 
   // Actions
-  openPanel: (query, insertPosition) => {
-    set({
-      isPanelOpen: true,
-      searchQuery: query,
-      insertPosition,
-      videos: [],
-      page: 1,
-      hasMore: true,
-      selectedVideoId: null,
-      error: null,
-    })
-
-    // Auto-fetch videos when panel opens
-    get().fetchVideos(query, true)
-  },
-
-  closePanel: () => {
-    set({
-      isPanelOpen: false,
-      searchQuery: '',
-      videos: [],
-      selectedVideoId: null,
-      hoveredVideoId: null,
-      insertPosition: null,
-      error: null,
-      page: 1,
-      hasMore: true,
-    })
-  },
-
-  setSearchQuery: (query) => {
-    set({ searchQuery: query })
-  },
-
   fetchVideos: async (query?: string, reset = false) => {
     const { searchQuery, page } = get()
     const searchTerm = query || searchQuery
@@ -157,43 +103,6 @@ export const useBrollStore = create<BrollState>((set, get) => ({
         isLoading: false,
       })
     }
-  },
-
-  loadMore: async () => {
-    const { hasMore, isLoading, page } = get()
-
-    if (!hasMore || isLoading) return
-
-    set({ page: page + 1 })
-    await get().fetchVideos()
-  },
-
-  selectVideo: (id) => {
-    set({ selectedVideoId: id })
-  },
-
-  hoverVideo: (id) => {
-    set({ hoveredVideoId: id })
-  },
-
-  getSelectedVideo: () => {
-    const { videos, selectedVideoId } = get()
-    return videos.find((v) => v.id === selectedVideoId) || null
-  },
-
-  reset: () => {
-    set({
-      isPanelOpen: false,
-      searchQuery: '',
-      videos: [],
-      isLoading: false,
-      error: null,
-      page: 1,
-      hasMore: true,
-      selectedVideoId: null,
-      hoveredVideoId: null,
-      insertPosition: null,
-    })
   },
 }))
 

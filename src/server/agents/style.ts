@@ -195,8 +195,7 @@ export async function styleAgent(
         return {
           success: true,
           action: 'analyze_video',
-          // Return the URL to be analyzed
-          // The actual analysis happens through the /api/style/analyze endpoint
+          // The actual analysis happens in the Clone tab, through /api/style/clone/upload/stream
         }
       }
 
@@ -235,29 +234,4 @@ export async function styleAgent(
       error: error instanceof Error ? error.message : 'Style agent failed',
     }
   }
-}
-
-/**
- * Get available preset styles for UI display
- */
-export function getAvailableStyles(): Array<{
-  name: string
-  description: string
-  preview: {
-    color: string
-    fontWeight: number
-    textTransform: string
-  }
-}> {
-  return getAllPresets().map(preset => ({
-    name: preset.name,
-    description: preset.description || '',
-    preview: {
-      color: preset.caption_style.color,
-      fontWeight: typeof preset.caption_style.fontWeight === 'number'
-        ? preset.caption_style.fontWeight
-        : 700,
-      textTransform: preset.caption_style.textTransform,
-    },
-  }))
 }

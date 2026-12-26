@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Project, Clip, Segment, Transcript, EditorWord, EditorElement, EffectiveTimeRange, CaptionStyle, InlineAnnotation, EditAction, CaptionPreset, ClipTransition, TransitionAnnotationData } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 import { DEFAULT_EXTENDED_CAPTION_STYLE } from '@/shared/types/style'
-import { SYSTEM_CAPTION_PRESETS, generatePresetId } from '@/features/editor/captionPresets'
+import { generatePresetId } from '@/features/editor/captionPresets'
 
 // Clip colors for visual distinction
 const CLIP_COLORS = [
@@ -179,8 +179,6 @@ interface EditorState {
   // UI state
   isInitialized: boolean
   isVideoReady: boolean
-  activeTab: 'script' | 'timeline' | 'preview'
-  selectedClipId: string | null
   selectedSegmentId: string | null
   playheadPosition: number
   isPlaying: boolean
@@ -239,14 +237,11 @@ interface EditorState {
     clips: (Clip & { transcript: Transcript | null })[],
     segments: Segment[]
   ) => void
-  setActiveTab: (tab: 'script' | 'timeline' | 'preview') => void
-  setSelectedClipId: (id: string | null) => void
   setSelectedSegmentId: (id: string | null) => void
   setPlayheadPosition: (ms: number) => void
   setIsPlaying: (playing: boolean) => void
   setIsSaving: (saving: boolean) => void
   setVideoReady: (ready: boolean) => void
-  setEditedTranscript: (text: string) => void
 
   // Clip actions
   addClip: (clip: Clip, transcript: Transcript | null, localUrl?: string) => void
@@ -262,13 +257,10 @@ interface EditorState {
 
   // Caption actions
   setCaptionsEnabled: (enabled: boolean) => void
-  setCaptionStyle: (style: Partial<CaptionStyle>) => void
   
   // Extended caption actions (for Caption Customization System)
   setGlobalCaptionStyle: (style: ExtendedCaptionStyle) => void
   saveCustomPreset: (name: string, style: ExtendedCaptionStyle) => void
-  deleteCustomPreset: (id: string) => void
-  getStyleForAnnotation: (annotationId: string) => ExtendedCaptionStyle | null
   openCaptionSettings: () => void
   closeCaptionSettings: () => void
   openThumbnailModal: () => void
@@ -282,16 +274,13 @@ interface EditorState {
   // Annotation actions
   addAnnotation: (annotation: InlineAnnotation) => void
   removeAnnotation: (annotationId: string) => void
-  updateAnnotation: (annotationId: string, updates: Partial<InlineAnnotation>) => void
 
   // Edit history actions (undo/redo)
   pushEditAction: (action: EditAction) => void
   undo: () => void
   redo: () => void
-  clearHistory: () => void
 
   // Segment actions (for style application)
-  setSegments: (segments: Segment[]) => void
   refreshSegments: (projectId: string) => Promise<void>
 
   // Timeline selection actions
@@ -332,15 +321,12 @@ interface EditorState {
 
   // Utility
   getClipAtTime: (ms: number) => EditorClipWithTranscript | null
-  getWordAtTime: (ms: number) => EditorWord | null
   getElementAtTime: (ms: number) => EditorElement | null
-  getElementsInRange: (startMs: number, endMs: number) => EditorElement[]
   getEffectiveTimeRanges: () => EffectiveTimeRange[]
   getTotalDuration: () => number
   getEditedDuration: () => number
   getEditedTimeFromRaw: (rawMs: number) => number
   getRawTimeFromEdited: (editedMs: number) => number
-  getBrollSegmentAt: (ms: number) => Segment | null
   getClipOffset: (clipIndex: number) => number
 
   // Music segment helpers
@@ -372,8 +358,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   deletedClipIds: [],
   isInitialized: false,
   isVideoReady: false,
-  activeTab: 'script',
-  selectedClipId: null,
   selectedSegmentId: null,
   playheadPosition: 0,
   isPlaying: false,
@@ -516,14 +500,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })
   },
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
-  setSelectedClipId: (id) => set({ selectedClipId: id }),
   setSelectedSegmentId: (id) => set({ selectedSegmentId: id }),
   setPlayheadPosition: (ms) => set({ playheadPosition: ms }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
   setIsSaving: (saving) => set({ isSaving: saving }),
   setVideoReady: (ready) => set({ isVideoReady: ready }),
-  setEditedTranscript: (text) => set({ editedTranscript: text }),
 
   addClip: (clip, transcript, localUrl) => {
     const { clips, elements: existingElements } = get()
@@ -842,10 +823,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ segments: segments.filter(s => s.id !== segmentId) })
   },
 
-  setSegments: (segments) => {
-    set({ segments: segments.sort((a, b) => a.order_index - b.order_index) })
-  },
-
   refreshSegments: async (projectId) => {
     try {
       const response = await fetch(`/api/projects/${projectId}/segments`)
@@ -864,11 +841,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   setCaptionsEnabled: (enabled) => set({ captionsEnabled: enabled }),
 
-  setCaptionStyle: (style) => {
-    const { captionStyle } = get()
-    set({ captionStyle: { ...captionStyle, ...style } })
-  },
-  
   // Extended caption actions
   setGlobalCaptionStyle: (style) => set({ globalCaptionStyle: style }),
   
@@ -883,20 +855,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ customCaptionPresets: [...customCaptionPresets, newPreset] })
   },
   
-  deleteCustomPreset: (id) => {
-    const { customCaptionPresets } = get()
-    set({ customCaptionPresets: customCaptionPresets.filter(p => p.id !== id) })
-  },
-  
-  getStyleForAnnotation: (annotationId) => {
-    const { annotations } = get()
-    const annotation = annotations.find(a => a.id === annotationId)
-    if (annotation && annotation.type === 'caption_style' && annotation.data.type === 'caption_style') {
-      return annotation.data.style as ExtendedCaptionStyle
-    }
-    return null
-  },
-
   openCaptionSettings: () => set({ showCaptionSettings: true }),
   closeCaptionSettings: () => set({ showCaptionSettings: false }),
   openThumbnailModal: () => set({ showThumbnailModal: true }),
@@ -1102,15 +1060,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })
   },
 
-  updateAnnotation: (annotationId, updates) => {
-    const { annotations } = get()
-    set({
-      annotations: annotations.map(a =>
-        a.id === annotationId ? { ...a, ...updates } : a
-      ),
-    })
-  },
-
   // Edit history actions
   pushEditAction: (action) => {
     const { editHistory, historyIndex } = get()
@@ -1246,10 +1195,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     set({ historyIndex: nextIndex === editHistory.length - 1 ? -1 : nextIndex })
-  },
-
-  clearHistory: () => {
-    set({ editHistory: [], historyIndex: -1 })
   },
 
   // Timeline selection actions
@@ -1574,24 +1519,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return null
   },
 
-  getWordAtTime: (ms) => {
-    const { originalWords } = get()
-    return originalWords.find(w => ms >= w.start_ms && ms < w.end_ms) || null
-  },
-
   getElementAtTime: (ms) => {
     const { elements } = get()
     return elements.find(el => !el.isDeleted && ms >= el.start_ms && ms < el.end_ms) || null
-  },
-
-  getElementsInRange: (startMs, endMs) => {
-    const { elements } = get()
-    return elements.filter(el => 
-      !el.isDeleted && 
-      ((el.start_ms >= startMs && el.start_ms < endMs) ||
-       (el.end_ms > startMs && el.end_ms <= endMs) ||
-       (el.start_ms <= startMs && el.end_ms >= endMs))
-    )
   },
 
   getEffectiveTimeRanges: () => {
@@ -1806,13 +1736,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     // If we've exhausted all clips, return the end of the last clip
     return get().getTotalDuration()
-  },
-
-  getBrollSegmentAt: (ms) => {
-    const { segments } = get()
-    return segments
-      .filter(s => s.type === 'broll')
-      .find(s => ms >= s.start_ms && ms < s.end_ms) || null
   },
 
   getClipOffset: (clipIndex) => {

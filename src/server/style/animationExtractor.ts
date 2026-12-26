@@ -534,39 +534,3 @@ export async function extractAnimationKeyframes(
     return noAnimation
   }
 }
-
-/**
- * Aggregate animation data from multiple detection passes
- */
-export function aggregateAnimations(
-  animations: ExtractedAnimation[]
-): ExtractedAnimation {
-  if (animations.length === 0) {
-    return {
-      type: 'none',
-      detected: false,
-      confidence: 0,
-      durationMs: 0,
-      delayMs: 0,
-      easing: 'ease-out',
-      keyframes: [],
-    }
-  }
-
-  if (animations.length === 1) {
-    return animations[0]
-  }
-
-  // Find the animation with highest confidence
-  const best = animations.reduce((prev, curr) =>
-    curr.confidence > prev.confidence ? curr : prev
-  )
-
-  // Average the duration
-  const avgDuration = animations.reduce((sum, a) => sum + a.durationMs, 0) / animations.length
-
-  return {
-    ...best,
-    durationMs: Math.round(avgDuration),
-  }
-}
