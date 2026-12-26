@@ -13,18 +13,20 @@ export function GetStartedButton() {
   return (
     <MotionLink
       href={isAuthenticated ? '/dashboard' : STUDIO_URL}
-      className="group relative cursor-default outline-offset-0 text-center inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-[14px] font-medium text-[#0a0a0b] overflow-hidden"
+      className="tap-target group cursor-default outline-offset-0 text-center inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-[14px] font-medium text-[#0a0a0b]"
       whileHover={{ scale: 1.03 }}
       whileTap={{ scale: 0.97 }}
       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
     >
       {/* Shimmer effect on hover */}
-      <motion.div
-        className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-black/5 to-transparent"
-        initial={false}
-        whileHover={{ translateX: '100%' }}
-        transition={{ duration: 0.6, ease: 'easeInOut' }}
-      />
+      <span className="absolute inset-0 overflow-hidden rounded-lg">
+        <motion.span
+          className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-black/5 to-transparent"
+          initial={false}
+          whileHover={{ translateX: '100%' }}
+          transition={{ duration: 0.6, ease: 'easeInOut' }}
+        />
+      </span>
 
       <span className="relative z-10">{isAuthenticated ? 'Go to Dashboard' : 'Start editing'}</span>
       <motion.svg

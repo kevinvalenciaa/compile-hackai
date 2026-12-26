@@ -6,8 +6,8 @@ import Image from 'next/image'
 export function AnimatedImage() {
   return (
     <motion.div
-      className="ml-[8%]"
-      style={{ width: '100%', willChange: 'transform, opacity' }}
+      className="w-[150%] -ml-[34%] md:w-[125%] md:-ml-[20%] lg:w-full lg:ml-[8%]"
+      style={{ willChange: 'transform, opacity' }}
       initial={{ opacity: 0, y: 60 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -21,6 +21,7 @@ export function AnimatedImage() {
         alt="Compile video editing interface"
         width={2400}
         height={1400}
+        sizes="(min-width: 1024px) 3840px, (min-width: 768px) 125vw, 150vw"
         className="w-full h-auto pointer-events-none select-none"
         priority
       />

@@ -115,12 +115,37 @@
   --sidebar-ring: #555555;
 }
 
+/* The landing page's side margins, widened where a notch would cover them. */
+@utility px-page {
+  padding-inline: max(1.5rem, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+/* Gives a control a touch area at least 44px tall without changing how it looks. */
+@utility tap-target {
+  position: relative;
+
+  @media (width < 64rem) {
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline: 0;
+      top: 50%;
+      height: max(100%, 2.75rem);
+      transform: translateY(-50%);
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* iOS shows the body when a page is pulled past its ends, so it has to match the landing page. */
+  body:has(#landing) {
+    background-color: #0f0f0f;
   }
 }
 
