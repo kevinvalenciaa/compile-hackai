@@ -2,8 +2,7 @@ import { AuthButtons } from '@/features/auth'
 import { HeroLottie } from './HeroLottie'
 import { AnimatedHero } from './AnimatedHero'
 import { AnimatedImage } from './AnimatedImage'
-import { FeatureCards } from './FeatureCards'
-import { CtaBanner } from './CtaBanner'
+import { ClosingCta } from './ClosingCta'
 import { WordmarkFooter } from './WordmarkFooter'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -57,8 +56,7 @@ export default async function HomePage() {
         </div>
       </main>
 
-      <FeatureCards />
-      <CtaBanner />
+      <ClosingCta />
       <WordmarkFooter />
     </div>
   )

@@ -3,10 +3,10 @@ import { ScrollReveal } from './ScrollReveal'
 
 const HEADING_ID = 'cta-heading'
 
-export function CtaBanner() {
+export function ClosingCta() {
   return (
-    <section aria-labelledby={HEADING_ID} className="mx-auto max-w-[1200px] px-6 pt-16 md:pt-24">
-      <ScrollReveal className="flex flex-col items-center rounded-2xl border border-white/[0.08] bg-background px-6 py-20 text-center md:py-24">
+    <section aria-labelledby={HEADING_ID} className="px-6 pt-24 md:pt-32">
+      <ScrollReveal className="flex flex-col items-center text-center">
         {/* The word spacing matches the gaps between the hero headline's animated words */}
         <h2
           id={HEADING_ID}
