@@ -1,0 +1,7 @@
+.context
+.env*
+
+# Only these public files are published. Add any new image the site needs.
+public/*
+!public/compile-logo-white.svg
+!public/mock3.webp
