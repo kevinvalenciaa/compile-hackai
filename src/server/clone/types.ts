@@ -341,26 +341,6 @@ export interface CloneProgress {
 export type CloneProgressCallback = (progress: CloneProgress) => void
 
 // ============================================================================
-// Validation Metadata Extension
-// ============================================================================
-
-/**
- * Validation metadata to be added to ExtendedCaptionStyle.precision
- */
-export interface ValidationMetadata {
-  /** SSIM score achieved during validation */
-  ssimScore: number
-  /** Number of tuning iterations performed */
-  iterationsTuned: number
-  /** ISO timestamp of last validation */
-  lastValidated: string
-  /** Average Delta E color difference */
-  colorDeltaE?: number
-  /** Whether the style passed validation */
-  passed: boolean
-}
-
-// ============================================================================
 // Default Configurations
 // ============================================================================
 

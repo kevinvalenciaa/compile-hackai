@@ -13,14 +13,11 @@ import type {
   DeleteContentInput,
   RestoreContentInput,
   TrimClipInput,
-  SplitClipInput,
   AddBrollInput,
   AddCaptionStyleInput,
   AddTransitionInput,
-  ReorderClipsInput,
   MovePlayheadInput,
   ActionPlan,
-  ActionStep,
 } from '@/shared/types/ai'
 import { formatTime } from './videoContextBuilder'
 import {

@@ -127,30 +127,6 @@ export function clampNumber(
 }
 
 /**
- * Validate a percentage value (0-100)
- */
-export function validatePercentage(value: number | undefined, name: string): ValidationResult {
-  const errors: string[] = []
-  const warnings: string[] = []
-
-  if (value === undefined || value === null) {
-    return { isValid: true, errors, warnings, sanitizedValue: undefined }
-  }
-
-  if (isNaN(value)) {
-    errors.push(`${name} is not a valid number`)
-    return { isValid: false, errors, warnings, sanitizedValue: undefined }
-  }
-
-  if (value < 0 || value > 100) {
-    warnings.push(`${name} (${value}) was clamped to 0-100 range`)
-    return { isValid: true, errors, warnings, sanitizedValue: clampNumber(value, 0, 100, 50) }
-  }
-
-  return { isValid: true, errors, warnings, sanitizedValue: value }
-}
-
-/**
  * Validate font size percentage (2-15% of video height in strict mode)
  * In true_precision mode, NO clamping - exact value preserved
  * In precision mode, allows wider range (0.5-50%) for accurate cloning

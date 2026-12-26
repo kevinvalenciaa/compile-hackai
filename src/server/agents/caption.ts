@@ -2,7 +2,7 @@ import type { CaptionStyle, Segment } from '@/shared/types'
 import type { ExtendedCaptionStyle } from '@/shared/types/style'
 import type { AgentContext, AgentResult } from './orchestrator'
 import { nanoid } from 'nanoid'
-import { SYSTEM_CAPTION_PRESETS, DEFAULT_CAPTION_STYLE, getPresetByName } from '@/features/editor/captionPresets'
+import { DEFAULT_CAPTION_STYLE, getPresetByName } from '@/features/editor/captionPresets'
 
 // Legacy presets for backwards compatibility with simple CaptionStyle
 const LEGACY_CAPTION_PRESETS: Record<string, Partial<CaptionStyle>> = {
@@ -55,18 +55,6 @@ const LEGACY_CAPTION_PRESETS: Record<string, Partial<CaptionStyle>> = {
     position: 'bottom',
     animation: 'fade',
   },
-}
-
-// FIXED: Default legacy style with 'none' animation to prevent preset behavior
-const DEFAULT_LEGACY_STYLE: CaptionStyle = {
-  fontFamily: 'Inter',
-  fontSize: 28,
-  fontWeight: 700,
-  color: '#ffffff',
-  backgroundColor: 'transparent',
-  position: 'bottom',
-  animation: 'none',
-  highlightColor: undefined,
 }
 
 // Convert ExtendedCaptionStyle to basic CaptionStyle for segment properties

@@ -8,10 +8,8 @@
 
 import type { RGB, ZoneAnalysis, ZoneColorCast } from '@/shared/types/style'
 import {
-  decodeImageToPixels,
   calculateLuminance,
   rgbToHsl,
-  rgbToHex,
   type PixelData,
 } from './histogramAnalyzer'
 
@@ -177,16 +175,6 @@ export async function analyzeZonesFromPixels(
     whitePoint: maxLuminance,
     dynamicRange: maxLuminance - minLuminance,
   }
-}
-
-/**
- * Analyze zones from a base64 encoded image
- */
-export async function analyzeZonesFromImage(
-  imageBase64: string
-): Promise<ZoneAnalysis> {
-  const pixelData = await decodeImageToPixels(imageBase64)
-  return analyzeZonesFromPixels(pixelData)
 }
 
 /**

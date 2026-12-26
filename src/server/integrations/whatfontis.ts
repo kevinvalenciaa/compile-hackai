@@ -455,14 +455,6 @@ export async function identifyFontWithWhatFontIs(
 }
 
 /**
- * Frame data with optional bounding box for caption cropping
- */
-export interface WhatFontIsFrame {
-  imageBase64: string
-  boundingBox?: CaptionBoundingBox  // Optional: if provided, will crop to this region
-}
-
-/**
  * Identify font from multiple frames using WhatFontIs
  * Aggregates results across frames for better accuracy
  *

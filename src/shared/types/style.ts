@@ -319,15 +319,6 @@ export interface HSL {
 }
 
 /**
- * LAB color representation (perceptual color space)
- */
-export interface LAB {
-  l: number  // 0-100 (lightness)
-  a: number  // -128 to 127 (green to red)
-  b: number  // -128 to 127 (blue to yellow)
-}
-
-/**
  * Histogram data for a single channel (256 bins)
  */
 export interface ChannelHistogram {
@@ -517,14 +508,6 @@ export interface StyleProfile {
 // ANALYSIS REQUEST/RESPONSE TYPES
 // ============================================================================
 
-export interface StyleAnalysisRequest {
-  videoUrl?: string
-  videoFile?: File
-  projectId: string
-  name: string
-  description?: string
-}
-
 export type StyleAnalysisStage =
   | 'uploading'
   | 'extracting_frames'
@@ -559,38 +542,6 @@ export interface StyleApplicationOptions {
   intensity: number  // 0-1 for color grading strength
 }
 
-export interface StyleApplicationRequest {
-  profileId: string
-  projectId: string
-  clipIds?: string[]  // If not specified, apply to all clips
-  options: StyleApplicationOptions
-}
-
-export interface StyleApplicationResult {
-  success: boolean
-  segmentsCreated?: number
-  modificationsApplied?: string[]
-  error?: string
-}
-
-// ============================================================================
-// STYLE AGENT TYPES
-// ============================================================================
-
-export type StyleAgentAction =
-  | 'analyze'           // Analyze a reference video
-  | 'apply'             // Apply a saved profile
-  | 'preset'            // Apply a built-in preset
-  | 'open_panel'        // Open the style panel UI
-
-export interface StyleAgentParams {
-  action?: StyleAgentAction
-  url?: string          // Video URL for analysis
-  profileId?: string    // Profile ID for apply action
-  preset?: string       // Preset name (e.g., 'omgadrian')
-  query?: string        // Raw query string
-}
-
 // ============================================================================
 // SUBJECT MASKING TYPES (for text-behind-subject effect)
 // ============================================================================
@@ -601,12 +552,6 @@ export interface SubjectMask {
   confidence: number    // 0-1 confidence score from SAM2
   width: number
   height: number
-}
-
-export interface MaskingResult {
-  success: boolean
-  masks?: SubjectMask[]
-  error?: string
 }
 
 // ============================================================================
@@ -636,36 +581,6 @@ export const DEFAULT_EXTENDED_CAPTION_STYLE: ExtendedCaptionStyle = {
   textDecoration: 'none',  // NEW: Default text decoration (underline/strikethrough)
   shadow: null,
   behindSubject: false,
-}
-
-export const DEFAULT_COLOR_GRADING: ColorGradingProfile = {
-  lutData: null,
-  brightness: 0,
-  contrast: 0,
-  saturation: 0,
-  temperature: 0,
-  dominantColors: [],
-}
-
-export const DEFAULT_PACING: PacingProfile = {
-  averageCutLengthMs: 2000,
-  cutsPerMinute: 30,
-  rhythmPattern: [],
-}
-
-export const DEFAULT_TEXT_POSITIONING: TextPositionProfile = {
-  x: 0.5,
-  y: 0.85,
-  avoidSubject: false,
-  subjectMaskEnabled: false,
-}
-
-export const DEFAULT_APPLICATION_OPTIONS: StyleApplicationOptions = {
-  applyCaptions: true,
-  applyColorGrading: true,
-  applyPacing: false,
-  applyTextBehindSubject: true,
-  intensity: 1.0,
 }
 
 // ============================================================================
@@ -719,15 +634,4 @@ export interface CombinedTextStyle {
   type: TextStyleType
   captionStyle?: ExtendedCaptionStyle    // For word-by-word captions
   titleOverlay?: TitleOverlayStyle       // For layered title text
-}
-
-export const DEFAULT_TITLE_OVERLAY: TitleOverlayStyle = {
-  type: 'title_overlay',
-  layers: [],
-  position: 'top',
-  backgroundColor: 'transparent',
-  paddingX: 20,
-  paddingY: 20,
-  animation: 'none',
-  behindSubject: false,
 }

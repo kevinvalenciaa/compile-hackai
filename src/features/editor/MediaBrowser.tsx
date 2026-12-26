@@ -114,14 +114,6 @@ function getFileExtension(filename: string): string {
   return parts.length > 1 ? parts[parts.length - 1] : "";
 }
 
-// Sanitize filename to prevent path traversal
-function sanitizeFilename(filename: string): string {
-  // Remove any path components and keep only the filename
-  const name = filename.split(/[/\\]/).pop() || "video";
-  // Remove any characters that could be problematic
-  return name.replace(/[^a-zA-Z0-9._-]/g, "_");
-}
-
 function getThumbnailTime(durationSeconds: number): number {
   return Number.isFinite(durationSeconds)
     ? durationSeconds * THUMBNAIL_POSITION

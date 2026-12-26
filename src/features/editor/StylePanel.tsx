@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { useStyleStore, getAnalysisStageLabel, type CloneValidationReport } from "@/shared/stores/styleStore"
+import { useStyleStore, getAnalysisStageLabel } from "@/shared/stores/styleStore"
 import { useEditorStore } from "@/shared/stores/editorStore"
 import { StyleProfileCard } from "./StyleProfileCard"
 import { Button } from "@/shared/components/ui/button"

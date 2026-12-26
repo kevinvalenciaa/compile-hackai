@@ -9,8 +9,6 @@ import { Slider } from '@/shared/components/ui/slider'
 import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Maximize2, Loader2, AlertCircle } from 'lucide-react'
 import type { ExtendedCaptionStyle, CaptionAnimationType, TitleOverlayStyle, TitleTextLayer } from '@/shared/types/style'
 import type { CaptionStyle, ClipTransition } from '@/shared/types'
-// Note: TransitionCanvas (WebGL) removed in favor of simpler CSS-based transitions
-// import { TransitionCanvas } from './TransitionCanvas'
 
 // ============================================================================
 // CSS TRANSITION OVERLAY - Simple, guaranteed-to-work transition effect

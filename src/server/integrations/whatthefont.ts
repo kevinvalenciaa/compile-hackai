@@ -612,25 +612,6 @@ async function callWhatTheFontAPI(imageBase64: string): Promise<FontIdentificati
 }
 
 /**
- * Get the best Google Font match from identification results
- */
-export function getBestGoogleFontMatch(result: FontIdentificationResponse): string | null {
-  if (!result.success || result.matches.length === 0) {
-    return null
-  }
-
-  // First, look for matches that are already Google Fonts
-  const googleFontMatch = result.matches.find((m) => m.isGoogleFont && m.googleFontFamily)
-  if (googleFontMatch?.googleFontFamily) {
-    return googleFontMatch.googleFontFamily
-  }
-
-  // Otherwise, try to map the top match
-  const topMatch = result.matches[0]
-  return mapToGoogleFont(topMatch.family)
-}
-
-/**
  * Identify font with enhanced accuracy using multiple frames
  */
 export async function identifyFontFromFrames(

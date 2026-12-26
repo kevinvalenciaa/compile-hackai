@@ -1,7 +1,6 @@
 import type { AgentContext, AgentResult } from './orchestrator'
 import {
   generateThumbnailFromVideo,
-  type ThumbnailStyle,
 } from '@/server/thumbnail'
 import { createClient } from '@/database/server'
 

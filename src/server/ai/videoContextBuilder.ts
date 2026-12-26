@@ -7,7 +7,6 @@
 
 import type {
   VideoContext,
-  ProjectContext,
   ClipContext,
   SilenceInfo,
   SilencePosition,
@@ -21,7 +20,6 @@ import type {
 import type { EditorElement, Segment, EditAction } from '@/shared/types'
 import {
   FILLER_WORDS,
-  SILENCE_THRESHOLD_MS,
   BEGINNING_THRESHOLD,
   END_THRESHOLD,
 } from '@/shared/types/ai'

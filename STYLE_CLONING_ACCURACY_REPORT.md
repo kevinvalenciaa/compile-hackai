@@ -658,17 +658,6 @@ setValidationMode('precision')
 setValidationMode('true_precision')  // DEFAULT - Recommended for 1:1 cloning
 ```
 
-### TRUE Precision Frame Extraction
-
-For maximum accuracy, use TRUE precision options:
-
-```typescript
-import { extractFramesFromUrl, TRUE_PRECISION_OPTIONS } from '@/server/style/frameExtractor'
-
-// Extract at 4K resolution with 20 frames for maximum accuracy
-const frames = await extractFramesFromUrl(videoUrl, durationMs, TRUE_PRECISION_OPTIONS)
-```
-
 ### Accessing TRUE Precision Data
 
 ```typescript

@@ -43,7 +43,6 @@ import {
   ANIMATION_OPTIONS,
   POSITION_OPTIONS,
   TEXT_TRANSFORM_OPTIONS,
-  generatePresetId,
 } from "./captionPresets";
 
 // Simple Popover-based color picker
@@ -663,41 +662,4 @@ export function CaptionStylePopover({
       </PopoverContent>
     </Popover>
   );
-}
-
-// Export a simpler hook-like interface for common use cases
-export function useCaptionStylePopover() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [pendingCallback, setPendingCallback] = useState<{
-    onApply: (style: ExtendedCaptionStyle, presetName?: string) => void;
-    initialStyle?: ExtendedCaptionStyle;
-    initialPresetName?: string;
-    selectedText?: string;
-  } | null>(null);
-
-  const openPopover = useCallback(
-    (options: {
-      onApply: (style: ExtendedCaptionStyle, presetName?: string) => void;
-      initialStyle?: ExtendedCaptionStyle;
-      initialPresetName?: string;
-      selectedText?: string;
-    }) => {
-      setPendingCallback(options);
-      setIsOpen(true);
-    },
-    []
-  );
-
-  const closePopover = useCallback(() => {
-    setIsOpen(false);
-    setPendingCallback(null);
-  }, []);
-
-  return {
-    isOpen,
-    setIsOpen,
-    pendingCallback,
-    openPopover,
-    closePopover,
-  };
 }

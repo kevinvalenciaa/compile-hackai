@@ -71,34 +71,3 @@ export async function searchPexelsVideos(
     return []
   }
 }
-
-export async function getPopularVideos(perPage = 5): Promise<PexelsVideo[]> {
-  const apiKey = process.env.PEXELS_API_KEY
-
-  if (!apiKey) {
-    console.warn('PEXELS_API_KEY not configured')
-    return []
-  }
-
-  try {
-    const params = new URLSearchParams({
-      per_page: perPage.toString(),
-    })
-
-    const response = await fetch(`${PEXELS_API_URL}/popular?${params}`, {
-      headers: {
-        Authorization: apiKey,
-      },
-    })
-
-    if (!response.ok) {
-      return []
-    }
-
-    const data: PexelsSearchResponse = await response.json()
-    return data.videos || []
-  } catch (error) {
-    console.error('Pexels popular videos error:', error)
-    return []
-  }
-}

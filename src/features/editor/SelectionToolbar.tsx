@@ -36,7 +36,6 @@ import { ContextualCaptionPopover } from "./ContextualCaptionPopover";
 import { AISuggestionPanel } from "./AISuggestionPanel";
 import { TransitionPicker } from "./TransitionPicker";
 import type { CaptionPreset, TransitionType, ClipTransition } from "@/shared/types";
-import type { ExtendedCaptionStyle } from "@/shared/types/style";
 
 interface SelectionToolbarProps {
   selectedElementIds: string[];
@@ -540,42 +539,5 @@ export const SelectionToolbar = memo(function SelectionToolbar({
         </Popover>
       </div>
     </TooltipProvider>
-  );
-});
-
-// Compact version for inline use
-export const InlineToolbar = memo(function InlineToolbar({
-  onDelete,
-  onAddBroll,
-  onRequestAI,
-}: {
-  onDelete: () => void;
-  onAddBroll: () => void;
-  onRequestAI: () => void;
-}) {
-  return (
-    <span className="inline-flex items-center gap-0.5 mx-1 align-middle">
-      <button
-        className="p-1 rounded hover:bg-destructive/10 text-destructive/70 hover:text-destructive transition-colors"
-        onClick={onDelete}
-        title="Delete"
-      >
-        <Trash2 className="h-3 w-3" />
-      </button>
-      <button
-        className="p-1 rounded hover:bg-blue-400/10 text-blue-400/70 hover:text-blue-400 transition-colors"
-        onClick={onAddBroll}
-        title="Add B-roll"
-      >
-        <Film className="h-3 w-3" />
-      </button>
-      <button
-        className="p-1 rounded hover:bg-amber-400/10 text-amber-400/70 hover:text-amber-400 transition-colors"
-        onClick={onRequestAI}
-        title="AI suggestions"
-      >
-        <Sparkles className="h-3 w-3" />
-      </button>
-    </span>
   );
 });

@@ -31,7 +31,6 @@ import { GOOGLE_FONTS_DATABASE } from './typography/fontIdentifier'
 import type { ExtractedFrame } from './frameExtractor'
 import {
   enhanceFontIdentification,
-  type FontCandidate
 } from './fontVerification'
 
 /**
@@ -759,52 +758,5 @@ function createDefaultResult(): FontIdentificationResult {
       consistencyScore: 0,
       methodsUsed: [],
     },
-  }
-}
-
-/**
- * Verify font identification against expected characteristics
- */
-export function verifyFontMatch(
-  identifiedFont: string,
-  expectedCharacteristics: Partial<PixelFontCharacteristics>
-): { isMatch: boolean; matchScore: number } {
-  const fontInfo = GOOGLE_FONTS_DATABASE.find(f => f.family === identifiedFont)
-
-  if (!fontInfo) {
-    return { isMatch: false, matchScore: 0 }
-  }
-
-  let matchScore = 0
-  let checks = 0
-
-  // Check weight range
-  if (expectedCharacteristics.estimatedWeight) {
-    const weightInRange = fontInfo.weights.some(w => 
-      Math.abs(w - expectedCharacteristics.estimatedWeight!) < 100
-    )
-    if (weightInRange) matchScore++
-    checks++
-  }
-
-  // Check serifs
-  if (expectedCharacteristics.hasSerifs !== undefined) {
-    const hasSerifs = fontInfo.category === 'serif'
-    if (hasSerifs === expectedCharacteristics.hasSerifs) matchScore++
-    checks++
-  }
-
-  // Check rounded terminals
-  if (expectedCharacteristics.hasRoundedTerminals !== undefined) {
-    const isRounded = fontInfo.characteristics.includes('rounded')
-    if (isRounded === expectedCharacteristics.hasRoundedTerminals) matchScore++
-    checks++
-  }
-
-  const score = checks > 0 ? matchScore / checks : 0
-
-  return {
-    isMatch: score >= 0.6,
-    matchScore: score,
   }
 }

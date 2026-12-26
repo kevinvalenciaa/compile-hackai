@@ -4,7 +4,6 @@ import { useCallback, useRef, useEffect, useState, useMemo } from "react";
 import { useEditorStore } from "@/shared/stores/editorStore";
 import { TranscriptEditor, type TranscriptEditorRef } from "./TranscriptEditor";
 import { SelectionToolbar } from "./SelectionToolbar";
-import { TransitionPicker } from "./TransitionPicker";
 import { SYSTEM_CAPTION_PRESETS } from "./captionPresets";
 import { Button } from "@/shared/components/ui/button";
 import { FileText, Loader2, Sparkles } from "lucide-react";

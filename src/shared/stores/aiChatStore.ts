@@ -21,14 +21,6 @@ function generateId(): string {
   })
 }
 
-export interface SelectionContext {
-  text: string
-  startMs: number
-  endMs: number
-  startLine: number
-  endLine: number
-}
-
 export interface AIMessage {
   id: string
   role: 'user' | 'assistant'
@@ -41,9 +33,6 @@ export interface AIMessage {
 }
 
 interface AIChatState {
-  // Prompt visibility state
-  isPromptVisible: boolean
-  selectionContext: SelectionContext | null
 
   // Streaming state
   isStreaming: boolean
@@ -86,13 +75,10 @@ interface AIChatState {
   } | null
 
   // ========== Actions ==========
-  showPrompt: (context: SelectionContext) => void
-  hidePrompt: () => void
   setStreaming: (streaming: boolean) => void
   appendStreamContent: (chunk: string) => void
   resetStream: () => void
   setError: (error: string | null) => void
-  clearError: () => void
   setAbortController: (controller: AbortController | null) => void
   abortStream: () => void
   addMessage: (message: Omit<AIMessage, 'id' | 'timestamp'>) => void
@@ -101,34 +87,22 @@ interface AIChatState {
   clearMessages: () => void
 
   // ========== NEW: Orchestrator Actions ==========
-  setUseOrchestrator: (useOrchestrator: boolean) => void
   setVideoContext: (context: VideoContext | null) => void
   setPendingAction: (action: PendingAction | null) => void
   updatePendingActionStatus: (status: ActionStatus) => void
   addActionToHistory: (item: AIActionHistoryItem) => void
-  clearActionHistory: () => void
   setShowActionPreview: (show: boolean) => void
 
   // Action confirmation
   confirmPendingAction: () => void
   rejectPendingAction: () => void
 
-  // Undo last AI action
-  undoLastAIAction: () => string | null // Returns planId if undoable
-
   // ========== Selection-to-Chat Actions ==========
-  setInputPrefill: (prefill: {
-    text: string
-    agent?: 'broll' | 'caption' | 'transition'
-    selectionRange?: { startMs: number; endMs: number }
-  } | null) => void
   clearInputPrefill: () => void
 }
 
 export const useAIChatStore = create<AIChatState>((set, get) => ({
   // Initial state
-  isPromptVisible: false,
-  selectionContext: null,
   isStreaming: false,
   streamContent: '',
   abortController: null,
@@ -147,30 +121,6 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
 
   // Selection-to-chat integration
   inputPrefill: null,
-
-  // ========== Legacy Actions ==========
-  showPrompt: (context) => {
-    set({
-      isPromptVisible: true,
-      selectionContext: context,
-      error: null,
-    })
-  },
-
-  hidePrompt: () => {
-    const { abortController } = get()
-    if (abortController) {
-      abortController.abort()
-    }
-    set({
-      isPromptVisible: false,
-      selectionContext: null,
-      isStreaming: false,
-      streamContent: '',
-      abortController: null,
-      error: null,
-    })
-  },
 
   setStreaming: (streaming) => {
     set({ isStreaming: streaming })
@@ -196,10 +146,6 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
       isStreaming: false,
       retryCount: error ? retryCount + 1 : 0,
     })
-  },
-
-  clearError: () => {
-    set({ error: null, retryCount: 0 })
   },
 
   setAbortController: (controller) => {
@@ -249,10 +195,6 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   },
 
   // ========== Orchestrator Actions ==========
-  setUseOrchestrator: (useOrchestrator) => {
-    set({ useOrchestrator })
-  },
-
   setVideoContext: (context) => {
     set({ videoContext: context })
   },
@@ -280,10 +222,6 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
     })
   },
 
-  clearActionHistory: () => {
-    set({ aiActionHistory: [] })
-  },
-
   setShowActionPreview: (show) => {
     set({ showActionPreview: show })
   },
@@ -304,25 +242,7 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
     })
   },
 
-  undoLastAIAction: () => {
-    const { aiActionHistory } = get()
-
-    // Find the last successful action that can be undone
-    for (let i = aiActionHistory.length - 1; i >= 0; i--) {
-      const item = aiActionHistory[i]
-      if (item.result.success && item.result.canUndo) {
-        return item.plan.id
-      }
-    }
-
-    return null
-  },
-
   // ========== Selection-to-Chat Actions ==========
-  setInputPrefill: (prefill) => {
-    set({ inputPrefill: prefill })
-  },
-
   clearInputPrefill: () => {
     set({ inputPrefill: null })
   },
