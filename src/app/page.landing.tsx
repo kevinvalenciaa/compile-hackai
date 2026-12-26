@@ -2,14 +2,13 @@ import { AuthButtons } from '@/features/auth'
 import { HeroLottie } from './HeroLottie'
 import { AnimatedHero } from './AnimatedHero'
 import { AnimatedImage } from './AnimatedImage'
-import { ClosingCta } from './ClosingCta'
 import { WordmarkFooter } from './WordmarkFooter'
 import Image from 'next/image'
 import Link from 'next/link'
 
 export default async function HomePage() {
   return (
-    <div className="min-h-screen bg-[#0f0f0f]">
+    <div className="flex min-h-screen flex-col bg-[#0f0f0f]">
       {/* Header */}
       <header className="fixed top-0 left-0 right-0 z-50 bg-[#0f0f0f]/80 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between px-6">
@@ -56,7 +55,6 @@ export default async function HomePage() {
         </div>
       </main>
 
-      <ClosingCta />
       <WordmarkFooter />
     </div>
   )
