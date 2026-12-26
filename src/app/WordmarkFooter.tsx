@@ -1,4 +1,6 @@
-import { ScrollReveal } from './ScrollReveal'
+'use client'
+
+import { motion } from 'framer-motion'
 
 // The header's logo lockup as outlines: compile-logo-white.svg, then "compile."
 // in Plus Jakarta Sans SemiBold, in units of 1/1000 of the font size.
@@ -9,17 +11,19 @@ const WORDMARK =
 
 export function WordmarkFooter() {
   return (
-    <footer aria-hidden="true" className="mt-56 overflow-hidden md:mt-72">
-      <ScrollReveal distance={0}>
-        <svg
-          viewBox="-12 -12 5844 752"
-          fill="none"
-          className="block w-full stroke-white/60 stroke-[1.5] [mask-image:linear-gradient(to_bottom,black,transparent_110%)]"
-        >
-          <path d={LOGO_MARK} vectorEffect="non-scaling-stroke" />
-          <path d={WORDMARK} vectorEffect="non-scaling-stroke" />
-        </svg>
-      </ScrollReveal>
+    <footer aria-hidden="true" className="mt-auto overflow-hidden pt-16 md:pt-24">
+      <motion.svg
+        viewBox="-12 -12 5844 752"
+        fill="none"
+        className="block w-full stroke-white/60 stroke-[1.5] [mask-image:linear-gradient(to_bottom,black,transparent_110%)]"
+        initial={{ opacity: 0 }}
+        whileInView={{ opacity: 1 }}
+        viewport={{ once: true, amount: 0.3 }}
+        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <path d={LOGO_MARK} vectorEffect="non-scaling-stroke" />
+        <path d={WORDMARK} vectorEffect="non-scaling-stroke" />
+      </motion.svg>
     </footer>
   )
 }
