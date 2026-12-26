@@ -17,9 +17,13 @@
 
 ![The AI chat, asked to keep only the last take and then cut the dead air, with those cuts struck out in the script beside it](docs/screenshots/ai-chat.webp)
 
-| Landing page | Dashboard |
-| --- | --- |
-| ![The compile. landing page](docs/screenshots/landing.webp) | ![The project dashboard, with a preview from the video on each project card](docs/screenshots/dashboard.webp) |
+**Landing page**
+
+![The compile. landing page](docs/screenshots/landing.webp)
+
+**Dashboard**
+
+![The project dashboard, with a preview from the video on each project card](docs/screenshots/dashboard.webp)
 
 ## Stack
 
