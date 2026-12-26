@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { isSupabaseConfigured } from "./src/config/supabase";
 
 // Security headers to protect against common vulnerabilities
 const securityHeaders = [
@@ -45,7 +46,38 @@ const ffmpegHeaders = [
   },
 ]
 
+const LANDING_EXTENSION = 'landing.tsx'
+
+// Only *.landing.tsx files are built, so new pages and API routes stay out by default.
+const landingPageOnly: NextConfig = {
+  pageExtensions: [LANDING_EXTENSION],
+  async redirects() {
+    const appPages = ['/dashboard/:path*', '/editor/:path*', '/login', '/signup']
+    return appPages.map((source) => ({ source, destination: '/', permanent: false }))
+  },
+}
+
+const fullApp: NextConfig = {
+  pageExtensions: [LANDING_EXTENSION, 'tsx', 'ts', 'jsx', 'js'],
+
+  // Configure allowed image domains if using next/image with external sources
+  images: {
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '*.supabase.co',
+      },
+      {
+        protocol: 'https',
+        hostname: 'via.placeholder.com',
+      },
+    ],
+  },
+}
+
 const nextConfig: NextConfig = {
+  ...(isSupabaseConfigured ? fullApp : landingPageOnly),
+
   // Output standalone for Docker deployment
   output: 'standalone',
 
@@ -78,20 +110,6 @@ const nextConfig: NextConfig = {
 
   // Disable x-powered-by header
   poweredByHeader: false,
-
-  // Configure allowed image domains if using next/image with external sources
-  images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '*.supabase.co',
-      },
-      {
-        protocol: 'https',
-        hostname: 'via.placeholder.com',
-      },
-    ],
-  },
 
   // Use Turbopack (default in Next.js 16)
   // The @huggingface/transformers library works with Turbopack's WASM support

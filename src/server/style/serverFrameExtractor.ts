@@ -19,11 +19,9 @@ function findFFmpegPath(): string | null {
   // Common FFmpeg locations - check these first for production environments
   // since ffmpeg-static may not work in all deployment environments
   const commonPaths = [
-    '/usr/bin/ffmpeg',           // Standard Linux location (Docker/Railway/production)
+    '/usr/bin/ffmpeg',           // Standard Linux location (Docker/production)
     '/usr/local/bin/ffmpeg',     // Homebrew on Intel Mac, some Linux
     '/opt/homebrew/bin/ffmpeg',  // Homebrew on Apple Silicon Mac
-    '/nix/var/nix/profiles/default/bin/ffmpeg', // Railway Nixpacks
-    '/root/.nix-profile/bin/ffmpeg',            // Railway Nixpacks alternative
     '/app/.apt/usr/bin/ffmpeg',  // Heroku
     '/var/task/ffmpeg',          // AWS Lambda
   ]
@@ -94,7 +92,6 @@ function ensureFFmpegAvailable(): void {
   } else {
     throw new Error(
       'FFmpeg is not installed or not accessible. ' +
-      'For Railway: Add a nixpacks.toml with [phases.setup] aptPkgs = ["ffmpeg"]. ' +
       'For Docker: RUN apt-get update && apt-get install -y ffmpeg. ' +
       'For Mac: brew install ffmpeg'
     )

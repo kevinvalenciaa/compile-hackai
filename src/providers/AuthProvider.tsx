@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useRouter } from 'next/navigation'
+import { isSupabaseConfigured } from '@/config/supabase'
 import { createClient } from '@/database/client'
 import type { User, Session, AuthError } from '@supabase/supabase-js'
 
@@ -29,6 +30,28 @@ interface AuthProviderProps {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
+  if (isSupabaseConfigured) {
+    return <SupabaseAuthProvider>{children}</SupabaseAuthProvider>
+  }
+
+  return <AuthContext.Provider value={SIGNED_OUT}>{children}</AuthContext.Provider>
+}
+
+const accountsUnavailable = async (): Promise<never> => {
+  throw new Error('Accounts need Supabase, which is not configured.')
+}
+
+const SIGNED_OUT: AuthContextType = {
+  user: null,
+  session: null,
+  isLoading: false,
+  isAuthenticated: false,
+  signIn: accountsUnavailable,
+  signUp: accountsUnavailable,
+  signOut: accountsUnavailable,
+}
+
+function SupabaseAuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [isLoading, setIsLoading] = useState(true)

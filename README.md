@@ -62,7 +62,7 @@ You need Node.js 20.9 or later, [FFmpeg](https://ffmpeg.org/download.html) on yo
 
 ## Environment variables
 
-The app starts with these two:
+The app needs these two at build time. Without them, only the landing page is built and served:
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=
