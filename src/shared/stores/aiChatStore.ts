@@ -298,28 +298,10 @@ export const useAIChatStore = create<AIChatState>((set, get) => ({
   },
 
   rejectPendingAction: () => {
-    const { pendingAction, messages } = get()
-    if (!pendingAction) return
-
-    // Update the last message to show rejection
-    if (messages.length > 0) {
-      const updatedMessages = [...messages]
-      const lastIndex = updatedMessages.length - 1
-      updatedMessages[lastIndex] = {
-        ...updatedMessages[lastIndex],
-        content: updatedMessages[lastIndex].content + '\n\n*Action cancelled by user.*',
-      }
-      set({
-        messages: updatedMessages,
-        pendingAction: null,
-        showActionPreview: false,
-      })
-    } else {
-      set({
-        pendingAction: null,
-        showActionPreview: false,
-      })
-    }
+    set({
+      pendingAction: null,
+      showActionPreview: false,
+    })
   },
 
   undoLastAIAction: () => {
