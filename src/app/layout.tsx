@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/shared/components/ui/sonner";
 import { AuthProvider } from "@/providers/AuthProvider";
-import { AuthModal } from "@/features/auth";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -39,10 +38,7 @@ export default function RootLayout({
       <body
         className={`${plusJakartaSans.variable} ${geistMono.variable} font-sans antialiased`}
       >
-        <AuthProvider>
-          {children}
-          <AuthModal />
-        </AuthProvider>
+        <AuthProvider>{children}</AuthProvider>
         <Toaster position="top-center" richColors />
       </body>
     </html>

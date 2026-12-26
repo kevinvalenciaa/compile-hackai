@@ -1,28 +1,5 @@
-'use client'
-
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { useAuthContext } from '@/providers/AuthProvider'
-import { Loader2 } from 'lucide-react'
+import { AuthPage } from '@/features/auth'
 
 export default function LoginPage() {
-  const router = useRouter()
-  const { openModal, isAuthenticated, isLoading } = useAuthContext()
-
-  useEffect(() => {
-    if (isLoading) return
-
-    if (isAuthenticated) {
-      router.replace('/dashboard')
-    } else {
-      openModal('login')
-      router.replace('/')
-    }
-  }, [isAuthenticated, isLoading, openModal, router])
-
-  return (
-    <div className="flex min-h-screen items-center justify-center">
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-    </div>
-  )
+  return <AuthPage mode="login" />
 }

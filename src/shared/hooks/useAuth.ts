@@ -6,10 +6,10 @@ import { useAuthContext } from '@/providers/AuthProvider'
  * @example
  * ```tsx
  * function MyComponent() {
- *   const { user, isAuthenticated, signOut, openModal } = useAuth()
+ *   const { user, isAuthenticated, signOut } = useAuth()
  *
  *   if (!isAuthenticated) {
- *     return <button onClick={() => openModal('login')}>Sign In</button>
+ *     return <Link href="/login">Sign In</Link>
  *   }
  *
  *   return (

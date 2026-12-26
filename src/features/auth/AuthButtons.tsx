@@ -12,10 +12,11 @@ import {
 } from '@/shared/components/ui/dropdown-menu'
 import { Avatar, AvatarFallback } from '@/shared/components/ui/avatar'
 import { useAuthContext } from '@/providers/AuthProvider'
+import { STUDIO_URL } from '@/config/links'
 import { Loader2, LogOut, User, LayoutDashboard } from 'lucide-react'
 
 export function AuthButtons() {
-  const { user, isLoading, isAuthenticated, openModal, signOut } = useAuthContext()
+  const { user, isLoading, isAuthenticated, signOut } = useAuthContext()
   const router = useRouter()
   const [isMounted, setIsMounted] = useState(false)
 
@@ -109,18 +110,18 @@ export function AuthButtons() {
 
   return (
     <div className="flex items-center gap-1">
-      <button
-        onClick={() => openModal('login')}
-        className="rounded-xl px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
+      <a
+        href={STUDIO_URL}
+        className="cursor-default outline-offset-0 text-center rounded-xl px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/60 transition-all duration-300 hover:bg-white/[0.04] hover:text-white/90"
       >
         Log in
-      </button>
-      <button
-        onClick={() => openModal('signup')}
-        className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/90 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]"
+      </a>
+      <a
+        href={STUDIO_URL}
+        className="cursor-default outline-offset-0 text-center rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-[13px] font-medium tracking-[-0.01em] text-white/90 transition-all duration-300 hover:border-white/[0.15] hover:bg-white/[0.06]"
       >
         Get started
-      </button>
+      </a>
     </div>
   )
 }

@@ -159,19 +159,18 @@ USING (
 ## Step 9: Test the Authentication Flow
 
 ### Test Sign Up:
-1. Navigate to [http://localhost:3000](http://localhost:3000)
-2. Click "Get started" or "Sign up"
-3. Fill in your details:
+1. Open [http://localhost:3000/signup](http://localhost:3000/signup)
+2. Fill in your details:
    - Full Name
    - Email
    - Password (min 8 characters, with uppercase, lowercase, and number)
    - Confirm Password
-4. Click "Create account"
-5. If email confirmation is enabled, check your email and click the link
-6. You should be redirected to the dashboard
+3. Click "Create account"
+4. If email confirmation is enabled, check your email and click the link
+5. You should be redirected to the dashboard
 
 ### Test Sign In:
-1. Click "Log in"
+1. Open [http://localhost:3000/login](http://localhost:3000/login)
 2. Enter your email and password
 3. Click "Sign in"
 4. You should see the dashboard
@@ -179,7 +178,7 @@ USING (
 ### Test Protected Routes:
 1. Sign out (click your avatar → Sign out)
 2. Try to navigate to `/dashboard` directly
-3. The auth modal should appear automatically
+3. You should be sent to `/login`
 4. Sign in to access the dashboard
 
 ### Test Sign Out:
@@ -200,7 +199,7 @@ USING (
 - Use the resend email feature
 - Or disable email confirmation for testing
 
-### Modal doesn't appear on protected routes
+### Protected routes don't redirect to `/login`
 - Ensure `IS_MOCK_MODE` is set to `false` in `src/config/data.ts`
 - Ensure `MOCK_MODE` is set to `false` in `src/middleware.ts`
 - Clear your browser cache and cookies
@@ -249,14 +248,12 @@ USING (
 │  │                   AuthProvider                         │  │
 │  │  - Manages user state via Supabase client             │  │
 │  │  - Listens to auth state changes                      │  │
-│  │  - Controls AuthModal visibility                       │  │
 │  │  - Provides signIn/signUp/signOut methods             │  │
 │  └───────────────────────────────────────────────────────┘  │
 │                            │                                 │
 │                            ▼                                 │
 │  ┌───────────────────────────────────────────────────────┐  │
-│  │                    AuthModal                           │  │
-│  │  - Login/Signup tabs                                  │  │
+│  │               /login and /signup                       │  │
 │  │  - Form validation                                     │  │
 │  │  - Error handling                                      │  │
 │  └───────────────────────────────────────────────────────┘  │
