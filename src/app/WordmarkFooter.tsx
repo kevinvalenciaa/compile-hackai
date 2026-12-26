@@ -9,7 +9,7 @@ const WORDMARK =
 
 export function WordmarkFooter() {
   return (
-    <footer aria-hidden="true" className="mt-24 overflow-hidden md:mt-32">
+    <footer aria-hidden="true" className="mt-56 overflow-hidden md:mt-72">
       <ScrollReveal distance={0}>
         <svg
           viewBox="-12 -12 5844 752"
